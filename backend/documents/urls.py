@@ -42,6 +42,7 @@ urlpatterns = [
     path("documents/<uuid:document_id>/versions/", views.new_version),
     path("documents/<uuid:document_id>/versions/<uuid:version_id>/", views.version_detail),
     path("documents/<uuid:document_id>/versions/<uuid:version_id>/download/", views.download_version),
+    path("documents/<uuid:document_id>/versions/<uuid:version_id>/reading/", views.version_reading),
     path("documents/<uuid:document_id>/versions/<uuid:version_id>/preview/", preview.issue_preview),
     path("documents/<uuid:document_id>/versions/<uuid:version_id>/restore/", views.restore_version),
     path("documents/<uuid:document_id>/versions/<uuid:version_id>/delete/", views.delete_version),

@@ -55,12 +55,17 @@ def withdraw_publication(document, actor):
             activity.record(document.pk, actor, activity.Action.UNFEATURED, automatic=True)
 
 
-def publication_body(version, document_format):
+def version_body(version):
+    """The text of a Markdown or HTML version, after checking its SHA-256."""
     with storage.open_version(version, version.document_id) as source:
         content = source.read()
     if sha256(content).hexdigest() != version.sha256:
         raise ValidationError("版本檔案完整性檢查失敗。")
-    body = content.decode("utf-8-sig", errors="replace").replace("\x00", "\ufffd")
+    return content.decode("utf-8-sig", errors="replace").replace("\x00", "\ufffd")
+
+
+def publication_body(version, document_format):
+    body = version_body(version)
     if document_format == Document.Format.HTML:
         body = readable_html(body)
     return body, search.extract(BytesIO(body.encode()), document_format) or ""
