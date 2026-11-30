@@ -18,6 +18,7 @@ const taxonomy = useTaxonomy()
 const toast = useToast()
 const session = useSession()
 const presentations = [{ value: 'article', label: '文章' }, { value: 'gallery', label: '相簿' }]
+const htmlModes = [{ value: 'static', label: '靜態版' }, { value: 'interactive', label: '互動版' }]
 const layouts = [{ value: '', label: '跟隨系統預設' }, ...GALLERY_LAYOUTS.map(value => ({ value, label: LAYOUT_LABELS[value] }))]
 const category = ref<string | null>(null)
 const tags = ref<string[]>([])
@@ -61,6 +62,23 @@ function changePresentation(value: string) {
 }
 function changeLayout(value: string | null) {
   if ((value ?? '') !== props.document.gallery_layout) void patch({ gallery_layout: value ?? '' })
+}
+
+// ---- P27c: whether an HTML document runs (admins only; the site switch must be on too) -------------------
+async function changeHtmlMode(value: 'static' | 'interactive') {
+  if (!value || value === props.document.html_mode) return
+  saving.value = true
+  try {
+    await api(`/api/documents/${props.document.id}/html-mode/`, 'PUT', { html_mode: value })
+    // Whether it now runs here depends on the server's rules (the site switch, local development).
+    const fresh = await api<DocumentDetails>(`/api/documents/${props.document.id}/`)
+    emit('updated', { html_mode: fresh.html_mode, preview_available: fresh.preview_available, html_run_site_enabled: fresh.html_run_site_enabled, updated_at: fresh.updated_at })
+    toast.add({ severity: 'success', summary: value === 'interactive' ? '已設為互動版' : '已設為靜態版', life: 2500 })
+  } catch (cause) {
+    toast.add({ severity: 'error', summary: '無法更新', detail: cause instanceof Error ? cause.message : '', life: 5000 })
+  } finally {
+    saving.value = false
+  }
 }
 
 // ---- P22: cover picture ----------------------------------------------------------------------------
@@ -214,6 +232,17 @@ function sizeLabel(size?: number) {
           </dd>
         </template>
       </template>
+      <template v-if="document.format === 'html'">
+        <dt><label for="info-html-mode">顯示方式</label></dt>
+        <dd class="html-mode">
+          <Select v-if="session.isAdmin" input-id="info-html-mode" :model-value="document.html_mode" :options="htmlModes"
+            option-label="label" option-value="value" size="small" :disabled="saving" fluid @update:model-value="changeHtmlMode" />
+          <span v-else>{{ document.html_mode === 'interactive' ? '互動版' : '靜態版' }}</span>
+          <small v-if="document.html_mode === 'interactive' && !document.html_run_site_enabled" class="muted">
+            網站目前不執行 HTML 文件，所有地方都顯示靜態版。
+          </small>
+        </dd>
+      </template>
       <dt>格式</dt>
       <dd>{{ formatLabel(document.format) }}<template v-if="document.current_version.size"> · {{ sizeLabel(document.current_version.size) }}</template></dd>
       <dt>最新版本</dt>
@@ -233,6 +262,8 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .tags { display: flex; flex-wrap: wrap; gap: var(--ui-space-1); }
 .tag { padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-pill); background: var(--ui-accent-soft); color: var(--ui-accent-on-soft); font-size: var(--ui-text-xs); font-weight: 500; }
 .muted { color: var(--ui-text-muted); }
+.html-mode { display: grid; gap: var(--ui-space-1); }
+.html-mode small { font-size: var(--ui-text-xs); }
 .fields dt.top { align-self: start; padding-top: var(--ui-space-1); }
 .cover-field { display: grid; gap: var(--ui-space-2); }
 .cover-preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border); }

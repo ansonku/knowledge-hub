@@ -29,6 +29,9 @@ export type DocumentDetails = {
   /** P22: the picture shown on cards and as og:image (one of the document's own pictures). */
   cover_image: { id: string; url: string; thumb: string; width: number; height: number } | null
   preview_available?: boolean
+  /** P27: an admin's choice for HTML documents, and whether the site runs interactive ones at all. */
+  html_mode: 'static' | 'interactive'
+  html_run_site_enabled?: boolean
   /** Viewer-specific and publication fields returned by GET only. */
   is_favorite?: boolean
   is_public?: boolean

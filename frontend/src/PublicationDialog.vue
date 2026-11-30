@@ -61,7 +61,7 @@ onMounted(() => void update('GET'))
       </p>
       <p v-else>Private・僅登入成員可閱讀</p>
       <p>公開標題為「{{ status.title }}」。訪客可以從首頁閱讀你確認發布的版本。</p>
-      <p v-if="format === 'html'">公開 HTML 會轉成靜態內容，保留文字與基本排版。</p>
+      <p v-if="format === 'html'">公開頁先顯示去掉腳本的靜態版，保留文字與基本排版。文件在「資訊」設為互動版、而且網站允許時，訪客可以按下「執行互動內容」。</p>
       <label for="publication-version">發布版本</label>
       <Select v-model="version" input-id="publication-version" :disabled="busy || Boolean(confirmation)"
         :options="status.versions" :option-label="item => `v${item.number}`" option-value="id" />

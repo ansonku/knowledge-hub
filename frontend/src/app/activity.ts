@@ -18,6 +18,7 @@ export type ActivityItem = {
     presentation?: { from: string; to: string }
     gallery_layout?: { from: string; to: string }
     cover?: { from: boolean; to: boolean }
+    html_mode?: { from: string; to: string }
   }
   created_at: string
   document: { id: string; title: string; format: Format }
@@ -60,6 +61,7 @@ export function activityDetail(item: ActivityItem) {
     parts.push(`相簿版面改為「${to ? LAYOUT_LABELS[to] ?? to : '跟隨系統預設'}」`)
   }
   if (detail.cover) parts.push(detail.cover.to ? (detail.cover.from ? '更換封面' : '設定封面') : '移除封面')
+  if (detail.html_mode) parts.push(`HTML 顯示方式改為「${detail.html_mode.to === 'interactive' ? '互動版' : '靜態版'}」`)
   return parts.join('；')
 }
 
