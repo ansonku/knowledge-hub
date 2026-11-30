@@ -124,9 +124,9 @@ class FileLimitTests(ImageFixture):
             big_md = self.client.post("/api/documents/", {"file": SimpleUploadedFile("a.md", b"#" * 150)})
             self.assertEqual(big_md.status_code, 400)
             self.assertEqual(big_md.json()["file"], "Markdown 文件超過上限 1 MB。")
-            html = self.client.post("/api/documents/", {"file": SimpleUploadedFile("a.html", b"<p>" + b"x" * 150)})
+            html = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("a.html", b"<p>" + b"x" * 150)})
             self.assertEqual(html.status_code, 201, html.content)  # 153 bytes is within the HTML limit (200)
-            too_big = self.client.post(f"/api/documents/{html.json()['id']}/versions/", {"file": SimpleUploadedFile("a.html", b"<p>" + b"x" * 250)})
+            too_big = self.admin_client.post(f"/api/documents/{html.json()['id']}/versions/", {"file": SimpleUploadedFile("a.html", b"<p>" + b"x" * 250)})
             self.assertEqual(too_big.json()["file"], "HTML 文件超過上限 2 MB。")
         members = self.client.get("/api/auth/me").json()["limits"]
         self.assertEqual((members["markdown_bytes"], members["html_bytes"]), (limits.MB, 2 * limits.MB))

@@ -33,9 +33,14 @@ class DocumentTests(TransactionTestCase):
         self.editor = User.objects.create_user("editor", "editor@example.test", role=User.Role.EDITOR)
         self.viewer = User.objects.create_user("reader", "reader@example.test")
         self.client.force_login(self.editor)
+        # P27a: only admins add HTML; some tests below create their own "admin", so this one has its own name.
+        self.admin_client = Client()
+        self.admin_client.force_login(User.objects.create_user("html-admin", "html-admin@example.test", role=User.Role.ADMIN))
 
     def post_file(self, content, name="test.md", url="/api/documents/", **data):
-        return self.client.post(url, {"file": SimpleUploadedFile(name, content), **data})
+        # P27a: only admins add HTML, so HTML files are posted by the admin.
+        client = self.admin_client if name.endswith(".html") else self.client
+        return client.post(url, {"file": SimpleUploadedFile(name, content), **data})
 
     def test_upload_download_no_overwrite_partial_failure_and_permissions(self):
         html = b"<script>document.write('original')</script>"

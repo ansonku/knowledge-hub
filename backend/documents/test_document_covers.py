@@ -34,7 +34,7 @@ class DocumentCoverTests(ImageFixture):
         self.assertEqual(self.set_cover(mine["id"], client=self.as_user(self.viewer)).status_code, 403)
 
     def test_html_documents_can_upload_a_cover(self):
-        page = self.client.post("/api/documents/", {"file": SimpleUploadedFile("頁面.html", b"<h1>HTML</h1>")}).json()["id"]
+        page = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("頁面.html", b"<h1>HTML</h1>")}).json()["id"]
         image = self.uploaded(picture(size=(800, 500)), page)
         self.assertEqual(self.set_cover(image["id"], page).status_code, 200)
 

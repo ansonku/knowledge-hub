@@ -57,10 +57,13 @@ class ImageFixture(TransactionTestCase):
         self.editor = User.objects.create_user("editor", "editor@example.test", role=User.Role.EDITOR)
         self.viewer = User.objects.create_user("reader", "reader@example.test")
         self.client.force_login(self.editor)
+        # P27a: only admins add HTML, so HTML fixtures are uploaded by the admin.
+        self.admin_client = self.as_user(self.admin)
         self.doc = self.create("# 文件\n")
 
     def create(self, content, name="doc.md"):
-        response = self.client.post("/api/documents/", {"file": SimpleUploadedFile(name, content.encode())})
+        client = self.admin_client if name.endswith(".html") else self.client
+        response = client.post("/api/documents/", {"file": SimpleUploadedFile(name, content.encode())})
         self.assertEqual(response.status_code, 201, response.content)
         return response.json()["id"]
 

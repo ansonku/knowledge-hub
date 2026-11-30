@@ -540,8 +540,9 @@ const menuItems = computed<MenuItem[]>(() => {
   if (session.canEdit) {
     items.push(
       { label: '編輯標題與標籤', command: () => { editing.value = asRow.value } },
-      { label: '上傳新版本', command: () => { uploadOpen.value = true } },
     )
+    // P27a: only admins add HTML versions.
+    if (file.value.format === 'md' || session.isAdmin) items.push({ label: '上傳新版本', command: () => { uploadOpen.value = true } })
   }
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: moveToTrash })
   return items

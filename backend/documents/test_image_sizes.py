@@ -38,5 +38,5 @@ class ImageSizeTests(ImageFixture):
         self.assertEqual(body["image_sizes"], {first["id"]: [12, 34]})
 
     def test_html_documents_have_none(self):
-        html = self.client.post("/api/documents/", {"file": SimpleUploadedFile("p.html", b"<p>x</p>")}).json()["id"]
+        html = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("p.html", b"<p>x</p>")}).json()["id"]
         self.assertEqual(self.as_user(self.viewer).get(f"/api/read/articles/{html}/").json()["image_sizes"], {})

@@ -100,7 +100,7 @@ class VideoTests(VideoFixture):
         self.assertFalse(DocumentVideo.objects.exists())
 
     def test_only_active_markdown_documents_take_videos(self):
-        html = self.client.post("/api/documents/", {"file": SimpleUploadedFile("page.html", b"<p>x</p>")}).json()["id"]
+        html = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("page.html", b"<p>x</p>")}).json()["id"]
         self.assertEqual(self.upload_video(mp4(), html).status_code, 400)
         self.assertEqual(self.client.delete(f"/api/documents/{self.doc}/").status_code, 204)
         self.assertEqual(self.upload_video(mp4()).status_code, 404)

@@ -8,7 +8,7 @@ import ProgressBar from 'primevue/progressbar'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
 import { ApiError, upload } from '../../api'
-import { documentKind, limitOf, overLimit, sizeLabel } from '../../fileLimits'
+import { documentKind, HTML_ADMIN_ONLY, limitOf, overLimit, sizeLabel } from '../../fileLimits'
 import { useSession } from '../../stores/session'
 import { formatLabel, type DocumentRow, type Format } from '../types'
 import UiIcon from './UiIcon.vue'
@@ -54,6 +54,7 @@ function addFiles(files: FileList | null | undefined) {
   let message = ''
   if (!format) message = '只支援 .md 或 .html 檔案。'
   else if (format !== props.target.format) message = `新版本必須維持 ${formatLabel(props.target.format)} 格式。`
+  else if (format === 'html' && !session.isAdmin) message = HTML_ADMIN_ONLY
   else if (!file.size) message = '空白檔案無法上傳。'
   else message = overLimit(documentKind(props.target.format), file.size, session.limits)
   item.value = { file, state: message ? 'invalid' : 'ready', message, progress: 0, force: false }
@@ -118,7 +119,7 @@ async function start() {
           <button type="button" class="link-button" :disabled="processing" @click="chooser?.click()">選擇檔案</button>
         </p>
         <small>{{ formatLabel(target.format) }} 檔案，上限 {{ sizeLabel(maxBytes) }}。</small>
-        <input ref="chooser" type="file" accept=".md,.html" hidden @change="choose">
+        <input ref="chooser" type="file" :accept="target.format === 'html' ? '.html' : '.md'" hidden @change="choose">
       </div>
 
       <div v-if="item" class="item" aria-label="選擇的檔案">

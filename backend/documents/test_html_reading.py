@@ -19,12 +19,17 @@ class HtmlReadingCopyTests(TransactionTestCase):
         settings = override_settings(DOCUMENT_STORAGE=str(self.storage))
         settings.enable()
         self.addCleanup(settings.disable)
+        self.admin = User.objects.create_user("admin", "admin@example.test", role=User.Role.ADMIN)
         self.editor = User.objects.create_user("editor", "editor@example.test", role=User.Role.EDITOR)
         self.viewer = User.objects.create_user("reader", "reader@example.test")
         self.client.force_login(self.editor)
 
     def upload(self, content, name="page.html", url="/api/documents/"):
-        response = self.client.post(url, {"file": SimpleUploadedFile(name, content)})
+        client = self.client
+        if name.endswith(".html"):  # P27a: only admins add HTML
+            client = Client()
+            client.force_login(self.admin)
+        response = client.post(url, {"file": SimpleUploadedFile(name, content)})
         self.assertIn(response.status_code, (200, 201), response.content)
         return response.json()
 

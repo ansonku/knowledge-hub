@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
       </main>
       <CommandPalette v-model:open="paletteOpen" @upload="chooseFiles" @create="newMarkdown" />
       <NewMarkdownDialog v-model:visible="creating" :default-category="createCategory" />
-      <input ref="chooser" type="file" accept=".md,.html" multiple hidden @change="onChosen">
+      <input ref="chooser" type="file" :accept="session.isAdmin ? '.md,.html' : '.md'" multiple hidden @change="onChosen">
       <UploadTray />
       <CollectionDialog />
       <div v-if="dragDepth > 0 && !overEditor" class="drop" aria-hidden="true">

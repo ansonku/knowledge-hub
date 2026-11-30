@@ -26,7 +26,11 @@ class ReadingPortalTests(TransactionTestCase):
         self.child = Category.objects.create(name="Runbooks", parent=self.parent, color="blue")
 
     def upload(self, content, name="doc.md", **data):
-        response = self.client.post("/api/documents/", {"file": SimpleUploadedFile(name, content), **data})
+        client = self.client
+        if name.endswith(".html"):  # P27a: only admins add HTML
+            client = Client()
+            client.force_login(self.admin)
+        response = client.post("/api/documents/", {"file": SimpleUploadedFile(name, content), **data})
         self.assertEqual(response.status_code, 201, response.content)
         return response.json()["id"]
 
