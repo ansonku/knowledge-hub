@@ -25,21 +25,32 @@ wait_for_health() {
     return 1
 }
 
+redirect_of() { curl -sS -o /dev/null -w "%{http_code} %{redirect_url}" --max-time 5 "$origin$1"; }
+status_of() { curl -sS -o /dev/null -w "%{http_code}" --max-time 5 "$origin$1"; }
+
 wait_for_health
-[[ "$(curl -sS -o /dev/null -w "%{http_code} %{redirect_url}" --max-time 5 "$origin/")" == "302 $origin/articles/" ]]
 page=$(curl -fsS --max-time 5 "$origin/app/")
 [[ "$page" == *'<title>Knowledge Hub</title>'* ]]
 asset=$(sed -nE 's/.*src="(\/assets\/[^"]+\.js)".*/\1/p' <<< "$page")
 [[ -n "$asset" ]]
 curl -fsS --max-time 5 "$origin$asset" >/dev/null
-login=$(curl -fsS --max-time 5 "$origin/accounts/login/")
-[[ "$login" == *'name="csrfmiddlewaretoken"'* ]]
-status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 5 "$origin/api/auth/me")
-[[ "$status" == 403 ]]
+if [[ "$(curl -fsS --max-time 5 "$origin/api/setup/")" == *'"required":true'* ]]; then
+    # A fresh site waits for the first-run setup wizard (P24): pages lead there and the API is closed.
+    [[ "$(redirect_of /)" == "302 $origin/setup/" ]]
+    [[ "$(redirect_of /accounts/login/)" == "302 $origin/setup/" ]]
+    [[ "$(status_of /api/auth/me)" == 503 ]]
+    state="first-run setup pending"
+else
+    [[ "$(redirect_of /)" == "302 $origin/articles/" ]]
+    login=$(curl -fsS --max-time 5 "$origin/accounts/login/")
+    [[ "$login" == *'name="csrfmiddlewaretoken"'* ]]
+    [[ "$(status_of /api/auth/me)" == 403 ]]
+    state="set up"
+fi
 
 probe_sql <<< "CREATE TABLE m0_smoke_${probe_id} (marker integer NOT NULL);
 INSERT INTO m0_smoke_${probe_id} VALUES (1);"
 docker compose restart db
 wait_for_health
 [[ "$(probe_sql <<< "SELECT marker FROM m0_smoke_${probe_id};")" == 1 ]]
-echo "Frontend, login, API health and PostgreSQL persistence verified."
+echo "Frontend, login, API health and PostgreSQL persistence verified ($state)."
