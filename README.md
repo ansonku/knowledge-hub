@@ -22,7 +22,7 @@ docker compose up --build --wait
 
 ## NAS 部署
 
-正式環境以 `compose.yaml` 加 `compose.prod.yaml` 執行，資料放在 NAS 的 bind mount。在開發機執行 `scripts/deploy.sh` 部署已 commit 的版本，支援回滾。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
 
 ## 測試
 

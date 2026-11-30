@@ -18,6 +18,10 @@ jobs:
       - run: docker compose exec -T backend python manage.py makemigrations --check --dry-run
       - run: docker compose exec -T backend python manage.py test
       - run: bash scripts/smoke.sh
+      - name: deploy/nas/compose.yaml passes the same backend settings as compose.yaml
+        run: |
+          settings() { sed -n '/^  backend:/,/^    volumes:/p' "$1" | grep -oE '^      [A-Z_]+:' | sort; }
+          diff <(settings compose.yaml) <(settings deploy/nas/compose.yaml)
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
@@ -70,3 +74,36 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # M7: install from the published images the way the NAS does, in an empty folder, then update once.
+  nas:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and update with start.sh
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          dir="$RUNNER_TEMP/nas"
+          mkdir "$dir"
+          cp deploy/nas/compose.yaml deploy/nas/start.sh "$dir/"
+          cd "$dir"
+          sudo HUB_PUBLIC_ORIGIN=https://hub.example.test HUB_VERSION="sha-${GITHUB_SHA::12}" ./start.sh
+          curl -fsS -H 'CF-Connecting-IP: 203.0.113.7' http://127.0.0.1:18080/api/health
+          sleep 1
+          sudo docker logs knowledge-hub-nginx-1 2>&1 | grep -q '^203\.0\.113\.7 '
+          sudo ./start.sh status | tee status.txt
+          grep -q "^commit: *${GITHUB_SHA::12}$" status.txt
+          sudo ./start.sh
+          sudo sh -c 'ls backups/pre-deploy-*.sql.gz'
+      - if: failure()
+        run: cd "$RUNNER_TEMP/nas" && sudo docker compose logs --no-color
+      - if: always()
+        run: |
+          cd "$RUNNER_TEMP/nas" && sudo ./start.sh stop || true
+          sudo docker logout ghcr.io

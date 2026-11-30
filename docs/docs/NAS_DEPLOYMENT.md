@@ -1,6 +1,6 @@
 # M7 NAS 部署計畫
 
-狀態：計畫修訂中（2026-11-30），在 `m7-nas-deploy` 分支開發。每個子階段完成後回報、確認後再 commit。備份（M7a 手動、M7b 排程）另外排在部署之後。
+狀態：計畫已確認（2026-11-30，修訂為預先建好的映像檔），在 `m7-nas-deploy` 分支開發。每個子階段完成後回報、確認後再 commit。備份（M7a 手動、M7b 排程）另外排在部署之後。
 
 本文件只寫通用的做法。實際主機的位址、路徑、版本與其他服務屬於部署者自己的環境資訊，不放進 repo；路徑與密鑰只放在 NAS 上的 `.env`。
 
@@ -42,10 +42,10 @@
 在 NAS 上以 `sudo ./start.sh` 執行，重複執行是安全的：
 
 1. 檢查 Docker 與 Compose 版本。
-2. 建立 `postgres/`、`documents/`、`documents/videos/`、`backups/`，設好擁有者與權限；已存在的不動。用映像檔本身以 root 執行 `chown`，不需要主機上的其他工具。
-3. 沒有 `.env` 時產生一份：資料庫密碼、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY` 用 `openssl` 產生（沒有 `openssl` 時用 `/dev/urandom`），並詢問公開網址。產生後提醒你另外保存 `MFA_ENCRYPTION_KEY`，以及之後可以補填 SMTP 與 Google OAuth。已經有 `.env` 就不動。
+2. 建立 `postgres/`、`documents/`、`documents/videos/`、`backups/`，設好擁有者與權限；已存在的不動。`start.sh` 必須以 root（sudo）執行。
+3. 沒有 `.env` 時產生一份：資料庫密碼、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY` 用 `openssl` 產生（沒有 `openssl` 時用 `/dev/urandom`），並詢問公開網址（非互動執行時用 `HUB_PUBLIC_ORIGIN` 提供）。產生後提醒你另外保存 `MFA_ENCRYPTION_KEY`，以及之後可以補填 SMTP 與 Google OAuth。已經有 `.env` 就不動，只在缺少 `HUB_VERSION` 時補上 `HUB_VERSION=main`。
 4. 資料庫在執行時，先 `pg_dump` 到 `backups/pre-deploy-<時間>.sql.gz`（保留 10 份）。
-5. `docker compose pull`，然後 `up -d --wait`，再呼叫 `http://127.0.0.1:<HUB_PORT>/api/health`。
+5. `docker compose pull`（失敗時停下來，目前的服務不變動，並提示版本不存在或 GHCR 套件尚未公開這兩個常見原因），然後 `up -d --wait`，再呼叫 `http://127.0.0.1:<HUB_PORT>/api/health`。
 6. 成功後印出目前的版本（commit），並記一行到 `backups/deploy-history.log`（時間、`HUB_VERSION`、commit、映像檔 digest）。失敗就印出最近的日誌，並列出上一個成功的版本與回滾方式。
 
 其他用法：`sudo ./start.sh status`（版本、服務狀態、最近幾次部署）、`sudo ./start.sh stop`。
@@ -66,8 +66,8 @@
 |---|---|
 | M7.0 NAS 現場確認 | 已完成。結果記在部署者自己的筆記，不進 repo。 |
 | M7.1 映像檔發布 | • nginx 映像檔加上 realip 啟動腳本（依 `HUB_REAL_IP_FROM` 決定是否啟用）<br>• 兩個映像檔加上 OCI 標籤（revision、source）<br>• CI：現有的測試 job 通過後，在 `main` 的 push 上建置並推送兩個映像檔到 GHCR（`main` 與 `sha-…` 標籤）；workflow 只在這個 job 拿 `packages: write` 權限 |
-| M7.2 NAS 套件 | • `deploy/nas/compose.yaml`：三個服務用 GHCR 映像檔、相對路徑的 bind mount、`restart: unless-stopped`、日誌輪替（10 MB × 3）、只綁 `127.0.0.1:${HUB_PORT}`、固定網段、強制關閉 HTML 預覽<br>• `deploy/nas/start.sh`：見上<br>• CI：用剛建好的映像檔，以 `deploy/nas/` 的檔案在暫存資料夾跑一次 `start.sh`（首次安裝與第二次更新），確認健康檢查、部署前匯出與真實 IP<br>• `docs/docs/DEPLOY.md` 改寫成新的步驟<br>• 移除前一版做法的 `compose.prod.yaml`、`.env.prod.example`、`nginx/realip.conf.template`、`scripts/deploy.sh`、`scripts/nas-release.sh`、`scripts/nas-init.sh` |
-| M7.3 首次上線與驗收 | 在 NAS 的資料夾下載 `compose.yaml` 與 `start.sh`，執行 `sudo ./start.sh`，走首次設定精靈建立管理員、把影片上限改為 100 MB，在 Cloudflare 後台設定路由，然後逐項驗收（見下）。 |
+| M7.2 NAS 套件 | • `deploy/nas/compose.yaml`：三個服務用 GHCR 映像檔、相對路徑的 bind mount、`restart: unless-stopped`、日誌輪替（10 MB × 3）、只綁 `127.0.0.1:${HUB_PORT}`、固定網段、強制關閉 HTML 預覽<br>• `deploy/nas/start.sh`：見上<br>• CI：每次 push 比對兩份 compose 檔的 backend 環境變數清單；在 `main` 上用剛發布的映像檔，以 `deploy/nas/` 的檔案在空資料夾跑 `start.sh`（首次安裝與第二次更新），確認健康檢查、版本、部署前匯出與真實 IP<br>• `docs/docs/DEPLOY.md` 改寫成新的步驟<br>• 移除前一版做法的 `compose.prod.yaml`、`.env.prod.example`、`nginx/realip.conf.template`、`scripts/deploy.sh`、`scripts/nas-release.sh`、`scripts/nas-init.sh` |
+| M7.3 首次上線與驗收 | 在 NAS 的資料夾下載 `compose.yaml` 與 `start.sh`，執行 `sudo ./start.sh`，在一小時內走完首次設定精靈建立管理員、把影片上限改為 100 MB，在 Cloudflare 後台設定路由，然後逐項驗收（見下）。 |
 
 ## 驗證
 
