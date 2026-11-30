@@ -7,6 +7,7 @@ RUN npm run build
 
 FROM nginx:stable-alpine
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY nginx/frame-guard.conf /etc/nginx/snippets/frame-guard.conf
 # Real visitor IP behind cloudflared, only when HUB_REAL_IP_FROM is set (deploy/nas/compose.yaml).
 COPY nginx/25-hub-realip.sh /docker-entrypoint.d/25-hub-realip.sh
 # Videos are group-readable by "media", which the backend user also belongs to (backend/Dockerfile).
