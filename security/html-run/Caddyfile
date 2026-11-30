@@ -1,0 +1,22 @@
+# P27d: a TLS front like Cloudflare's for the security gate. hub.test resolves to 127.0.0.1 only inside the test
+# browser. Requests reach the NAS compose's nginx through Docker's port forwarding, as cloudflared's do, with
+# CF-Connecting-IP. The access log keeps request headers, cookies included, so the tests can see which requests
+# carried the session cookie; it lives in the throwaway test folder only.
+{
+	auto_https disable_redirects
+	servers {
+		log_credentials
+	}
+}
+
+hub.test:8443 {
+	tls internal
+	log {
+		output file /data/access.log
+		format json
+	}
+	reverse_proxy 127.0.0.1:{$HUB_PORT} {
+		header_up CF-Connecting-IP {remote_host}
+		header_up X-Forwarded-Proto https
+	}
+}

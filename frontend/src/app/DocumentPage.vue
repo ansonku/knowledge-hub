@@ -402,6 +402,9 @@ async function loadReading() {
     if (request === readingRequest) readingError.value = '目前無法載入 HTML 內容。'
   }
 }
+const readingNote = computed(() => file.value?.html_mode === 'interactive'
+  ? '網站目前不執行 HTML 文件裡的程式，這裡顯示去掉腳本的靜態版：文字、排版、表格與 SVG 都保留，互動功能請下載原始檔。'
+  : '這份文件以靜態版顯示：去掉了腳本，文字、排版、表格與 SVG 都保留，互動功能請下載原始檔。')
 const readingDocument = computed(() => readingBody.value === undefined ? '' : staticHtmlDocument(readingBody.value))
 watch(() => [loading.value, file.value?.id, shownVersion.value?.id] as const, ([busy]) => {
   if (!busy) void loadReading()
@@ -540,8 +543,9 @@ const menuItems = computed<MenuItem[]>(() => {
   if (session.canEdit) {
     items.push(
       { label: '編輯標題與標籤', command: () => { editing.value = asRow.value } },
-      { label: '上傳新版本', command: () => { uploadOpen.value = true } },
     )
+    // P27a: only admins add HTML versions.
+    if (file.value.format === 'md' || session.isAdmin) items.push({ label: '上傳新版本', command: () => { uploadOpen.value = true } })
   }
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: moveToTrash })
   return items
@@ -780,12 +784,13 @@ onBeforeUnmount(() => {
                 <a :href="doc.downloadUrl.value" class="download">下載原始檔</a>
               </div>
               <Message v-if="previewError" severity="error" size="small">{{ previewError }}</Message>
+              <p v-if="previewUrl" class="frame-label">以下是文件內容，不是本站的介面。</p>
               <iframe v-if="previewUrl" :key="previewUrl" :src="previewUrl" title="HTML 文件沙箱預覽"
                 sandbox="allow-scripts" referrerpolicy="no-referrer" class="html-frame" />
             </template>
             <template v-else>
               <div class="reading-note">
-                <p>正式站不執行 HTML 裡的程式，這裡顯示去掉腳本的靜態版：文字、排版、表格與 SVG 都保留，互動功能請下載原始檔。</p>
+                <p>{{ readingNote }}</p>
                 <a :href="doc.downloadUrl.value" class="download">下載原始檔</a>
               </div>
               <div v-if="readingError" class="reading-error" role="alert">
@@ -957,6 +962,7 @@ h1 { margin: 0 0 var(--ui-space-3); font-size: var(--ui-text-title); line-height
 .auto-preview label { cursor: pointer; }
 .download { margin-left: auto; color: var(--ui-accent); font-size: var(--ui-text-sm); font-weight: 600; }
 .content { --search-bar-top: calc(var(--ui-topbar-height) + .75rem); }  /* below the top bar, or the phone header (same height) */
+.frame-label { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-xs); }
 .reading-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-space-2) var(--ui-space-4); }
 .reading-note p { margin: 0; flex: 1 1 24rem; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
 .reading-error { display: flex; align-items: center; gap: var(--ui-space-2); }

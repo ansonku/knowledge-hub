@@ -350,31 +350,46 @@ def csrf_failure(request, reason=""):
 
 
 class SecurityInput(serializers.Serializer):
-    require_admin_mfa = serializers.BooleanField()
+    require_admin_mfa = serializers.BooleanField(required=False)
+    html_run_enabled = serializers.BooleanField(required=False)
 
 
 @never_cache
 @api_view(["GET", "PUT"])
 @permission_classes([IsAdmin])
 def security_settings(request):
-    """P25: whether admins must use two-factor, and how many do not yet."""
-    from documents.models import SiteSettings  # documents imports users; keep this one-way at import time
+    """P25: whether admins must use two-factor, and how many do not yet. P27b: whether admins may run HTML
+    documents on the public site; offered only once the security gate passed (documents.htmlrun.GATE_PASSED)."""
+    from documents import htmlrun  # documents imports users; keep these one-way at import time
+    from documents.models import SiteSettings
     if request.method == "PUT":
         payload = SecurityInput(data=request.data)
         payload.is_valid(raise_exception=True)
-        value = payload.validated_data["require_admin_mfa"]
-        if value and not Authenticator.objects.filter(user=request.user, type=Authenticator.Type.TOTP).exists():
+        values = payload.validated_data
+        if not values:
+            return Response({"detail": "沒有要變更的設定。"}, status=400)
+        if values.get("require_admin_mfa") and not Authenticator.objects.filter(user=request.user, type=Authenticator.Type.TOTP).exists():
             return Response({"require_admin_mfa": "請先為自己的帳號開啟雙因素驗證，再要求所有管理員開啟。"}, status=400)
+        if "html_run_enabled" in values and not htmlrun.GATE_PASSED:
+            return Response({"html_run_enabled": "執行 HTML 的安全測試尚未通過，目前無法開啟。"}, status=400)
         with transaction.atomic():
             site, _ = SiteSettings.objects.select_for_update().get_or_create(pk=1)
-            if site.require_admin_mfa != value:
-                lifecycle.audit("site_security_updated", request.user, actor=request.user, require_admin_mfa={"from": site.require_admin_mfa, "to": value})
-                site.require_admin_mfa = value
+            changes = {field: {"from": getattr(site, field), "to": value}
+                       for field, value in values.items() if getattr(site, field) != value}
+            if changes:
+                lifecycle.audit("site_security_updated", request.user, actor=request.user, **changes)
+                for field, change in changes.items():
+                    setattr(site, field, change["to"])
                 site.updated_by = request.user
                 site.save()
     admins = User.objects.filter(role=User.Role.ADMIN, is_active=True)
     without = admins.exclude(pk__in=Authenticator.objects.filter(type=Authenticator.Type.TOTP).values("user_id"))
-    return Response({
-        "require_admin_mfa": SiteSettings.current().require_admin_mfa,
+    site = SiteSettings.current()
+    response = {
+        "require_admin_mfa": site.require_admin_mfa,
         "admins": admins.count(), "admins_without_mfa": without.count(),
-    })
+        "html_run_available": htmlrun.GATE_PASSED,
+    }
+    if htmlrun.GATE_PASSED:
+        response["html_run_enabled"] = site.html_run_enabled
+    return Response(response)

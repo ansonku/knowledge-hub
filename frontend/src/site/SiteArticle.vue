@@ -13,6 +13,7 @@ import SearchHighlightBar from '../SearchHighlightBar.vue'
 import { useSearchHighlight } from '../searchHighlight'
 import { searchTerms } from '../searchTerms'
 import { staticHtmlDocument } from '../staticHtml'
+import { api } from '../api'
 import { cardDate, collectionStyle, colorClass, portalMode, portals, publicApi, publicDate, usePublicNav, type PublicArticle } from './public'
 import { useSession } from '../stores/session'
 import { useSite } from '../stores/site'
@@ -67,6 +68,41 @@ async function load() {
   }
 }
 watch(id, load, { immediate: true })
+
+// ---- P27c: run an interactive HTML article, only when the reader asks -------------------------------
+// The static copy shows first, so opening an article never loads its scripts or external resources.
+// Running uses a one-time URL for the sandboxed /preview/ page (published version on the public site).
+const runUrl = ref('')
+const running = ref(false)
+const runError = ref('')
+let runRequest = 0
+watch(id, () => { runRequest++; runUrl.value = ''; runError.value = ''; running.value = false })
+async function runInteractive() {
+  const request = ++runRequest
+  running.value = true
+  runError.value = ''
+  try {
+    const path = `/api/${member ? 'read' : 'public'}/articles/${encodeURIComponent(id.value)}/run/`
+    let url: unknown
+    if (member) {
+      ;({ url } = await api<{ url: unknown }>(path, 'POST'))
+    } else {
+      const response = await fetch(path, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' } })
+      if (!response.ok) throw new Error(response.status === 429 ? '執行次數太多，請稍後再試。' : '目前無法執行互動內容。')
+      ;({ url } = await response.json() as { url: unknown })
+    }
+    if (typeof url !== 'string' || !/^\/preview\/[A-Za-z0-9_-]{43}\/$/.test(url)) throw new Error('目前無法執行互動內容。')
+    if (request === runRequest) runUrl.value = url
+  } catch (cause) {
+    if (request === runRequest) runError.value = cause instanceof Error && cause.message ? cause.message : '目前無法執行互動內容。'
+  } finally {
+    if (request === runRequest) running.value = false
+  }
+}
+function showStatic() {
+  runRequest++
+  runUrl.value = ''
+}
 
 // ---- Public view count: one per browser, per article, per local day (nothing about the visitor is sent) ----
 function recordView(documentId: string) {
@@ -190,7 +226,19 @@ async function copyLink() {
             <MarkdownBody :rendered="rendered" :download="session.status === 'member'"
               :site-links="{ base: member ? '/read' : '/articles', allowed: article.linked_documents ?? [] }" />
           </div>
-          <iframe v-else :srcdoc="htmlDocument" sandbox="" referrerpolicy="no-referrer" title="HTML 文章正文" class="html-frame" />
+          <template v-else>
+            <div v-if="article.interactive" class="run-bar">
+              <p>{{ runUrl ? '以下是文件內容，不是本站的介面。' : '這篇文章有互動內容。執行後會在隔離的區塊裡載入文件的程式與外部資源。' }}</p>
+              <button v-if="runUrl" type="button" class="text-button" @click="showStatic">回到靜態版</button>
+              <button v-else type="button" class="run-button" :disabled="running" @click="runInteractive">
+                {{ running ? '準備中…' : '執行互動內容' }}
+              </button>
+              <p v-if="runError" class="run-error" role="alert">{{ runError }}</p>
+            </div>
+            <iframe v-if="runUrl" :key="runUrl" :src="runUrl" sandbox="allow-scripts" referrerpolicy="no-referrer"
+              title="HTML 文章互動內容" class="html-frame" />
+            <iframe v-else :srcdoc="htmlDocument" sandbox="" referrerpolicy="no-referrer" title="HTML 文章正文" class="html-frame" />
+          </template>
 
           <nav v-if="newer || older" class="neighbours" aria-label="上一篇與下一篇">
             <RouterLink v-if="newer" :to="{ name: names.articleRoute, params: { id: newer.document_id } }" class="neighbour" :class="{ 'with-thumb': newer.cover?.url }">
@@ -283,6 +331,12 @@ a.copy { text-decoration: none; }
 .state { display: grid; justify-items: center; gap: var(--ui-space-3); padding: var(--ui-space-7) var(--ui-space-4); color: var(--ui-text-muted); text-align: center; }
 .state-title { margin: 0; color: var(--ui-text); font-size: var(--ui-text-lg); font-weight: 600; }
 .state-actions { display: flex; gap: var(--ui-space-4); }
+.run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-4); margin-bottom: var(--ui-space-3); }
+.run-bar > p { margin: 0; flex: 1 1 20rem; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+.run-bar .run-error { flex-basis: 100%; color: var(--ui-danger); }
+.run-button { padding: var(--ui-space-2) var(--ui-space-4); border: 0; border-radius: var(--ui-radius-md); background: var(--ui-accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.run-button:hover:not(:disabled) { background: var(--ui-accent-hover); }
+.run-button:disabled { opacity: .6; cursor: progress; }
 .text-button { padding: 0; border: 0; background: none; color: var(--ui-accent); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Below 1360px (nav + body + contents no longer fit comfortably) the table of contents gives

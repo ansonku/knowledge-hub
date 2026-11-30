@@ -24,3 +24,6 @@ export function overLimit(kind: FileKind, size: number, limits: Limits) {
   const limit = limitOf(kind, limits)
   return size > limit ? `${LABELS[kind]}超過上限 ${sizeLabel(limit)}（這個檔案 ${sizeLabel(size)}）。` : ''
 }
+
+/** P27a: only admins add HTML documents or versions; the server answers 403 with the same text. */
+export const HTML_ADMIN_ONLY = 'HTML 文件只限管理員上傳。'

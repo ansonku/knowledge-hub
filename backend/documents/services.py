@@ -40,6 +40,16 @@ def require_editor(actor):
         raise PermissionDenied()
 
 
+HTML_ADMIN_ONLY = "HTML 文件只限管理員上傳。"
+
+
+def require_html_uploader(actor):
+    """P27a: HTML can run scripts once an admin allows it, so only admins add HTML documents or versions."""
+    if not has_role(actor, User.Role.ADMIN):
+        raise PermissionDenied({"detail": HTML_ADMIN_ONLY, "html_admin_only": True})
+    ensure_admin_mfa(actor)
+
+
 def active_documents():
     return Document.objects.filter(is_trashed=False)
 
@@ -52,6 +62,8 @@ def add_upload(actor, data, document_id=None):
     suffix = Path(upload.name).suffix.lower().removeprefix(".")
     if suffix not in Document.Format.values:
         raise ValidationError({"file": "只接受 .html 或 .md 檔案。"})
+    if suffix == Document.Format.HTML:
+        require_html_uploader(actor)
     kind = limits.kind_of(suffix)
     if upload.size > limits.max_bytes(kind):  # P23c: before reading it
         raise ValidationError({"file": limits.too_big(kind)})

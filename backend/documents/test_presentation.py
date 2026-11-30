@@ -35,7 +35,7 @@ class PresentationTests(ImageFixture):
         self.assertEqual(self.patch({"gallery_layout": "gird"}).status_code, 400)
 
     def test_html_documents_stay_articles(self):
-        html = self.client.post("/api/documents/", {"file": SimpleUploadedFile("p.html", b"<p>x</p>")}).json()["id"]
+        html = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("p.html", b"<p>x</p>")}).json()["id"]
         response = self.patch({"presentation": "gallery"}, document=html)
         self.assertEqual(response.status_code, 400)
         self.assertIn("Markdown", str(response.json()))

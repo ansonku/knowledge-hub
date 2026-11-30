@@ -48,6 +48,8 @@ export type PublicArticle = {
   collection: PublicCollection | null
   path: PublicCollection[]
   siblings: { document_id: string; title: string }[]
+  /** P27: an HTML article the reader may run on request (both switches on); otherwise the static copy only. */
+  interactive?: boolean
 }
 
 const publishedDate = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })

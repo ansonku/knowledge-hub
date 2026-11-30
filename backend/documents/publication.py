@@ -21,7 +21,7 @@ from rest_framework.response import Response
 
 from users.permissions import IsAdmin
 
-from . import activity, search, storage
+from . import activity, htmlrun, search, storage
 from .covers import add_covers
 from .image_sizes import version_image_sizes
 from .models import ArticlePublication, ArticlePublicationAudit, Category, Document, FeaturedArticle, SiteSettings
@@ -321,6 +321,8 @@ def public_article(request, document_id):
         "published_at": row["published_at"], "reading_minutes": reading_minutes(row["sample"], row["text_length"]),
         "collection": collection_of(row), "path": path_of(row["document__category_id"], category_index()),
         "siblings": siblings,
+        # P27b: whether the visitor may run this article (on request); otherwise the static copy only.
+        "interactive": row["format"] == Document.Format.HTML and htmlrun.public_can_run(publication.document),
     })
 
 

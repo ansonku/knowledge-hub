@@ -70,7 +70,7 @@ class BrokenLinkTests(ImageFixture):
         self.assertEqual(len(self.issues(source)), 1)
         self.client.delete(f"/api/documents/{source}/")
         self.assertEqual(self.issues(source), [])
-        html = self.client.post("/api/documents/", {"file": SimpleUploadedFile("頁面.html", f'<a href="/app/docs/{MISSING}/">x</a>'.encode())})
+        html = self.admin_client.post("/api/documents/", {"file": SimpleUploadedFile("頁面.html", f'<a href="/app/docs/{MISSING}/">x</a>'.encode())})
         self.assertEqual(self.issues(html.json()["id"]), [])
 
     def test_public_article_linking_to_an_unpublished_document(self):

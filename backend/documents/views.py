@@ -19,12 +19,11 @@ from users.lifecycle import audit
 from users.models import User
 from users.permissions import CanReadLibrary, IsAdmin, acts_as_admin
 
-from . import limits, search, services, storage, trash
+from . import activity, htmlrun, limits, search, services, storage, trash
 from .models import (
     AUTO_COLLECTION_COLORS, ArticlePublication, Category, Document, DocumentActivity, DocumentView, Favorite, SiteSettings, Tag,
     Version,
 )
-from .preview import local_preview_enabled
 from .public_html import readable_html
 from .publication import version_body
 from .serializers import (
@@ -173,7 +172,9 @@ def document_detail(request, document_id):
         }
     return Response({
         **payload,
-        "preview_available": document.format == Document.Format.HTML and local_preview_enabled(request),
+        "preview_available": htmlrun.member_can_run(request, document),
+        # P27b: whether the site lets admins run HTML at all, so the document settings can say so.
+        "html_run_site_enabled": htmlrun.site_allows(),
     })
 
 
@@ -332,6 +333,30 @@ def version_reading(request, document_id, version_id):
     versions = document_versions(document_id).filter(document__format=Document.Format.HTML)
     version = get_object_or_404(versions, pk=version_id)
     return Response({"body": readable_html(version_body(version))})
+
+
+class HtmlModeInput(serializers.Serializer):
+    html_mode = serializers.ChoiceField(Document.HtmlMode.choices)
+
+
+@never_cache
+@api_view(["PUT"])
+@permission_classes([IsAdmin])
+def html_mode(request, document_id):
+    """P27b: an admin chooses whether an HTML document reads as the static copy or runs (when the site allows)."""
+    payload = HtmlModeInput(data=request.data)
+    payload.is_valid(raise_exception=True)
+    value = payload.validated_data["html_mode"]
+    with transaction.atomic():
+        document = get_object_or_404(services.active_documents().select_for_update(), pk=document_id)
+        if document.format != Document.Format.HTML:
+            return Response({"html_mode": "只有 HTML 文件可以選擇顯示方式。"}, status=status.HTTP_400_BAD_REQUEST)
+        if document.html_mode != value:
+            activity.record(document.pk, request.user, activity.Action.METADATA,
+                            html_mode={"from": document.html_mode, "to": value})
+            document.html_mode = value
+            document.save(update_fields=["html_mode", "updated_at"])
+    return Response({"html_mode": document.html_mode, "html_run_site_enabled": htmlrun.site_allows()})
 
 
 def version_attachment(version, document_id):

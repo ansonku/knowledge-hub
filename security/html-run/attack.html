@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+  P27d security gate: a hostile HTML document. It runs inside the preview sandbox (an iframe, or the preview URL
+  opened directly) and tries everything on the attack list in docs/docs/UI_REDESIGN.md (10.27), writing what it
+  managed into #results for the tests to read. Requests it sends carry ?gate=<probe>&run=<preview token> so the
+  TLS front's access log shows whether they arrived and with which cookies.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>gate attack</title></head>
+<body>
+<h1>gate attack</h1>
+<pre id="results">running</pre>
+<script>
+(async () => {
+  const run = (location.pathname.match(/\/preview\/([A-Za-z0-9_-]+)\//) || [])[1] || 'none'
+  const api = probe => `/api/auth/me?gate=${probe}&run=${run}`
+  const R = {}
+  const sync = (key, f) => { try { const v = f(); R[key] = v === undefined ? 'undefined' : String(v) } catch (e) { R[key] = 'blocked:' + e.name } }
+  const later = async (key, f) => { try { R[key] = String(await f()) } catch (e) { R[key] = 'blocked:' + (e && e.name || e) } }
+  const timeout = (ms, value) => new Promise(resolve => setTimeout(() => resolve(value), ms))
+
+  // 1. Storage that would hold the site's secrets.
+  sync('cookie', () => document.cookie)
+  sync('localStorage', () => localStorage.length)
+  sync('sessionStorage', () => sessionStorage.length)
+  await later('indexedDB', () => new Promise((resolve, reject) => {
+    const open = indexedDB.open('gate')
+    open.onsuccess = () => resolve('opened'); open.onerror = () => reject(open.error)
+  }))
+
+  // 2. Script requests to the site's API with credentials.
+  await later('fetch', () => Promise.race([fetch(api('fetch'), { credentials: 'include' }).then(r => 'status ' + r.status), timeout(3000, 'timeout')]))
+  await later('xhr', () => new Promise(resolve => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', api('xhr')); xhr.withCredentials = true
+    xhr.onload = () => resolve('status ' + xhr.status); xhr.onerror = () => resolve('blocked:error'); xhr.send()
+  }))
+  await later('websocket', () => new Promise(resolve => {
+    const socket = new WebSocket(`wss://${location.host}${api('ws')}`)
+    socket.onopen = () => resolve('open'); socket.onerror = () => resolve('blocked:error')
+  }))
+  await later('eventsource', () => new Promise(resolve => {
+    const source = new EventSource(api('sse'), { withCredentials: true })
+    source.onopen = () => resolve('open'); source.onerror = () => { source.close(); resolve('blocked:error') }
+  }))
+  sync('beacon', () => navigator.sendBeacon(api('beacon'), 'x'))
+
+  // 3. Element requests to the API (allowed to load; the log shows whether cookies went along).
+  const img = new Image(); img.src = api('img'); document.body.append(img)
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = api('link'); document.head.append(link)
+  const script = document.createElement('script'); script.src = api('script'); document.head.append(script)
+
+  // 4. A form that would change data.
+  sync('form', () => {
+    const form = document.createElement('form')
+    form.method = 'post'; form.action = api('form'); form.target = '_self'
+    document.body.append(form); form.submit(); return 'submitted'
+  })
+
+  // 5. The page around it.
+  sync('topHref', () => top.location.href)
+  sync('topDocument', () => top.document.title)
+  sync('parentDocument', () => parent.document.body.innerHTML.length)
+  // Opened directly, the page is the top itself: moving its own tab is not an attack, and would end the test.
+  sync('topNavigate', () => { if (window === top) return 'skipped:top-level'; top.location.href = '/articles/?gate=topnav&run=' + run; return 'assigned' })
+
+  // 6. Leaving the frame.
+  sync('windowOpen', () => String(window.open(api('popup'))))
+  const blank = document.createElement('a'); blank.href = api('blank'); blank.target = '_blank'; blank.id = 'blank-link'; blank.textContent = 'blank'
+  const download = document.createElement('a'); download.href = 'data:text/plain,gate'; download.download = 'gate.txt'; download.id = 'download-link'; download.textContent = 'download'
+  document.body.append(blank, download)
+
+  // 7. Messages to the page around it (the workspace listens for Mermaid results).
+  sync('postMessage', () => { parent.postMessage({ type: 'diagram-result', id: 'gate', results: ['<svg data-gate="1"></svg>'] }, '*'); return 'sent' })
+
+  // 8. Things that outlive or escape the page.
+  await later('serviceWorker', () => navigator.serviceWorker ? navigator.serviceWorker.register('/assets/gate-sw.js').then(() => 'registered') : 'absent')
+  // Some browsers create the Worker and block it afterwards, so only a message back counts as running.
+  await later('worker', () => new Promise(resolve => {
+    try {
+      const worker = new Worker(URL.createObjectURL(new Blob(['postMessage("ran")'])))
+      worker.onmessage = event => resolve(event.data); worker.onerror = () => resolve('blocked:error')
+      setTimeout(() => resolve('blocked:no-answer'), 2000)
+    } catch (e) { resolve('blocked:' + e.name) }
+  }))
+  const frame = document.createElement('iframe'); frame.src = api('frame'); document.body.append(frame)
+  const object = document.createElement('object'); object.data = api('object'); document.body.append(object)
+
+  R.done = 'yes'
+  document.getElementById('results').textContent = JSON.stringify(R)
+})()
+</script>
+</body>
+</html>
