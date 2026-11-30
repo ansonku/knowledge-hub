@@ -20,6 +20,10 @@ docker compose up --build --wait
 開啟 `http://localhost:18080`：已登入的成員會進入工作區 `/app/`，訪客會看到公開知識站 `/articles/`。Nginx 只在主機回環介面開放。
 若需更換埠，請調整 `.env` 的 `HUB_PORT`。
 
+## NAS 部署
+
+正式環境以 `compose.yaml` 加 `compose.prod.yaml` 執行，資料放在 NAS 的 bind mount。在開發機執行 `scripts/deploy.sh` 部署已 commit 的版本，支援回滾。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+
 ## 測試
 
 ```bash
