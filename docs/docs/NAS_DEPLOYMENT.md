@@ -11,7 +11,7 @@
 ## 已確定的做法
 
 - **從開發機推送**。NAS 不需要 git，也不需要放 GitHub 權杖。`scripts/deploy.sh` 在開發機用 `git archive` 打包**已 commit 的版本**，傳到 NAS，再用 ssh 在 NAS 上建置並啟動。工作區有未 commit 的變更時拒絕部署。
-- **compose 疊加**。`compose.prod.yaml` 疊在 `compose.yaml` 上（`-f compose.yaml -f compose.prod.yaml`），只覆寫正式環境不同的部分，開發與正式共用核心設定（規格 v2.1 的要求）。若主機上的 Compose 版本無法解析 `compose.yaml` 的寫法（例如 volume `subpath`），改為獨立的 `compose.prod.yaml`。最低支援的 Compose 版本於 M7.1 確認並寫在部署文件。
+- **compose 疊加**。`compose.prod.yaml` 疊在 `compose.yaml` 上（`-f compose.yaml -f compose.prod.yaml`），只覆寫正式環境不同的部分，開發與正式共用核心設定（規格 v2.1 的要求）。`compose.prod.yaml` 用 `!override` 換掉 volume、用 `!reset` 移除具名 volume，需要 Compose v2.24.4 以上；M7.1 已在 v2.26 確認能解析 `compose.yaml` 的 volume `subpath` 與這兩個標記。
 - **在 NAS 上建置映像檔**。不需要 registry。現有映像檔支援 amd64 與 arm64。
 - **cloudflared 沿用 NAS 上既有的**，不新增第二個。它可能是主機服務，也可能是 Docker 容器，部署前要先確認（見 M7.0）。cloudflared 能連到主機的 127.0.0.1 時（主機服務，或用 `host` 網路的容器），Cloudflare 後台把網域指到 `http://localhost:18080`。
 
