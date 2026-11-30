@@ -12,6 +12,7 @@ import AlbumThumb from './AlbumThumb.vue'
 import SearchHighlightBar from '../SearchHighlightBar.vue'
 import { useSearchHighlight } from '../searchHighlight'
 import { searchTerms } from '../searchTerms'
+import { staticHtmlDocument } from '../staticHtml'
 import { cardDate, collectionStyle, colorClass, portalMode, portals, publicApi, publicDate, usePublicNav, type PublicArticle } from './public'
 import { useSession } from '../stores/session'
 import { useSite } from '../stores/site'
@@ -110,13 +111,8 @@ const highlight = useSearchHighlight({
   },
 })
 
-// ---- HTML: static, script-free reading copy (sandbox="" and a restrictive CSP) --------------------
-const htmlDocument = computed(() => `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{font:1rem/1.7 system-ui,sans-serif;color:#1f2a3d;background:#fff;margin:clamp(.75rem,3vw,1.5rem);overflow-wrap:anywhere}
-svg{display:block;max-width:100%;height:auto} svg[viewBox]{width:100%} pre{overflow-x:auto;background:#f2f4f7;padding:1rem;border-radius:8px} table{display:block;overflow-x:auto;max-width:100%;border-collapse:collapse} th,td{padding:.5rem;border:1px solid #d0d5dd}</style>
-</head><body class="public-html-body">${article.value?.body ?? ''}</body></html>`)
+// ---- HTML: static, script-free reading copy (sandbox="" and a restrictive CSP, see staticHtml.ts) ----------
+const htmlDocument = computed(() => staticHtmlDocument(article.value?.body ?? ''))
 
 // ---- Previous / next in the navigation's reading order -------------------------------------
 const position = computed(() => portal.ordered.value.findIndex(item => item.document_id === id.value))

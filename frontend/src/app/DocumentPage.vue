@@ -14,6 +14,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRoute
 import { api, upload } from '../api'
 import MarkdownBody from '../MarkdownBody.vue'
 import { renderMarkdown } from '../markdown'
+import { staticHtmlDocument } from '../staticHtml'
 import { albumLayout, LAYOUT_LABELS, type GalleryLayout } from '../gallery'
 import { jumpToHeading } from '../headings'
 import { useSession } from '../stores/session'
@@ -380,6 +381,31 @@ function maybeAutoPreview() {
 watch(() => [loading.value, file.value?.id, shownVersion.value?.id] as const, ([busy]) => {
   if (!busy) void maybeAutoPreview()
 })
+
+// ---- HTML reading copy where preview is off (P26) -----------------------------
+// The public site never runs a document's scripts; members read the same script-free copy as the public
+// page (sandbox="" and a restrictive CSP, see staticHtml.ts) for the version being viewed.
+const readingBody = ref<string>()
+const readingError = ref('')
+let readingRequest = 0
+async function loadReading() {
+  const version = shownVersion.value
+  if (!file.value || file.value.format !== 'html' || file.value.preview_available || !version) return
+  const request = ++readingRequest
+  readingBody.value = undefined
+  readingError.value = ''
+  try {
+    const { body } = await api<{ body: string }>(
+      `/api/documents/${encodeURIComponent(file.value.id)}/versions/${encodeURIComponent(version.id)}/reading/`)
+    if (request === readingRequest) readingBody.value = body
+  } catch {
+    if (request === readingRequest) readingError.value = '目前無法載入 HTML 內容。'
+  }
+}
+const readingDocument = computed(() => readingBody.value === undefined ? '' : staticHtmlDocument(readingBody.value))
+watch(() => [loading.value, file.value?.id, shownVersion.value?.id] as const, ([busy]) => {
+  if (!busy) void loadReading()
+}, { immediate: true })
 
 // ---- Breadcrumb and header --------------------------------------------------
 const crumbs = computed(() => file.value ? taxonomy.pathOf(file.value.category) : [])
@@ -757,7 +783,19 @@ onBeforeUnmount(() => {
               <iframe v-if="previewUrl" :key="previewUrl" :src="previewUrl" title="HTML 文件沙箱預覽"
                 sandbox="allow-scripts" referrerpolicy="no-referrer" class="html-frame" />
             </template>
-            <Message v-else severity="info">這個環境不提供 HTML 預覽，請下載原始檔檢視。</Message>
+            <template v-else>
+              <div class="reading-note">
+                <p>正式站不執行 HTML 裡的程式，這裡顯示去掉腳本的靜態版：文字、排版、表格與 SVG 都保留，互動功能請下載原始檔。</p>
+                <a :href="doc.downloadUrl.value" class="download">下載原始檔</a>
+              </div>
+              <div v-if="readingError" class="reading-error" role="alert">
+                <Message severity="error" size="small">{{ readingError }}</Message>
+                <Button label="重試" size="small" text @click="loadReading" />
+              </div>
+              <Skeleton v-else-if="readingBody === undefined" height="32rem" class="reading-skeleton" />
+              <iframe v-else :key="shownVersion.id" :srcdoc="readingDocument" sandbox="" referrerpolicy="no-referrer"
+                title="HTML 文件靜態版" class="html-frame" />
+            </template>
           </div>
         </template>
       </section>
@@ -919,6 +957,10 @@ h1 { margin: 0 0 var(--ui-space-3); font-size: var(--ui-text-title); line-height
 .auto-preview label { cursor: pointer; }
 .download { margin-left: auto; color: var(--ui-accent); font-size: var(--ui-text-sm); font-weight: 600; }
 .content { --search-bar-top: calc(var(--ui-topbar-height) + .75rem); }  /* below the top bar, or the phone header (same height) */
+.reading-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-space-2) var(--ui-space-4); }
+.reading-note p { margin: 0; flex: 1 1 24rem; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+.reading-error { display: flex; align-items: center; gap: var(--ui-space-2); }
+.reading-skeleton { border-radius: var(--ui-radius-lg); }
 .html-frame { box-sizing: border-box; width: 100%; min-height: 72vh; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); background: #fff; }
 
 /* Inspector */

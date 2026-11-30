@@ -25,6 +25,8 @@ from .models import (
     Version,
 )
 from .preview import local_preview_enabled
+from .public_html import readable_html
+from .publication import version_body
 from .serializers import (
     ActivitySerializer,
     BulkChange,
@@ -319,6 +321,17 @@ def version_history(request, document_id):
 @permission_classes([CanReadLibrary])
 def version_detail(request, document_id, version_id):
     return Response(VersionSerializer(get_object_or_404(document_versions(document_id), pk=version_id)).data)
+
+
+@never_cache
+@api_view(["GET"])
+@permission_classes([CanReadLibrary])
+def version_reading(request, document_id, version_id):
+    """P26: the script-free reading copy of an HTML version, the same as the public page shows, for the
+    workspace where executable preview is off (the public site)."""
+    versions = document_versions(document_id).filter(document__format=Document.Format.HTML)
+    version = get_object_or_404(versions, pk=version_id)
+    return Response({"body": readable_html(version_body(version))})
 
 
 def version_attachment(version, document_id):
