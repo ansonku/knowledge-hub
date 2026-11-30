@@ -20,6 +20,10 @@ docker compose up --build --wait
 開啟 `http://localhost:18080`：已登入的成員會進入工作區 `/app/`，訪客會看到公開知識站 `/articles/`。Nginx 只在主機回環介面開放。
 若需更換埠，請調整 `.env` 的 `HUB_PORT`。
 
+## NAS 部署
+
+正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+
 ## 測試
 
 ```bash

@@ -1,0 +1,89 @@
+# Knowledge Hub on a NAS (M7). Put this file and start.sh in one folder and run: sudo ./start.sh
+# The images are built by GitHub Actions and pulled from GHCR; the NAS needs no source code.
+# Data lives in the folders next to this file (postgres/, documents/), created by start.sh.
+# Settings come from .env in the same folder, which start.sh writes on its first run.
+# Keep the environment lists in step with the development compose.yaml at the repository root.
+name: knowledge-hub
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-backend:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
+      DOCUMENT_MAX_BATCH: ${DOCUMENT_MAX_BATCH:-}
+      # Executable HTML preview stays off on the public site, whatever .env says.
+      LOCAL_HTML_PREVIEW: "false"
+    volumes:
+      - ./documents:/var/lib/knowledge-hub/documents
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  nginx:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-nginx:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      # Trust CF-Connecting-IP only from this project's network (nginx/25-hub-realip.sh).
+      HUB_REAL_IP_FROM: ${HUB_SUBNET:-172.31.250.0/24}
+    # Loopback only: cloudflared on the same host reaches it, the LAN does not.
+    ports:
+      - "127.0.0.1:${HUB_PORT:-18080}:80"
+    # Only the videos folder, read-only: nginx sends video files after Django checks access (X-Accel-Redirect).
+    volumes:
+      - ./documents/videos:/var/lib/knowledge-hub/videos:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
+# A fixed subnet, so nginx knows which gateway cloudflared's requests come through.
+# It must not overlap another Docker network on the NAS.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${HUB_SUBNET:-172.31.250.0/24}
