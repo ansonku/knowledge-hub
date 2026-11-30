@@ -56,6 +56,12 @@ class Document(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # P27b: whether an HTML document may run its scripts (in the sandbox) once the site allows it. Admins choose;
+    # not versioned; it applies to the workspace, the member reading portal and the public article alike.
+    class HtmlMode(models.TextChoices):
+        STATIC = "static", "靜態版"
+        INTERACTIVE = "interactive", "互動版"
+
     # P11c: a Markdown document can read as a photo album. Not versioned; it applies to the public article too.
     class Presentation(models.TextChoices):
         ARTICLE = "article", "文章"
@@ -70,6 +76,7 @@ class Document(models.Model):
         CAROUSEL = "carousel", "輪播"
 
     presentation = models.CharField(max_length=8, choices=Presentation.choices, default=Presentation.ARTICLE)
+    html_mode = models.CharField(max_length=12, choices=HtmlMode.choices, default=HtmlMode.STATIC)
     gallery_layout = models.CharField(max_length=12, choices=GalleryLayout.choices, default="", blank=True)
 
 
@@ -98,11 +105,14 @@ class Version(models.Model):
 class PreviewTicket(models.Model):
     digest = models.CharField(primary_key=True, max_length=64)
     version = models.ForeignKey(Version, on_delete=models.CASCADE)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    session_version = models.PositiveBigIntegerField()
+    # A member's ticket carries who asked and their session generation; a public ticket (P27b) has neither
+    # and is good only for the document's published version.
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
+    session_version = models.PositiveBigIntegerField(null=True)
     expires_at = models.DateTimeField(db_index=True)
 
     allow_historical = models.BooleanField(default=False)
+    public = models.BooleanField(default=False)
 
 
 class VersionRestoreAudit(models.Model):
@@ -262,6 +272,8 @@ class SiteSettings(models.Model):
     video_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
     # P25: admins must use two-factor to manage the site. Sites made by the setup wizard start with it on.
     require_admin_mfa = models.BooleanField(default=False)
+    # P27b: let admins run HTML documents set to interactive on the public site (see documents/htmlrun.py).
+    html_run_enabled = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(id=1), name="site_settings_singleton")]

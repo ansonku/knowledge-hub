@@ -195,7 +195,7 @@ class RequiredForAdminsTests(MfaTestCase):
         self.assertEqual(refused.status_code, 400)
         self.enable(self.admin)
         found = client.put("/api/admin/security/", {"require_admin_mfa": True}, content_type="application/json").json()
-        self.assertEqual(found, {"require_admin_mfa": True, "admins": 1, "admins_without_mfa": 0})
+        self.assertEqual(found, {"require_admin_mfa": True, "admins": 1, "admins_without_mfa": 0, "html_run_available": False})
         self.assertTrue(AuditLog.objects.filter(action="site_security_updated").exists())
         editor = Client()
         editor.force_login(self.editor)

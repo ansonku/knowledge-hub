@@ -17,6 +17,7 @@ urlpatterns = [
     path("public/nav/", publication.public_nav),
     path("public/popular/", popularity.popular_articles),
     path("public/articles/<uuid:document_id>/view/", popularity.record_public_view),
+    path("public/articles/<uuid:document_id>/run/", preview.issue_public_run),
     path("documents/<uuid:document_id>/public-views/", popularity.document_public_views),
     path("admin/public-overview/", popularity.public_overview),
     path("admin/featured/", featured.manage_featured),
@@ -25,6 +26,7 @@ urlpatterns = [
     path("read/nav/", reading.read_nav),
     path("read/articles/", reading.read_articles),
     path("read/articles/<uuid:document_id>/", reading.read_article),
+    path("read/articles/<uuid:document_id>/run/", preview.issue_reader_run),
     path("public/articles/<uuid:document_id>/", publication.public_article),
     path("documents/<uuid:document_id>/publication/", publication.manage_publication),
     path("documents/", views.documents),
@@ -58,5 +60,6 @@ urlpatterns = [
     path("documents/<uuid:document_id>/markdown/", views.new_version, {"edit": True}),
     path("documents/<uuid:document_id>/download/", views.download),
     path("documents/<uuid:document_id>/preview/", preview.issue_preview),
+    path("documents/<uuid:document_id>/html-mode/", views.html_mode),
     path("", include(router.urls)),
 ]

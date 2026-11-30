@@ -16,7 +16,7 @@ from rest_framework.response import Response
 
 from users.permissions import CanReadLibrary
 
-from . import search
+from . import htmlrun, search
 from .covers import add_covers
 from .image_sizes import version_image_sizes
 from .links import readable_targets
@@ -111,4 +111,6 @@ def read_article(request, document_id):
         "image_sizes": version_image_sizes(version) if document.format == Document.Format.MARKDOWN else {},
         "presentation": document.presentation, "gallery_layout": document.gallery_layout,
         "linked_documents": readable_targets(version) if document.format == Document.Format.MARKDOWN else [],
+        # P27b: whether this member may run the document (on request); otherwise the static copy only.
+        "interactive": htmlrun.member_can_run(request, document),
     })
