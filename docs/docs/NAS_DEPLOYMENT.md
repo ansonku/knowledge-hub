@@ -37,7 +37,7 @@ ${HUB_DATA_DIR}/
 |---|---|
 | M7.0 NAS 現場確認 | 只讀不改。在 NAS 上確認：CPU 架構、Docker 與 Compose 版本、`sudo docker` 是否可用、資料目錄的剩餘空間、18080 埠是否空著、`openssl`／`curl`／`tar` 是否可用、cloudflared 是主機服務還是容器，以及它的網路模式（只用 `systemctl is-active` 和 `docker inspect --format` 讀網路欄位；**不用** `ps`、`systemctl status` 或不加 `--format` 的 `docker inspect`，它們會印出 tunnel 權杖）。結果記在部署者自己的筆記，不進 repo。 |
 | M7.1 正式環境設定 | • `compose.prod.yaml`：三個服務改用 `${HUB_DATA_DIR}` 底下的 bind mount（nginx 只掛 `documents/videos` 唯讀）；`restart: unless-stopped`；日誌輪替（json-file，10 MB × 3）；埠維持只綁 `127.0.0.1:18080`；專案的 Docker 網段固定下來<br>• 真實 IP：cloudflared 經 Docker 的埠轉發連進 nginx，nginx 看到的來源是專案網路的閘道。nginx 用 realip 模組，只信任來自 127.0.0.1 與這個閘道的 `CF-Connecting-IP`，`X-Hub-Client-IP` 因此變成訪客真實 IP；登入限速、稽核紀錄、首次設定與熱門文章都靠它<br>• `scripts/nas-init.sh`（在 NAS 上執行）：建立目錄並設好擁有者與權限；`.env` 不存在時才產生（`POSTGRES_PASSWORD`、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY` 用 `openssl` 產生，密鑰不離開 NAS），已存在就不動<br>• `.env.prod.example`：列出正式環境要填的項目（`HUB_DATA_DIR`、`PUBLIC_ORIGIN`、`DJANGO_ALLOWED_HOSTS`、SMTP、Google OAuth、`LOCAL_HTML_PREVIEW=false`） |
-| M7.2 部署腳本與文件 | • `scripts/deploy.sh [commit]`（開發機）：檢查工作區乾淨 → `git archive` 透過 ssh 解開到 `releases/<commit>/`（已存在就不傳）→ 在 NAS 上以 sudo 執行該版本的 `scripts/nas-release.sh activate`<br>• `scripts/nas-release.sh`（NAS）：資料庫在執行時先 `pg_dump` 到 `backups/pre-deploy-<時間>-<commit>.sql.gz`（保留 10 份）→ `docker compose up -d --build --wait` → 呼叫 `/api/health` → 成功才切換 `current`（原本的變成 `previous`，都是相對連結），失敗就印出日誌並自動改回原本的版本；保留最新 3 版加上 `current` 與 `previous`<br>• `scripts/deploy.sh --rollback [--yes]`：切回 `previous`，回滾前也先匯出。目前版本比上一版多了資料庫遷移時，列出遷移並要求加 `--yes` 確認，因為回滾程式不會還原資料庫<br>• `scripts/deploy.sh --init <origin>`：首次安裝時傳送程式並執行 `nas-init.sh`；`--status` 查看版本與服務狀態<br>• NAS 主機（`KM_NAS`，預設 ssh 別名 `km-nas`）與 NAS 上的根目錄（`KM_NAS_DIR`，必填、沒有預設值）從環境變數或開發機上 repo 外的 `~/.config/km-deploy.env` 讀取。repo 裡不寫 IP 與實際路徑。同一次執行共用一條 ssh 連線（ControlMaster），只問一次 ssh 密碼<br>• `docs/docs/DEPLOY.md`：首次安裝、日常更新、回滾、驗收與注意事項 |
+| M7.2 部署腳本與文件 | • `scripts/deploy.sh [commit]`（開發機）：檢查工作區乾淨 → `git archive` 透過 ssh 解開到 `releases/<commit>/`（已存在就不傳）→ 在 NAS 上以 sudo 執行該版本的 `scripts/nas-release.sh activate`<br>• `scripts/nas-release.sh`（NAS）：資料庫在執行時先 `pg_dump` 到 `backups/pre-deploy-<時間>-<commit>.sql.gz`（保留 10 份）→ `docker compose up -d --build --wait` → 呼叫 `/api/health` → 成功才切換 `current`（原本的變成 `previous`，都是相對連結），失敗就印出日誌並自動改回原本的版本；保留最新 3 版加上 `current` 與 `previous`<br>• `scripts/deploy.sh --rollback [--yes]`：切回 `previous`，回滾前也先匯出。目前版本比上一版多了資料庫遷移時，列出遷移並要求加 `--yes` 確認，因為回滾程式不會還原資料庫<br>• `scripts/deploy.sh --init <origin>`：首次安裝時傳送程式並執行 `nas-init.sh`；`--status` 查看版本與服務狀態<br>• NAS 上的根目錄（`KM_NAS_DIR`，必填、沒有預設值）從環境變數或開發機上 repo 外的 `~/.config/km-deploy.env` 讀取。NAS 對外 IP 會變，所以 ssh 位址不寫在設定裡：沒有設 `KM_NAS` 時，腳本詢問 `ssh://帳號@IP:埠` 並帶入上次連線成功的位址（記在 `~/.local/state/km-deploy/last-nas`），只輸入新 IP 時沿用帳號與埠。repo 裡不寫 IP 與實際路徑。同一次執行共用一條 ssh 連線（ControlMaster），只問一次 ssh 密碼<br>• `docs/docs/DEPLOY.md`：首次安裝、日常更新、回滾、驗收與注意事項 |
 | M7.3 首次上線與驗收 | 在 NAS 上實際執行 `nas-init.sh` 與第一次部署，走首次設定精靈建立管理員、把影片上限改為 100 MB，在 Cloudflare 後台設定路由，然後逐項驗收（見下）。 |
 
 ## 驗證
@@ -66,7 +66,6 @@ ${HUB_DATA_DIR}/
 - Cloudflare 後台：在 tunnel 新增 `hub.sharegram.cc → http://localhost:18080` 的路由。
 - Google Cloud Console：加上正式的 OAuth redirect URI。
 - NAS 的 `.env`：填入 SMTP 與 Google OAuth 的帳號密碼。
-- 開發機的 `~/.ssh/config`：加一個 `km-nas` 主機別名。
 
 ## 不納入這次
 

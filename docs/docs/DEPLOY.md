@@ -19,22 +19,13 @@
 
 ## 首次安裝
 
-1. **開發機的 ssh 設定**。在 `~/.ssh/config` 加一個主機別名，NAS 對外 IP 會變時只改這裡：
+1. **NAS 的 ssh 位址**。不用事先設定：執行 `scripts/deploy.sh` 時，腳本會詢問 NAS 位址，格式是 `ssh://帳號@IP:埠`。連線成功後記在 `~/.local/state/km-deploy/last-nas`（在 repo 外面），下次直接按 Enter 沿用；NAS 對外 IP 變了，只要輸入新的 IP，帳號與埠沿用上次的。想固定位址也可以設 `KM_NAS`（`ssh://…` 或 `~/.ssh/config` 的別名），設了就不會詢問。
 
-   ```
-   Host km-nas
-       HostName <NAS 位址或 DDNS 名稱>
-       Port <SSH 埠>
-       User <NAS 帳號>
-       ServerAliveInterval 30
-   ```
-
-   建議改用 ssh 金鑰登入（`ssh-copy-id km-nas`）。用密碼也可以，腳本在同一次執行中共用一條連線，只會問一次 ssh 密碼。
+   建議改用 ssh 金鑰登入（`ssh-copy-id -p <埠> <帳號>@<IP>`）。用密碼也可以，腳本在同一次執行中共用一條連線，只會問一次 ssh 密碼。
 
 2. **開發機的部署設定**。建立 `~/.config/km-deploy.env`（在 repo 外面，不會進 git）：
 
    ```
-   KM_NAS=km-nas
    KM_NAS_DIR=<HUB_DATA_DIR>
    ```
 
