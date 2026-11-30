@@ -70,6 +70,7 @@ class HtmlRunTests(TransactionTestCase):
     # ---- The switches -------------------------------------------------------------------------------
 
     def test_defaults_are_static_and_the_site_switch_waits_for_the_gate(self):
+        self.gate(False)
         self.assertEqual(Document.objects.get(pk=self.doc).html_mode, "static")
         found = self.admin.get("/api/admin/security/").json()
         self.assertFalse(found["html_run_available"])
@@ -80,6 +81,7 @@ class HtmlRunTests(TransactionTestCase):
         self.assertFalse(SiteSettings.current().html_run_enabled)
 
     def test_only_admins_choose_the_mode_of_html_documents(self):
+        self.gate(False)
         self.assertEqual(self.set_mode("interactive", self.editor).status_code, 403)
         self.assertEqual(self.set_mode("interactive", self.viewer).status_code, 403)
         self.assertEqual(self.set_mode("bogus").status_code, 400)
@@ -130,6 +132,7 @@ class HtmlRunTests(TransactionTestCase):
         self.assertEqual(Client().get(url).status_code, 404)  # single use
 
     def test_without_the_gate_the_database_switch_changes_nothing(self):
+        self.gate(False)
         SiteSettings.objects.update_or_create(pk=1, defaults={"html_run_enabled": True})
         Document.objects.filter(pk=self.doc).update(html_mode="interactive")
         self.assertFalse(self.viewer.get(f"/api/documents/{self.doc}/").json()["preview_available"])

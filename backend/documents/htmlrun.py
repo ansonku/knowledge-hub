@@ -2,8 +2,9 @@
 
 Two switches, both admin-only: the site-wide SiteSettings.html_run_enabled and each document's html_mode. Local
 development keeps its own rule (local_preview_enabled). Running HTML on the public site needs the security gate
-(P27d: the threat model and adversarial browser tests in ARCHITECTURE.md); until it passes, GATE_PASSED keeps
-the site switch hidden and off, whatever the database says.
+(P27d: the threat model and adversarial browser tests in ARCHITECTURE.md). GATE_PASSED records that it passed
+(181 of 181 checks, 2026-11-30); while it is False the site switch is hidden and off, whatever the database says.
+It may stay True only while security/html-run/run.sh passes (CI runs it).
 """
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ from .models import Document, SiteSettings
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
-GATE_PASSED = False
+GATE_PASSED = True
 
 
 def local_preview_enabled(request):

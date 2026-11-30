@@ -96,7 +96,7 @@ Rules:
 - `/api/public/popular/` ranks currently published articles by 30-day totals (top 5, hidden below 3) and never returns counts. The per-document 30-day trend is Admin-only.
 
 ## Preview security boundary: high-risk design
-- The same-origin preview choice is provisional for MVP only and requires a security gate before external use.
+- The same-origin preview choice required a security gate before external use; see "Security gate for running HTML on the public site" below (P27d).
 - Set iframe `sandbox="allow-scripts"` (no `allow-same-origin`, no forms, popups, top-navigation, downloads unless separately approved).
 - Set response header `Content-Security-Policy: sandbox allow-scripts; ...` on *every* executable preview response, including when directly navigated. CSP must be designed and browser-tested for compatibility, with restrictive `base-uri`, `form-action`, `object-src`, and appropriate `frame-ancestors`/navigation constraints.
 - Since user content is served under the same host, avoid authentication cookies being attached to preview fetches where possible; rely on server authorization, SameSite/Secure/HttpOnly cookies, CSRF, Fetch Metadata, method restrictions and API authorization. Opaque origin alone does not stop network requests or cookie attachment.
@@ -104,6 +104,18 @@ Rules:
 - Default compatibility mode may allow HTTPS CDN/image/font/script connections; this is NOT a guarantee of preventing data exfiltration. Do not promise complete confinement without a different-site boundary and further controls.
 - Never use `v-html` or unsandboxed `srcdoc` to mount uploaded HTML in Vue. Never serve raw uploads through unprotected Nginx aliases.
 - Gate public rollout on adversarial browser testing; fallback is disabling executable preview or moving it to a different registrable domain.
+
+### Security gate for running HTML on the public site (P27d, 2026-11-30)
+
+Running HTML documents on the public site is allowed only through two admin switches (the site's `html_run_enabled`, off by default, and each document's `html_mode`, static by default) and only because the gate below passed. `documents.htmlrun.GATE_PASSED` records that; it may stay `True` only while `security/html-run/run.sh` passes, which CI runs on every pull request and every push to `main`.
+
+**Threat model.** Only admins add HTML documents or HTML versions (P27a), and admins choose which documents run. The threat is the content itself: HTML an admin did not read line by line, and the external scripts it loads, which a third party may change. It must not be able to act as, or read for, anyone who opens it: a member in the workspace or reading portal, an anonymous visitor, or a signed-in member reading the public page.
+
+**What the existing design does.** Every run uses a one-time `/preview/<token>/` URL valid for 60 seconds, issued only when both switches allow it (public tickets name no one and serve only the published version). `/preview/` checks every condition again on use. The response carries `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'self'; ...` and the iframe `sandbox="allow-scripts"`, so the document has an opaque origin whether framed or opened directly. nginx strips Cookie and Authorization from `/preview/` requests and hides Set-Cookie. Session and CSRF cookies are `SameSite=Lax`. Every page now also sends `X-Frame-Options: SAMEORIGIN`.
+
+**Adversarial tests** (`security/html-run/`): the NAS compose behind a TLS front with `CF-Connecting-IP` (Caddy, `https://hub.test:8443`), in Chromium and Firefox, for a workspace member, an anonymous visitor, a signed-in member on the public page and the preview URL opened directly. The hostile document tries to read cookies, localStorage, sessionStorage and IndexedDB; call the API with fetch, XHR, WebSocket, EventSource and sendBeacon; load the API through img, link and script; submit a form; read or navigate the page around it; open windows, `target=_blank` links and downloads; forge the workspace's Mermaid message; register a service worker, start a worker, embed a frame or object; and navigate its own frame to the API. The TLS front's log confirms that blocked requests never left the browser, that a control request did, and that no request carried the session cookie. Tickets are checked for single use, expiry, unpublished documents, and switches turned off after issue. Revoking a member's sessions is covered by `documents.test_html_run`. Result on 2026-11-30: 181 of 181 checks passed.
+
+**Accepted residual risks** (shown to admins next to the site switch): an interactive document's scripts can send that document's own content to third parties through allowed image, style, font or script URLs; it can draw a fake form inside its frame (the frame is labelled as document content); and external resources see the reader's IP. A member's ticket survives an ordinary sign-out for its remaining seconds (it is single-use and revoking sessions ends it). These happen only for documents an admin set to interactive, after the reader opens or runs them.
 
 ## Auth/security
 - Session auth, CSRF protection for mutations, secure HttpOnly cookies, origin validation, login rate limits, secure password reset.
