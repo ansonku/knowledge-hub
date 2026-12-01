@@ -3,8 +3,8 @@
 The flag is a file in STATE_DIR (backups.state), not a database row: the database is what is being replaced.
 Workspace pages are served by nginx without Django; the frontend follows the 503 from the API there.
 """
-from django.http import HttpResponseRedirect, JsonResponse
-from django.shortcuts import render
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 
 from . import state
@@ -33,10 +33,13 @@ class MaintenanceMiddleware:
 
 
 def progress():
-    """What the maintenance page shows: the operation, its steps and where it is. No names, paths or errors."""
+    """What the maintenance page shows: the operation, its steps and where it is. No names, paths or errors.
+
+    When nothing runs, only when the last restore or reset finished: a page that asked for one can tell it is
+    over even if it never saw it running (a small site restores in about a second)."""
     flag = state.read(state.MAINTENANCE)
     if flag is None:
-        return {"active": False}
+        return {"active": False, "finished_at": (state.read(state.LAST_OPERATION) or {}).get("finished_at")}
     operation = flag.get("operation", "restore")
     current = flag.get("step")
     keys = [key for key, _ in STEPS.get(operation, [])]
@@ -61,4 +64,5 @@ def maintenance_page(request):
     status = progress()
     if not status["active"]:
         return HttpResponseRedirect("/")
-    return render(request, "backups/maintenance.html", {"status": status}, status=503)
+    # Without the request: context processors read the database, which may be mid-way through being recreated.
+    return HttpResponse(render_to_string("backups/maintenance.html", {"status": status}), status=503)

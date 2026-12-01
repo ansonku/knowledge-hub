@@ -22,9 +22,10 @@ from datetime import datetime
 
 from django.core.management import call_command
 from django.db import connection
+from django.utils import timezone
 
 from . import state, storage
-from .models import BackupJob, Source
+from .models import BackupJob, BackupState, Source
 
 MOUNTED = {"videos"}  # folders under documents/ that another container mounts by themselves
 PRE = {"restore": Source.PRE_RESTORE, "reset": Source.PRE_RESET}
@@ -82,6 +83,8 @@ def after_database():
     call_command("prepare_video_storage", stdout=io.StringIO())
     settle_jobs()
     storage.refresh()
+    # The restored state row says when the service was seen at backup time; it is here now.
+    BackupState.objects.filter(pk=1).update(worker_seen_at=timezone.now())
 
 
 def settle_jobs():

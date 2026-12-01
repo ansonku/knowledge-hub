@@ -28,7 +28,10 @@ class StateTestCase(BackupTestCase):
 class MaintenanceTests(StateTestCase):
     def test_everything_but_health_and_the_page_waits(self):
         client = Client()
-        self.assertEqual(client.get("/api/maintenance").json(), {"active": False})
+        self.assertEqual(client.get("/api/maintenance").json(), {"active": False, "finished_at": None})
+        state.write(state.LAST_OPERATION, {"operation": "restore", "status": "done", "finished_at": "2026-12-05T10:31:00+08:00",
+                                           "backup": "full-secret"})
+        self.assertEqual(client.get("/api/maintenance").json(), {"active": False, "finished_at": "2026-12-05T10:31:00+08:00"})
         self.assertEqual(client.get("/maintenance/").status_code, 302)
         state.write(state.MAINTENANCE, {"operation": "restore", "step": "database"})
         response = client.get("/api/documents/")
@@ -42,6 +45,12 @@ class MaintenanceTests(StateTestCase):
         self.assertEqual(page.status_code, 503)
         self.assertContains(page, "還原資料庫", status_code=503)
         self.assertNotContains(page, "full-", status_code=503)  # no backup names or paths on a public page
+
+    def test_the_page_does_not_touch_the_database(self):
+        state.write(state.MAINTENANCE, {"operation": "reset", "step": "database"})
+        with self.assertNumQueries(0):
+            self.assertEqual(Client().get("/maintenance/").status_code, 503)
+            self.assertEqual(Client().get("/api/maintenance").status_code, 200)
 
     def test_the_status_says_nothing_secret(self):
         state.write(state.MAINTENANCE, {"operation": "reset", "step": "backup", "backup": "full-20261201-000001",
@@ -209,3 +218,32 @@ class FormerBackupsTests(TestCase):
                 "database": {"bytes": 0, "sha256": ""}, "documents": {"files": 0, "bytes": 0, "mode": "link"}}))
             storage.refresh()
             self.assertIsNone(BackupRecord.objects.get().members)
+
+
+class SetupAfterResetTests(StateTestCase):
+    def test_a_reset_reopens_setup_in_a_process_that_keeps_running(self):
+        from users import setup
+        from users.models import SetupState
+
+        self.addCleanup(setup.reset_cache)
+        setup.close_setup()
+        self.assertFalse(setup.pending())
+        SetupState.objects.filter(pk=1).update(completed_at=None)  # what a reset leaves behind
+        self.assertFalse(setup.pending())  # remembered while nothing was restored or reset
+        state.write(state.LAST_OPERATION, {"operation": "reset", "status": "done"})
+        self.assertTrue(setup.pending())
+
+
+class AfterDatabaseTests(StateTestCase):
+    @patch("backups.engine.call_command")
+    def test_the_service_counts_as_seen_after_a_restore(self, _):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from .models import BackupState
+        stale = BackupState.current()
+        stale.worker_seen_at = timezone.now() - timedelta(hours=3)  # what the restored row says
+        stale.save()
+        engine.after_database()
+        self.assertGreater(BackupState.current().worker_seen_at, timezone.now() - timedelta(minutes=1))

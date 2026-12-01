@@ -56,7 +56,24 @@ def has_admin():
 # ---- Is setup required? --------------------------------------------------------------------------
 # Only a pending row means setup. "Finished" and "never opened" (tests, old installs before prepare_setup ran)
 # cannot change back while this process runs, so they are remembered; the pending state is checked each time.
+# M7c: a restore or reset from the admin pages replaces the database under this process, and a reset makes setup
+# pending again. The backup service rewrites state/last-operation.json each time, so what was remembered only
+# holds while that file is unchanged.
 _settled = False
+_settled_mark = None
+
+
+def operation_mark():
+    try:
+        return os.stat(os.path.join(settings.STATE_DIR, "last-operation.json")).st_mtime_ns
+    except OSError:
+        return None
+
+
+def remember_settled():
+    global _settled, _settled_mark
+    _settled = True
+    _settled_mark = operation_mark()
 
 
 def reset_cache():
@@ -66,14 +83,15 @@ def reset_cache():
 
 def pending():
     global _settled
-    if _settled:
+    if _settled and _settled_mark == operation_mark():
         return False
+    _settled = False
     try:
         state = SetupState.objects.filter(pk=1).only("completed_at").first()
     except DatabaseError:
         return False
     if state is None or state.completed_at is not None:
-        _settled = True
+        remember_settled()
         return False
     return True
 
@@ -132,8 +150,7 @@ def close_setup(now=None):
     """Mark setup finished and forget the code (also called by create_hub_admin and at start when an admin exists)."""
     SetupState.objects.update_or_create(pk=1, defaults={"code_hash": "", "completed_at": now or timezone.now()})
     remove_code_file()
-    global _settled
-    _settled = True
+    remember_settled()
 
 
 # ---- Middleware ----------------------------------------------------------------------------------

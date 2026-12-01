@@ -12,7 +12,9 @@ import { api, ApiError } from '../../api'
 import { useAttention } from '../../stores/attention'
 import UiIcon from '../components/UiIcon.vue'
 import { longDateTime, shortDate } from '../types'
-import { backupTime, restoreCommand, sourceLabels, steps, type Backup, type BackupJob, type BackupOverview } from './backups'
+import { backupTime, restoreCommand, sourceLabels, steps, followOperation, lastFinished, type Backup, type BackupJob, type BackupOverview, type SiteInfo } from './backups'
+import IdentityField from './IdentityField.vue'
+import LastOperation from './LastOperation.vue'
 import { bytes } from './system'
 
 const URL = '/api/admin/backups/'
@@ -134,6 +136,49 @@ function askRestore(backup: Backup) {
   restoring.value = backup
   copied.value = false
 }
+
+// ---- Restore from here (M7c R3) -------------------------------------------------------------------------
+const webRestoring = ref<Backup>()
+const restoreTyped = ref('')
+const identity = ref('')
+const identityError = ref('')
+const restoreBusy = ref(false)
+const restoreStarted = ref(false)
+const site = ref<SiteInfo>()
+async function askWebRestore(backup: Backup) {
+  webRestoring.value = backup
+  restoreTyped.value = ''
+  identity.value = ''
+  identityError.value = ''
+  restoreStarted.value = false
+  site.value = await api<SiteInfo>('/api/admin/site/').catch(() => undefined)
+}
+async function confirmWebRestore() {
+  const backup = webRestoring.value
+  if (!backup || restoreTyped.value !== backup.name || !identity.value) return
+  restoreBusy.value = true
+  identityError.value = ''
+  const before = await lastFinished()
+  try {
+    await api(`${URL}${backup.name}/restore`, 'POST', site.value?.mfa
+      ? { confirm: restoreTyped.value, code: identity.value } : { confirm: restoreTyped.value, password: identity.value })
+    restoreStarted.value = true
+    if (!await followOperation(before)) {
+      toast.add({ severity: 'warn', summary: '還原已排入，但 backup 服務還沒開始', detail: '請稍後重新整理這一頁。', life: 8000 })
+      restoreStarted.value = false
+      webRestoring.value = undefined
+      void load()
+    }
+  } catch (cause) {
+    const body = cause instanceof ApiError ? cause.body as { identity?: boolean } | undefined : undefined
+    if (body?.identity) identityError.value = (cause as ApiError).message
+    else toast.add({ severity: 'error', summary: '無法還原', detail: cause instanceof ApiError ? cause.message : '請稍後再試。', life: 6000 })
+  } finally {
+    restoreBusy.value = false
+  }
+}
+const countsText = (backup: Backup) => backup.counts
+  ? `成員 ${backup.counts.members}（管理員 ${backup.counts.admins}）・文件 ${backup.counts.documents}` : ''
 async function copyCommand() {
   if (!restoring.value) return
   try {
@@ -160,6 +205,7 @@ async function copyCommand() {
     <p v-if="error" class="note">{{ error }}</p>
     <Skeleton v-else-if="!data" height="12rem" />
     <template v-else>
+      <LastOperation v-if="data.last_operation" :key="data.last_operation.finished_at" :operation="data.last_operation" />
       <Message v-if="offline" severity="warn" size="small">backup 服務沒有在執行，現在無法備份或刪除。請在主機上執行 <code>sudo ./start.sh</code>。</Message>
       <Message v-if="lastDeleteFailed" severity="error" size="small">刪除 {{ lastDeleteFailed.name }} 失敗：{{ lastDeleteFailed.error }}</Message>
 
@@ -224,10 +270,11 @@ async function copyCommand() {
                 </td>
                 <td><code>{{ row.backup.revision || '—' }}</code></td>
                 <td class="num">{{ bytes(row.backup.db_bytes) }}</td>
-                <td class="num">{{ bytes(row.backup.file_bytes) }}<span class="sub">{{ row.backup.file_count.toLocaleString() }} 個檔案</span></td>
+                <td class="num">{{ bytes(row.backup.file_bytes) }}<span class="sub">{{ row.backup.file_count.toLocaleString() }} 個檔案</span><span v-if="row.backup.counts" class="sub">{{ countsText(row.backup) }}</span></td>
                 <td class="num">{{ bytes(row.backup.frees_bytes) }}</td>
                 <td><span class="pill ok"><span class="dot" />完成</span></td>
                 <td class="actions">
+                  <Button label="還原" size="small" outlined :disabled="busy || offline" :aria-label="`還原到 ${row.backup.name}`" @click="askWebRestore(row.backup)" />
                   <Button label="還原指令" size="small" text @click="askRestore(row.backup)" />
                   <Button label="刪除" size="small" text severity="danger" :disabled="busy || offline" :aria-label="`刪除 ${row.backup.name}`"
                     @click="askDelete(row.backup)" />
@@ -260,8 +307,8 @@ async function copyCommand() {
       <div class="explain">
         <UiIcon name="info" :size="18" />
         <p>
-          <strong>還原要在 NAS 上執行。</strong>還原會把帳號、文件和設定都換回備份當時的樣子，網站也會暫停一兩分鐘，所以不從網頁操作。
-          按「還原指令」複製指令，到 NAS 的終端機執行；還原前會先自動備份目前的狀態。
+          <strong>「還原」由 backup 服務在網站上直接執行</strong>：帳號、文件和設定都會換回備份當時的樣子，期間所有人看到維護頁，完成後要重新登入；還原前會先自動備份目前的狀態。
+          網站打不開時，改用「還原指令」在 NAS 的終端機執行。
           備份和網站在同一顆硬碟上，硬碟損壞時會一起遺失，要放到別的地方請參考部署說明的〈備份與還原〉。
         </p>
       </div>
@@ -278,6 +325,33 @@ async function copyCommand() {
         <div class="confirm-actions">
           <Button type="button" label="取消" text severity="secondary" :disabled="removing" @click="deleting = undefined" />
           <Button type="submit" label="刪除備份" severity="danger" :loading="removing" :disabled="typed !== deleting.name" />
+        </div>
+      </form>
+    </Dialog>
+
+    <Dialog :visible="Boolean(webRestoring)" :header="webRestoring ? `還原到 ${backupTime(webRestoring.created_at)}` : ''" modal
+      :closable="!restoreBusy && !restoreStarted" :close-on-escape="!restoreBusy && !restoreStarted" :style="{ width: 'min(94vw, 34rem)' }"
+      @update:visible="open => { if (!open && !restoreBusy && !restoreStarted) webRestoring = undefined }">
+      <form v-if="webRestoring" class="confirm" @submit.prevent="confirmWebRestore">
+        <dl class="summary">
+          <dt>備份</dt><dd><code>{{ webRestoring.name }}</code></dd>
+          <dt>建立</dt><dd>{{ backupTime(webRestoring.created_at) }}・{{ sourceLabels[webRestoring.source] ?? webRestoring.source }}<template v-if="webRestoring.actor">（{{ webRestoring.actor }}）</template></dd>
+          <dt>內容</dt><dd>資料庫 {{ bytes(webRestoring.db_bytes) }}、{{ webRestoring.file_count.toLocaleString() }} 個檔案（{{ bytes(webRestoring.file_bytes) }}）<template v-if="webRestoring.counts">、{{ countsText(webRestoring) }}</template></dd>
+          <dt>程式版本</dt><dd><code>{{ webRestoring.revision || '—' }}</code><template v-if="data?.revision && webRestoring.revision === data.revision">（和目前相同）</template></dd>
+        </dl>
+        <ul class="effects">
+          <li>網站會暫停一兩分鐘，所有人看到維護頁；完成後所有人（包括你）要重新登入。</li>
+          <li>{{ backupTime(webRestoring.created_at) }} 之後新增或修改的文件、成員和設定都會消失。</li>
+          <li>還原前會自動備份目前的狀態，可以再還原回來。</li>
+        </ul>
+        <label for="restore-confirm">輸入備份名稱 <code>{{ webRestoring.name }}</code> 確認</label>
+        <InputText id="restore-confirm" v-model="restoreTyped" autocomplete="off" spellcheck="false" class="mono" :disabled="restoreBusy || restoreStarted" />
+        <IdentityField v-model="identity" :mfa="Boolean(site?.mfa)" :disabled="restoreBusy || restoreStarted" :error="identityError" />
+        <Message v-if="restoreStarted" severity="info" size="small">已開始還原，馬上會轉到維護頁…</Message>
+        <div class="confirm-actions">
+          <Button type="button" label="取消" text severity="secondary" :disabled="restoreBusy || restoreStarted" @click="webRestoring = undefined" />
+          <Button type="submit" label="備份目前狀態並還原" severity="danger" :loading="restoreBusy || restoreStarted"
+            :disabled="restoreTyped !== webRestoring.name || !identity" />
         </div>
       </form>
     </Dialog>
@@ -355,5 +429,11 @@ async function copyCommand() {
 .command { display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3);
   border-radius: var(--ui-radius-md); background: var(--ui-code-bg); color: var(--ui-code-text); }
 .command code { flex: 1; min-width: 0; overflow-x: auto; font-family: var(--ui-font-mono); font-size: .8125rem; white-space: nowrap; user-select: all; }
+.summary { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--ui-space-1) var(--ui-space-4); padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-bg-subtle); font-size: var(--ui-text-sm); }
+.summary dt { color: var(--ui-text-muted); }
+.summary dd { margin: 0; color: var(--ui-text); }
+.summary code { font-family: var(--ui-font-mono); font-size: .75rem; }
+.effects { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--ui-space-1); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); line-height: 1.6; }
 .restore-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--ui-space-1); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); line-height: 1.6; }
 </style>

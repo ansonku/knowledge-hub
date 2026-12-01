@@ -70,7 +70,8 @@ def run_site_operation(job, wait, say):
     try:
         with storage.exclusive(wait=wait):
             result = engine.run(job.kind, name=job.name, actor=actor_name(requester),
-                                skip_backup=bool(job.options.get("skip_backup")), say=say)
+                                skip_backup=bool(job.options.get("skip_backup")), say=say,
+                                extra={key: value for key, value in job.options.items() if key.startswith("pass_")})
     except storage.BackupError as failure:
         fail(job, str(failure))
         return job

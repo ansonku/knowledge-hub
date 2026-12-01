@@ -11,6 +11,7 @@ import { useSession } from '../../stores/session'
 import { useSite } from '../../stores/site'
 import UiIcon from '../components/UiIcon.vue'
 import BackupCard from './BackupCard.vue'
+import SiteResetCard from './SiteResetCard.vue'
 import { longDateTime, shortDate } from '../types'
 import { maintenanceLines } from './maintenance'
 import { bytes, loadReport, type Report } from './system'
@@ -137,6 +138,7 @@ onMounted(() => {
           <p class="note">維護也會檢查檔案和資料庫是否一致，但只顯示數量。要知道是哪些檔案，或把多出的檔案移到隔離區，請在主機上執行 <code>check_document_storage</code>。</p>
         </section>
     </div>
+    <div v-if="session.isAdmin" class="grid"><SiteResetCard /></div>
   </div>
 </template>
 
