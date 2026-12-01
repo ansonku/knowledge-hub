@@ -26,6 +26,7 @@ export type SetupStatus =
 export type WizardBackup = {
   name: string; kind: 'full' | 'pre-restore' | 'pre-reset'; source: string; created_at: string; revision: string
   file_count: number; file_bytes: number; counts: { members: number; admins: number; documents: number } | null
+  imported: { at: string; file: string } | null
 }
 export type TakeoverAdmin = { id: string; display_name: string; username: string; mfa: boolean; last_login: string | null }
 export type Takeover =

@@ -6,6 +6,7 @@
     backup info NAME                                one backup, for start.sh to show before deleting or restoring
     backup delete NAME                              delete one backup (start.sh asks for confirmation first)
     backup check NAME                               exit 1 if the backup is damaged, 3 if it is newer than this code
+    backup adopt NAME --file FILE                   mark a backup start.sh backup-import just put in place
 """
 import unicodedata
 from datetime import datetime
@@ -54,6 +55,9 @@ class Command(BaseCommand):
         actions.add_parser("space")
         for name in ("info", "delete", "check"):
             actions.add_parser(name).add_argument("name")
+        adopt = actions.add_parser("adopt")
+        adopt.add_argument("name")
+        adopt.add_argument("--file", default="")
 
     def say(self, text):
         self.stdout.write(text)
@@ -92,8 +96,11 @@ class Command(BaseCommand):
 
             row("名稱", "建立方式", "版本", "資料庫", "檔案", "刪除可釋出")
             for record in records:
-                row(record.name, source_label(record.source), (record.revision or "-")[:7], storage.human(record.db_bytes),
+                made = "匯入" if record.imported_at else source_label(record.source)
+                row(record.name, made, (record.revision or "-")[:7], storage.human(record.db_bytes),
                     f"{record.file_count} 個，{storage.human(record.file_bytes)}", storage.human(record.frees_bytes))
+            if any(record.imported_at for record in records):
+                self.say("匯入的備份不算在保留份數裡，也不會自動刪除；不需要時用 sudo ./start.sh backup-delete <名稱> 刪除。")
         state = BackupState.current()
         line = f"\n備份合計占用 {storage.human(state.used_bytes)}"
         if state.disk_free_bytes is not None:
@@ -116,6 +123,8 @@ class Command(BaseCommand):
         self.say(f"名稱：      {record.name}")
         self.say(f"建立時間：  {when(record.created_at)}")
         self.say(f"建立方式：  {source_label(record.source)}{f'（{record.actor}）' if record.actor else ''}")
+        if record.imported_at:
+            self.say(f"匯入：      {when(record.imported_at)}，從 {record.imported_from or '未知的檔案'}；不會自動刪除")
         self.say(f"程式版本：  {record.revision or '未知'}（HUB_VERSION={record.hub_version or '未知'}）")
         self.say(f"資料庫：    {storage.human(record.db_bytes)}")
         self.say(f"檔案：      {record.file_count} 個，{storage.human(record.file_bytes)}")
@@ -125,6 +134,11 @@ class Command(BaseCommand):
         storage.path_of(name)
         self.job(kind=BackupJob.Kind.DELETE, source=Source.COMMAND, name=name)
         self.say(f"已刪除 {name}")
+
+    def do_adopt(self, name, file, **_):
+        storage.mark_imported(name, file)
+        storage.refresh()
+        self.say(f"已登記 {name} 為匯入的備份")
 
     def do_check(self, name, **_):
         try:

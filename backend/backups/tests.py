@@ -137,6 +137,50 @@ class CreateTests(BackupTestCase):
         self.assertEqual(len([name for name in self.names() if name.startswith("pre-restore-")]), 4)
 
 
+class ImportedTests(BackupTestCase):
+    """Backups brought in by start.sh backup-import (imported.json)."""
+
+    def test_imported_backups_are_not_counted_or_pruned(self):
+        with self.sequential_names(), patch.object(storage, "dump_database", side_effect=fake_dump):
+            oldest = self.make()
+            storage.mark_imported(oldest, "/mnt/usb/knowledge-hub-full.tar")
+            for _ in range(9):
+                self.make()
+        names = [name for name in self.names() if name.startswith("full-")]
+        self.assertIn(oldest, names)
+        # Seven ordinary ones besides the imported one.
+        self.assertEqual(len(names), 8)
+        self.assertEqual(names[1:], [f"full-20261201-{n:06d}" for n in range(4, 11)])
+
+    def test_the_marker_reaches_the_list_and_the_api(self):
+        name = self.make()
+        storage.refresh()
+        self.assertIsNone(BackupRecord.objects.get(name=name).imported_at)
+        storage.mark_imported(name, "/somewhere/knowledge-hub-full.tar")
+        storage.refresh()
+        record = BackupRecord.objects.get(name=name)
+        self.assertIsNotNone(record.imported_at)
+        self.assertEqual(record.imported_from, "knowledge-hub-full.tar")
+        # The manifest is left as it was made, and the backup still checks out.
+        self.assertNotIn("imported", json.loads((self.root / name / "manifest.json").read_text()))
+        self.assertEqual(storage.check(name), ([], []))
+        from .api import record_data
+        self.assertEqual(record_data(record)["imported"]["file"], "knowledge-hub-full.tar")
+
+    def test_a_broken_marker_is_ignored(self):
+        name = self.make()
+        (self.root / name / storage.IMPORTED).write_text("not json")
+        storage.refresh()
+        self.assertIsNone(BackupRecord.objects.get(name=name).imported_at)
+
+    def test_marking_needs_a_real_backup(self):
+        with self.assertRaisesMessage(storage.BackupError, "找不到備份"):
+            storage.mark_imported("full-20261201-000001", "x.tar")
+        (self.root / "full-20261201-000002").mkdir()
+        with self.assertRaisesMessage(storage.BackupError, "manifest.json"):
+            storage.mark_imported("full-20261201-000002", "x.tar")
+
+
 class SpaceTests(BackupTestCase):
     def test_sizes_read_naturally(self):
         self.assertEqual([storage.human(n) for n in (512, 1536, 5 * 1024**3, int(14.4 * 1024**4))],
@@ -279,6 +323,16 @@ class CommandTests(BackupTestCase):
         self.assertIn(f"已刪除 {name}", self.run_command("delete", name))
         self.assertEqual(self.names(), [])
         self.assertIn("還沒有任何備份", self.run_command("list"))
+
+    def test_adopt_marks_an_imported_backup(self):
+        name = self.make()
+        self.assertIn(f"已登記 {name}", self.run_command("adopt", name, "--file", "/mnt/usb/knowledge-hub-x.tar"))
+        listing = self.run_command("list")
+        self.assertIn("匯入", listing)
+        self.assertIn("不會自動刪除", listing)
+        self.assertIn("從 knowledge-hub-x.tar", self.run_command("info", name))
+        with self.assertRaisesMessage(CommandError, "找不到備份"):
+            self.run_command("adopt", "full-20261201-000009")
 
     def test_space_says_whether_a_backup_fits(self):
         self.assertIn("備份至少需要", self.run_command("space"))

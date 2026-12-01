@@ -145,6 +145,35 @@ jobs:
           test -n "$pre"
           echo "$pre" | sudo ./start.sh backup-restore "$pre"
           test "$(has_user)" = True
+          # Export and import: carry a backup off the host and back, then restore it.
+          out="$RUNNER_TEMP/out" && mkdir "$out"
+          sudo ./start.sh backup-export "$name" "$out"
+          tar="$out/knowledge-hub-$name.tar"
+          (cd "$out" && sudo sha256sum -c "knowledge-hub-$name.tar.sha256")
+          sudo ./start.sh backup-export "$name" sub 2>/dev/null && exit 1 || true
+          sudo ./start.sh backup-export "$name" backups && exit 1 || true
+          echo "$name" | sudo ./start.sh backup-delete "$name"
+          sudo ./start.sh backup-import "$tar" | tee import.txt
+          grep -q "^==> 匯入完成：$name" import.txt
+          sudo ./start.sh backup-list > list.txt
+          grep -q "^$name *匯入" list.txt
+          sudo ./start.sh backup-import "$tar" && exit 1 || true
+          echo "$name" | sudo ./start.sh backup-restore "$name" | tee restore.txt
+          grep -q '缺少的檔案 0 個' restore.txt
+          test "$(has_user)" = False
+          # Archives it must refuse, leaving nothing behind: .., a symbolic link, a wrong SHA-256.
+          bad="$RUNNER_TEMP/bad" && mkdir -p "$bad/full-20200101-000001"
+          sudo cp "backups/site/$name/manifest.json" "backups/site/$name/db.sql.gz" "$bad/full-20200101-000001/"
+          sudo tar -C "$bad" -cf "$bad/dotdot.tar" --transform 's,^full,x/../full,' full-20200101-000001
+          sudo ./start.sh backup-import "$bad/dotdot.tar" && exit 1 || true
+          sudo ln -s /etc "$bad/full-20200101-000001/link"
+          sudo tar -C "$bad" -cf "$bad/link.tar" full-20200101-000001
+          sudo ./start.sh backup-import "$bad/link.tar" && exit 1 || true
+          sudo rm "$bad/full-20200101-000001/link"
+          sudo tar -C "$bad" -cf "$bad/sum.tar" full-20200101-000001
+          echo "0000  sum.tar" | sudo tee "$bad/sum.tar.sha256" >/dev/null
+          sudo ./start.sh backup-import "$bad/sum.tar" && exit 1 || true
+          sudo test ! -e backups/site/full-20200101-000001 -a ! -e backups/site/full-20200101-000001.part
       - if: failure()
         run: cd "$RUNNER_TEMP/nas" && sudo docker compose logs --no-color
       - if: always()

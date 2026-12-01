@@ -127,6 +127,7 @@ def record_data(record):
     return {
         "name": record.name, "kind": record.kind, "source": record.source, "created_at": record.created_at,
         "revision": record.revision[:7], "file_count": record.file_count, "file_bytes": record.file_bytes,
+        "imported": None if record.imported_at is None else {"at": record.imported_at, "file": record.imported_from},
         "counts": None if record.members is None else {"members": record.members, "admins": record.admins, "documents": record.documents},
     }
 

@@ -517,6 +517,7 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                     <span><strong>從備份還原</strong><span>把網站換回某一份備份的樣子，包括帳號、文件和設定；之後選一個管理員帳號，設定新密碼接手。</span>
                       <em>{{ skipRestoreCode ? '你剛在管理中心重設過，不需要再輸入設定碼（30 分鐘內有效）' : '需要主機上的設定碼' }}</em></span></label>
                 </div>
+                <p class="help">要用其他主機的備份：先在主機上執行 <code>sudo ./start.sh backup-import 檔案.tar</code>，再重新整理這一頁。</p>
               </template>
 
               <!-- M7c: pick a backup -->
@@ -526,7 +527,7 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                 <div class="choices" role="radiogroup" aria-label="備份">
                   <label v-for="row in backups" :key="row.name" class="choice backup" :class="{ on: chosen === row.name }">
                     <input v-model="chosen" type="radio" :value="row.name" name="backup">
-                    <span><strong>{{ backupWhen(row.created_at) }} <span class="tag">{{ KIND_LABEL[row.kind] ?? row.kind }}</span></strong>
+                    <span><strong>{{ backupWhen(row.created_at) }} <span class="tag">{{ KIND_LABEL[row.kind] ?? row.kind }}</span><span v-if="row.imported" class="tag">匯入</span></strong>
                       <code>{{ row.name }}</code>
                       <span v-if="row.counts">成員 {{ row.counts.members }}（管理員 {{ row.counts.admins }}）・文件 {{ row.counts.documents }}・{{ row.file_count }} 個檔案（{{ sizeText(row.file_bytes) }}）</span>
                       <span v-else>{{ row.file_count }} 個檔案（{{ sizeText(row.file_bytes) }}）</span></span>
@@ -593,6 +594,7 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                     </template>
                   </div>
                   <span class="help">可以一次貼上整組設定碼，大小寫與連字號都不影響。</span></div>
+                <p v-if="current === 'code' && !hasBackups" class="help">要從其他主機的備份還原：先在主機上執行 <code>sudo ./start.sh backup-import 檔案.tar</code>，再重新整理這一頁，就會出現「從備份還原」。</p>
               </template>
 
               <!-- Admin -->
@@ -771,6 +773,8 @@ h1:focus { outline: none; }
 .field { display: grid; gap: 6px; min-width: 0; }
 .field > label, .label { font-weight: 600; font-size: .84rem; }
 .help { color: var(--ui-text-muted); font-size: .78rem; }
+p.help { margin: 0; line-height: 1.6; }
+.help code { font-family: var(--ui-font-mono, monospace); font-size: .95em; }
 .input-wrap { position: relative; }
 .input-wrap.narrow { max-width: 14rem; }
 input[type=text], input[type=email], input[type=password], input[type=number], textarea {

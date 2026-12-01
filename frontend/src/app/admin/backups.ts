@@ -25,6 +25,8 @@ export type Backup = {
   frees_bytes: number
   mode: 'link' | 'copy'
   counts: { members: number; admins: number; documents: number } | null
+  /** Brought in by start.sh backup-import: kept until deleted by hand, outside the retention count. */
+  imported: { at: string; file: string } | null
 }
 
 /** M7c: how the last restore or reset ended (state/last-operation.json). */
@@ -71,6 +73,8 @@ export const steps: { key: BackupJob['step']; label: string }[] = [
 ]
 
 export const restoreCommand = (name: string) => `sudo ./start.sh backup-restore ${name}`
+export const EXPORT_FOLDER = '/目的資料夾'
+export const exportCommand = (name: string) => `sudo ./start.sh backup-export ${name} ${EXPORT_FOLDER}`
 
 const stamp = new Intl.DateTimeFormat('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 /** "12/01 15:30" */
