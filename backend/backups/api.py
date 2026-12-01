@@ -105,6 +105,10 @@ def last_operation():
 
 
 def queue(request, **fields):
+    return queue_job(request.user, **fields)
+
+
+def queue_job(user, source=Source.ADMIN, **fields):
     """One job at a time, and only while the backup service is there to pick it up. Returns the job."""
     if not worker_online(BackupState.current()):
         raise BackupConflict("backup 服務沒有在執行，現在無法備份、刪除、還原或重設。請在主機上執行 sudo ./start.sh。")
@@ -113,7 +117,7 @@ def queue(request, **fields):
         BackupState.objects.select_for_update().get(pk=1)
         if BackupJob.objects.filter(status__in=ACTIVE).exists():
             raise BackupConflict("已經有備份、刪除、還原或重設在進行，請等它完成。")
-        return BackupJob.objects.create(requested_by=request.user, source=Source.ADMIN, **fields)
+        return BackupJob.objects.create(requested_by=user, source=source, **fields)
 
 
 @never_cache

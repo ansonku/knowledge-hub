@@ -2,17 +2,25 @@
 // P24: the first-run setup wizard (mockup v8): brand panel with the step timeline on the left, one card on the
 // right. Steps: welcome → licence and developer → (setup code, only past the hour) → admin → site → checks.
 // Finishing signs the new admin in and opens the management centre.
+// M7c: when the host has backups, a step after the licence chooses between a new site and restoring one:
+// start → setup code (always; or the pass from an admin's reset) → pick a backup → restoring → take over an admin.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { errorMessage } from '../api'
 import { useTheme } from '../stores/theme'
 import DeveloperCard from './DeveloperCard.vue'
 import {
-  complete, isApiError, loadStatus, passwordRules, sizeText, strength, verify,
-  type About, type AdminForm, type Checks, type SiteForm,
+  complete, isApiError, loadBackups, loadStatus, loadTakeover, maintenanceStatus, passwordRules, sizeText, startRestore, strength, takeOver,
+  verify, verifyRestore,
+  type About, type AdminForm, type Checks, type RestoreInfo, type SiteForm, type TakeoverAdmin, type WizardBackup,
 } from './setup'
 
-type StepId = 'welcome' | 'license' | 'code' | 'admin' | 'site' | 'checks'
+type StepId = 'welcome' | 'license' | 'start' | 'code' | 'rcode' | 'pick' | 'restoring' | 'takeover' | 'admin' | 'site' | 'checks'
 const STEP_INFO: Record<StepId, { name: string; hint: string }> = {
+  start: { name: '開始方式', hint: '新的網站或從備份還原' },
+  rcode: { name: '設定碼', hint: '還原一定要輸入' },
+  pick: { name: '選擇備份', hint: '要換回哪一份' },
+  restoring: { name: '還原', hint: '換回資料庫與檔案' },
+  takeover: { name: '接手管理員', hint: '設定新密碼' },
   welcome: { name: '歡迎', hint: '這套系統能做什麼' },
   license: { name: '授權與開發者', hint: '開發者資訊與條款' },
   code: { name: '設定碼', hint: '超過時限才需要' },
@@ -46,8 +54,36 @@ let timer: number | undefined
 
 const needsCode = computed(() => codeRequired.value && !permitted.value)
 const usedCode = ref(false)  // keeps the code step in the timeline, ticked, once it was passed
-const steps = computed<StepId[]>(() => (['welcome', 'license', 'code', 'admin', 'site', 'checks'] as StepId[])
-  .filter(id => id !== 'code' || needsCode.value || usedCode.value || current.value === 'code'))
+
+// ---- M7c: restoring a backup ------------------------------------------------------------------------
+const restore = ref<RestoreInfo>()
+const mode = ref<'new' | 'restore'>('new')
+const hasBackups = computed(() => (restore.value?.backups ?? 0) > 0)
+const skipRestoreCode = ref(false)  // the pass from an admin's reset, or a permit already granted
+const backups = ref<WizardBackup[]>([])
+const chosen = ref('')
+const progress = ref<{ label: string; state: string }[]>([])
+const rollingBack = ref(false)
+const takeoverAdmins = ref<TakeoverAdmin[]>([])
+const takeoverInfo = ref<{ backup: string; mfa_cleared: boolean; missing: number }>()
+const takeoverUser = ref('')
+const takeoverPassword = ref('')
+const takeoverConfirm = ref('')
+const resetMfa = ref(false)
+const selectedAdmin = computed(() => takeoverAdmins.value.find(row => row.id === takeoverUser.value))
+const takeoverRules = computed<[string, boolean][]>(() => [
+  ['至少 8 個字元', takeoverPassword.value.length >= 8],
+  ['不能只有數字', takeoverPassword.value.length > 0 && !/^\d+$/.test(takeoverPassword.value)],
+  ['兩次輸入相同', takeoverPassword.value.length > 0 && takeoverPassword.value === takeoverConfirm.value],
+])
+
+const steps = computed<StepId[]>(() => {
+  if (mode.value === 'restore') {
+    return ['welcome', 'license', 'start', ...(skipRestoreCode.value ? [] : ['rcode']), 'pick', 'restoring', 'takeover'] as StepId[]
+  }
+  return (['welcome', 'license', ...(hasBackups.value ? ['start'] : []), 'code', 'admin', 'site', 'checks'] as StepId[])
+    .filter(id => id !== 'code' || needsCode.value || usedCode.value || current.value === 'code')
+})
 const index = computed(() => steps.value.indexOf(current.value))
 const minutesText = computed(() => `${Math.floor(secondsLeft.value / 60)} 分 ${String(secondsLeft.value % 60).padStart(2, '0')} 秒`)
 const showWindow = computed(() => !permitted.value && ['welcome', 'license', 'code', 'admin'].includes(current.value))
@@ -56,10 +92,19 @@ async function refresh() {
   try {
     const status = await loadStatus()
     if (!status.required) {
+      if (status.takeover && status.about) {
+        // Back after a restore from this browser (or a reload during the takeover): finish it.
+        about.value = status.about
+        mode.value = 'restore'
+        await openTakeover()
+        return
+      }
       window.location.replace('/app/')
       return
     }
     about.value = status.about
+    restore.value = status.restore
+    if (status.restore.pass || status.restore.permitted) skipRestoreCode.value = true
     checks.value = status.checks
     codeFile.value = status.code_file
     secondsLeft.value = status.window_seconds
@@ -98,19 +143,26 @@ const ready = computed(() => {
   switch (current.value) {
     case 'license': return agreed.value
     case 'code': return codeText.value.length === 12
+    case 'rcode': return codeText.value.length === 12
+    case 'pick': return Boolean(chosen.value)
+    case 'restoring': return false
+    case 'takeover': return Boolean(takeoverUser.value) && takeoverRules.value.every(([, met]) => met)
     case 'admin': return adminReady.value
     default: return true
   }
 })
 const ctaLabel = computed(() => ({
   welcome: '下一步', license: '同意並繼續', code: '驗證並繼續', admin: '下一步', site: '儲存並繼續', checks: '完成設定，進入管理中心',
+  start: '下一步', rcode: '驗證並繼續', pick: '還原這份備份', restoring: '還原中…', takeover: '設定密碼並完成',
 } as Record<StepId, string>)[current.value])
+const canGoBack = computed(() => index.value > 0 && !['restoring', 'takeover'].includes(current.value))
 
 // ---- Moving on -----------------------------------------------------------------------------------
 function go(step: StepId) { current.value = step }
 function back() {
   const previous = steps.value[index.value - 1]
-  if (previous) go(previous === 'code' && permitted.value ? 'license' : previous)  // a passed code needs no second entry
+  if (previous === 'rcode' && skipRestoreCode.value) return go('start')
+  if (previous) go(previous === 'code' && permitted.value ? (hasBackups.value ? 'start' : 'license') : previous)  // a passed code needs no second entry
 }
 
 async function next() {
@@ -119,7 +171,11 @@ async function next() {
   busy.value = true
   try {
     if (current.value === 'welcome') go('license')
-    else if (current.value === 'license') await afterLicense()
+    else if (current.value === 'license') await (hasBackups.value ? go('start') : afterLicense())
+    else if (current.value === 'start') await afterStart()
+    else if (current.value === 'rcode') await submitRestoreCode()
+    else if (current.value === 'pick') await beginRestore()
+    else if (current.value === 'takeover') await finishTakeover()
     else if (current.value === 'code') await submitCode()
     else if (current.value === 'admin') go('site')
     else if (current.value === 'site') { siteSkipped.value = false; go('checks') }
@@ -143,6 +199,95 @@ async function afterLicense() {
     go('code')
   }
 }
+
+// ---- M7c: the restore path ----------------------------------------------------------------------------
+async function afterStart() {
+  if (mode.value === 'new') return afterLicense()
+  if (!skipRestoreCode.value) return go('rcode')
+  try {
+    if (!restore.value?.permitted) await verifyRestore()
+    await openPick()
+  } catch {
+    skipRestoreCode.value = false  // the pass was used or ran out: ask for the code
+    go('rcode')
+  }
+}
+
+async function submitRestoreCode() {
+  try {
+    await verifyRestore(codeText.value)
+    await openPick()
+  } catch (cause) {
+    stepError.value = isApiError(cause) ? (errorMessage(cause.body) || cause.message) : '無法驗證設定碼，請稍後再試。'
+  }
+}
+
+async function openPick() {
+  const result = await loadBackups()
+  backups.value = result.backups
+  chosen.value ||= result.backups[0]?.name ?? ''
+  go('pick')
+  if (!result.worker_online) stepError.value = 'backup 服務沒有在執行，現在無法還原。請在主機上執行 sudo ./start.sh。'
+}
+
+async function beginRestore() {
+  const before = (await maintenanceStatus())?.finished_at ?? null
+  try {
+    await startRestore(chosen.value)
+  } catch (cause) {
+    stepError.value = isApiError(cause) ? (errorMessage(cause.body) || cause.message) : '無法開始還原，請稍後再試。'
+    return
+  }
+  progress.value = []
+  go('restoring')
+  // Follow it: steps while it runs; done when it reports a new finish time (a small site takes a second or two).
+  for (let i = 0; i < 900; i++) {
+    const status = await maintenanceStatus()
+    if (status?.active) {
+      progress.value = status.steps ?? []
+      rollingBack.value = Boolean(status.rolling_back)
+    } else if (status?.finished_at && status.finished_at !== before) {
+      break
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+  await openTakeover()
+}
+
+async function openTakeover() {
+  try {
+    const result = await loadTakeover()
+    if (result.failed) {
+      mode.value = 'new'
+      await refresh()
+      mode.value = 'restore'
+      skipRestoreCode.value = Boolean(restore.value?.permitted)
+      current.value = skipRestoreCode.value ? 'pick' : 'rcode'
+      if (skipRestoreCode.value) await openPick().catch(() => go('rcode'))
+      await nextTick()
+      stepError.value = `還原沒有成功：${result.error}${result.undone === 'rolled_back' || result.undone === 'nothing_changed' ? '網站維持原本的狀態。' : ''}`
+      return
+    }
+    takeoverAdmins.value = result.admins
+    takeoverInfo.value = { backup: result.backup, mfa_cleared: result.mfa_cleared, missing: result.missing }
+    takeoverUser.value = result.admins[0]?.id ?? ''
+    go('takeover')
+  } catch {
+    stepError.value = '找不到可以接手的還原，或接手的時限已過。請在主機上用 start.sh 重設密碼，或重新整理這一頁。'
+  }
+}
+
+async function finishTakeover() {
+  try {
+    const result = await takeOver(takeoverUser.value, takeoverPassword.value, resetMfa.value && !takeoverInfo.value?.mfa_cleared)
+    window.location.assign(result.next)
+  } catch (cause) {
+    stepError.value = isApiError(cause) ? (errorMessage(cause.body) || cause.message) : '無法設定密碼，請稍後再試。'
+  }
+}
+
+const backupWhen = (value: string) => new Intl.DateTimeFormat('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
+const KIND_LABEL: Record<string, string> = { 'pre-reset': '重設前自動', 'pre-restore': '還原前自動', full: '一般備份' }
 
 async function submitCode() {
   try {
@@ -357,10 +502,82 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                 </div>
               </template>
 
-              <!-- Setup code -->
-              <template v-else-if="current === 'code'">
-                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">輸入設定碼</h1>
-                  <p class="sub">確認你是這台主機的部署者。設定碼在服務啟動時產生，只有能登入主機的人看得到。</p></div>
+              <!-- M7c: start — a new site, or restore a backup -->
+              <template v-else-if="current === 'start'">
+                <div v-if="restore?.reset_at" class="window" role="status">
+                  <span class="clock" v-html="svg('clock', 17)" />
+                  <div><strong>網站已在 {{ backupWhen(restore.reset_at) }} 重設。</strong><br><span>要換回重設前或其他備份，選「從備份還原」；要乾淨地重新開始，選「建立新的網站」，備份都會保留。</span></div>
+                </div>
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">要怎麼開始？</h1>
+                  <p class="sub">網站現在是空的。這台主機上有 {{ restore?.backups }} 份網站備份。</p></div>
+                <div class="choices" role="radiogroup" aria-label="開始方式">
+                  <label class="choice" :class="{ on: mode === 'new' }"><input v-model="mode" type="radio" value="new" name="start-mode">
+                    <span><strong>建立新的網站</strong><span>建立第一位管理員，從空白的網站開始。備份都會保留，之後隨時可以在管理中心還原。</span></span></label>
+                  <label class="choice" :class="{ on: mode === 'restore' }"><input v-model="mode" type="radio" value="restore" name="start-mode">
+                    <span><strong>從備份還原</strong><span>把網站換回某一份備份的樣子，包括帳號、文件和設定；之後選一個管理員帳號，設定新密碼接手。</span>
+                      <em>{{ skipRestoreCode ? '你剛在管理中心重設過，不需要再輸入設定碼（30 分鐘內有效）' : '需要主機上的設定碼' }}</em></span></label>
+                </div>
+              </template>
+
+              <!-- M7c: pick a backup -->
+              <template v-else-if="current === 'pick'">
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">選擇要還原的備份</h1>
+                  <p class="sub">網站會換成這份備份當時的帳號、文件和設定。</p></div>
+                <div class="choices" role="radiogroup" aria-label="備份">
+                  <label v-for="row in backups" :key="row.name" class="choice backup" :class="{ on: chosen === row.name }">
+                    <input v-model="chosen" type="radio" :value="row.name" name="backup">
+                    <span><strong>{{ backupWhen(row.created_at) }} <span class="tag">{{ KIND_LABEL[row.kind] ?? row.kind }}</span></strong>
+                      <code>{{ row.name }}</code>
+                      <span v-if="row.counts">成員 {{ row.counts.members }}（管理員 {{ row.counts.admins }}）・文件 {{ row.counts.documents }}・{{ row.file_count }} 個檔案（{{ sizeText(row.file_bytes) }}）</span>
+                      <span v-else>{{ row.file_count }} 個檔案（{{ sizeText(row.file_bytes) }}）</span></span>
+                  </label>
+                </div>
+              </template>
+
+              <!-- M7c: restoring -->
+              <template v-else-if="current === 'restoring'">
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">{{ rollingBack ? '正在換回原本的狀態…' : '正在還原…' }}</h1>
+                  <p class="sub">通常一兩分鐘。請不要關閉這個頁面；不小心關掉也沒關係，重新打開網站會回到這裡。</p></div>
+                <ol class="checklist" role="status" aria-live="polite">
+                  <li v-for="(item, i) in progress" :key="item.label"><div class="check-row">
+                    <span class="state" :class="item.state === 'done' ? 'ok' : 'warn'" v-html="item.state === 'done' ? svg('check', 15) : `<b>${i + 1}</b>`" />
+                    <div><strong>{{ item.label }}</strong><span>{{ item.state === 'done' ? '完成' : item.state === 'now' ? '進行中' : '等待中' }}</span></div></div></li>
+                  <li v-if="!progress.length"><div class="check-row"><span class="state warn" v-html="svg('clock', 15)" /><div><strong>準備中</strong><span>等 backup 服務開始</span></div></div></li>
+                </ol>
+              </template>
+
+              <!-- M7c: take over an admin account -->
+              <template v-else-if="current === 'takeover'">
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">選擇要接手的管理員</h1>
+                  <p class="sub">網站已經換回 <code>{{ takeoverInfo?.backup }}</code>。你已經證明能登入主機，可以替其中一位管理員設定新密碼。</p></div>
+                <div v-if="takeoverInfo?.mfa_cleared" class="window low" role="status">
+                  <span class="clock" v-html="svg('warn', 17)" />
+                  <div><strong>雙因素驗證已全部清除。</strong><br><span>這份備份的雙因素密鑰和目前 .env 的 MFA_ENCRYPTION_KEY 不同，舊的驗證器無法使用；所有人登入後要重新設定。</span></div>
+                </div>
+                <div class="choices" role="radiogroup" aria-label="管理員帳號">
+                  <label v-for="row in takeoverAdmins" :key="row.id" class="choice" :class="{ on: takeoverUser === row.id }">
+                    <input v-model="takeoverUser" type="radio" :value="row.id" name="takeover-user">
+                    <span><strong>{{ row.display_name }} <span class="tag">{{ row.mfa ? '雙因素已開啟' : '未開雙因素' }}</span></strong>
+                      <span>{{ row.username }}<template v-if="row.last_login">・最近登入 {{ backupWhen(row.last_login) }}</template></span></span>
+                  </label>
+                </div>
+                <div class="pair">
+                  <div class="field"><label for="takeover-password">新密碼</label><input id="takeover-password" v-model="takeoverPassword" type="password" autocomplete="new-password"></div>
+                  <div class="field"><label for="takeover-confirm">再輸入一次</label><input id="takeover-confirm" v-model="takeoverConfirm" type="password" autocomplete="new-password"></div>
+                </div>
+                <ul class="rules" aria-live="polite">
+                  <li v-for="[text, met] in takeoverRules" :key="text" :class="{ met }"><span v-html="svg(met ? 'check' : 'circle', 14)" />{{ text }}</li>
+                </ul>
+                <label v-if="selectedAdmin?.mfa && !takeoverInfo?.mfa_cleared" class="agree"><input v-model="resetMfa" type="checkbox">
+                  <span><strong>同時重設這個帳號的雙因素驗證</strong>：手邊沒有原本的驗證器 App 時勾選，登入後依網站設定重新設定。</span></label>
+                <p class="help">其他成員的密碼不變，但所有人都要重新登入。<template v-if="takeoverInfo?.missing">有 {{ takeoverInfo.missing }} 個檔案缺少，登入後到「維護與備份」查看。</template></p>
+              </template>
+
+              <!-- Setup code (also M7c's restore code, which is always asked) -->
+              <template v-else-if="current === 'code' || current === 'rcode'">
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">{{ current === 'rcode' ? '輸入主機上的設定碼' : '輸入設定碼' }}</h1>
+                  <p class="sub" v-if="current === 'rcode'">從備份還原會帶回所有帳號和文件，所以和建立新網站不同，任何時候都要輸入設定碼。設定碼只有能登入主機的人看得到。</p>
+                  <p class="sub" v-else>確認你是這台主機的部署者。設定碼在服務啟動時產生，只有能登入主機的人看得到。</p></div>
                 <div class="field"><span class="label">在主機的專案資料夾執行</span>
                   <div class="cmd"><code>{{ command }}</code><button type="button" class="copy" @click="copyCommand">{{ copied ? '已複製' : '複製' }}</button></div></div>
                 <div class="field"><span id="code-label" class="label">設定碼</span>
@@ -443,7 +660,7 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
               <button type="submit" hidden tabindex="-1" aria-hidden="true" />
             </form>
             <div class="card-foot">
-              <button v-if="index > 0" type="button" class="linkish" :disabled="busy" @click="back">← 上一步</button>
+              <button v-if="canGoBack" type="button" class="linkish" :disabled="busy" @click="back">← 上一步</button>
               <span class="spacer" />
               <button v-if="current === 'site'" type="button" class="linkish" :disabled="busy" @click="skipSite">略過</button>
               <button type="button" class="btn primary" :disabled="!ready || busy" @click="next">{{ busy ? '處理中…' : ctaLabel }}</button>
@@ -512,6 +729,16 @@ h1:focus { outline: none; }
 .sub { margin: 0; color: var(--ui-text-secondary); font-size: .95rem; max-width: 60ch; }
 .error { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--ui-danger-bg); border: 1px solid var(--ui-danger-border); color: var(--ui-danger); font-size: .86rem; font-weight: 600; }
 
+.choices { display: grid; gap: 10px; }
+.choice { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border: 1.5px solid var(--ui-border); border-radius: 14px; cursor: pointer; }
+.choice.on { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+.choice input { margin: 3px 0 0; width: 17px; height: 17px; accent-color: var(--ui-accent); }
+.choice > span { display: grid; gap: 4px; font-size: .86rem; color: var(--ui-text-secondary); }
+.choice strong { color: var(--ui-text); font-size: .95rem; }
+.choice em { font-style: normal; color: var(--ui-accent-on-soft); font-weight: 600; }
+.choice code { font-family: var(--ui-font-mono); font-size: .78rem; color: var(--ui-text-muted); }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: .74rem; font-weight: 600; }
+.head code { font-family: var(--ui-font-mono); font-size: .85em; }
 .window { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--ui-accent-soft); font-size: .84rem; }
 .window.low, .window.expired { background: var(--ui-lagging-bg); }
 .clock { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--ui-bg-surface); color: var(--ui-accent); }

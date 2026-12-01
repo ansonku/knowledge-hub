@@ -17,9 +17,31 @@ export type Checks = {
   disk: { total_bytes: number; free_bytes: number } | null
   smtp: boolean; google_login: boolean; mfa_key: boolean
 }
+/** M7c: restoring a backup from the wizard. */
+export type RestoreInfo = { backups: number; worker_online: boolean; permitted: boolean; pass: boolean; reset_at: string | null }
 export type SetupStatus =
-  | { required: false }
-  | { required: true; window_seconds: number; code_required: boolean; permitted: boolean; code_file: string; about: About; checks: Checks }
+  | { required: false; takeover?: boolean; about?: About }
+  | { required: true; window_seconds: number; code_required: boolean; permitted: boolean; code_file: string; about: About; checks: Checks; restore: RestoreInfo }
+
+export type WizardBackup = {
+  name: string; kind: 'full' | 'pre-restore' | 'pre-reset'; source: string; created_at: string; revision: string
+  file_count: number; file_bytes: number; counts: { members: number; admins: number; documents: number } | null
+}
+export type TakeoverAdmin = { id: string; display_name: string; username: string; mfa: boolean; last_login: string | null }
+export type Takeover =
+  | { failed: true; error: string; undone: string | null }
+  | { failed?: false; admins: TakeoverAdmin[]; backup: string; finished_at: string; mfa_cleared: boolean; missing: number }
+
+export const verifyRestore = (code?: string) => api<{ permitted: boolean }>('/api/setup/restore/verify', 'POST', code ? { code } : {})
+export const loadBackups = () => api<{ backups: WizardBackup[]; worker_online: boolean; revision: string }>('/api/setup/restore/backups')
+export const startRestore = (name: string) => api<{ queued: boolean }>('/api/setup/restore', 'POST', { name })
+export const loadTakeover = () => api<Takeover>('/api/setup/takeover')
+export const takeOver = (user: string, password: string, resetMfa: boolean) =>
+  api<{ done: boolean; next: string }>('/api/setup/takeover', 'POST', { user, password, reset_mfa: resetMfa })
+
+export type MaintenanceStatus = { active: boolean; finished_at?: string | null; steps?: { label: string; state: 'done' | 'now' | 'todo' }[]; rolling_back?: boolean }
+/** Read directly, not through api(): while the restore runs every other API answers 503. */
+export const maintenanceStatus = () => fetch('/api/maintenance', { cache: 'no-store' }).then(r => r.json() as Promise<MaintenanceStatus>).catch(() => null)
 
 function csrfFromCookie() {
   const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)

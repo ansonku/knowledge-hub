@@ -67,6 +67,7 @@ const auditLabels: Record<string, string> = {
   backup_delete_failed: '刪除備份失敗',
   site_restore: '從管理中心還原網站',
   site_restore_failed: '還原網站失敗',
+  setup_takeover: '從備份還原後接手管理員',
   site_gallery_updated: '更新相簿與燈箱設定',
 }
 export const auditLabel = (action: string) => auditLabels[action] ?? action

@@ -87,6 +87,23 @@ def after_database():
     BackupState.objects.filter(pk=1).update(worker_seen_at=timezone.now())
 
 
+def clear_unreadable_mfa():
+    """Two-factor secrets are encrypted with MFA_ENCRYPTION_KEY from .env. A backup from a site with another key
+    (a new host without the old .env) restores secrets nobody can check: remove every authenticator, so that people
+    set two-factor up again instead of being locked out. Returns whether that happened."""
+    from allauth.mfa.models import Authenticator
+
+    from users.security import mfa_cipher
+    cipher = mfa_cipher()
+    for authenticator in Authenticator.objects.filter(type=Authenticator.Type.TOTP):
+        try:
+            cipher.decrypt(str(authenticator.data.get("secret", "")).encode())
+        except Exception:  # noqa: BLE001 - InvalidToken, or a secret that is not even a token
+            Authenticator.objects.all().delete()
+            return True
+    return False
+
+
 def settle_jobs():
     """A restored database still holds the jobs that were running when its dump was taken."""
     finished = set(storage.backups())
@@ -172,13 +189,12 @@ def check(name):
 def run(operation, *, name="", actor="", skip_backup=False, say=lambda text: None, extra=None):
     """Restore `name` or reset the site. The caller holds storage.exclusive(). Returns the result it also saves.
 
-    Raises BackupError only for a backup that cannot be restored (nothing is touched then); every later failure
-    is reported in the result, and undone once the site has started to change. A restore always backs up first."""
-    if operation == "restore":
-        check(name)
-        skip_backup = False
-    elif operation != "reset":
+    Every failure is reported in the result (a backup that cannot be restored changes nothing), and undone once
+    the site has started to change. A restore always backs up first."""
+    if operation not in ("restore", "reset"):
         raise ValueError(operation)
+    if operation == "restore":
+        skip_backup = False
     flag = {"operation": operation, "step": None, "backup": name, "pre": None, "actor": actor, "started_at": now()}
     result = {"operation": operation, "backup": name, "actor": actor, "started_at": flag["started_at"], "status": "failed"}
     trash = storage.root() / f".trash-{stamp()}"
@@ -191,6 +207,8 @@ def run(operation, *, name="", actor="", skip_backup=False, say=lambda text: Non
 
     state.remove(state.LAST_OPERATION)
     try:
+        if operation == "restore":
+            check(name)
         if not skip_backup:
             step("backup")
             flag["pre"] = storage.create(PRE[operation], actor or "管理中心", protect={name} if name else ())
@@ -205,6 +223,8 @@ def run(operation, *, name="", actor="", skip_backup=False, say=lambda text: Non
             fill_documents(storage.path_of(name) / "documents")
         step("migrate")
         after_database()
+        if operation == "restore":
+            result["mfa_cleared"] = clear_unreadable_mfa()
         from documents.consistency import inspect_storage
         _, missing, unreferenced = inspect_storage()
         result.update(status="done", missing=len(missing), extra=len(unreferenced))
@@ -213,7 +233,7 @@ def run(operation, *, name="", actor="", skip_backup=False, say=lambda text: Non
         result["error"] = str(failure) if isinstance(failure, storage.BackupError) else f"發生未預期的錯誤：{failure}"
         if flag["step"] in CHANGED or flag["step"] == "rollback":
             result.update(undo(operation, flag, trash, step))
-        elif flag["step"] == "backup":
+        else:
             result["undone"] = "nothing_changed"
     finally:
         result["pre"] = flag["pre"]

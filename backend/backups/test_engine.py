@@ -144,10 +144,12 @@ class EngineTests(StateTestCase):
         name = self.make()
         (self.root / name / "db.sql.gz").write_bytes(b"x")
         db = FakeDatabase(self)
-        with self.assertRaisesMessage(storage.BackupError, "不完整"):
-            engine.run("restore", name=name)
+        result = engine.run("restore", name=name)
+        self.assertEqual((result["status"], result["undone"]), ("failed", "nothing_changed"))
+        self.assertIn("不完整", result["error"])
         self.assertEqual(db.calls, [])
-        self.assertIsNone(state.read(state.LAST_OPERATION))
+        self.assertEqual(state.read(state.LAST_OPERATION)["status"], "failed")
+        self.assertFalse(state.in_maintenance())
 
     def test_reset(self, _):
         db = FakeDatabase(self)

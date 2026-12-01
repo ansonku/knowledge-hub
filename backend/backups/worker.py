@@ -69,9 +69,9 @@ def run_site_operation(job, wait, say):
     requester = job.requested_by
     try:
         with storage.exclusive(wait=wait):
-            result = engine.run(job.kind, name=job.name, actor=actor_name(requester),
+            result = engine.run(job.kind, name=job.name, actor=actor_name(requester) or job.options.get("actor", ""),
                                 skip_backup=bool(job.options.get("skip_backup")), say=say,
-                                extra={key: value for key, value in job.options.items() if key.startswith("pass_")})
+                                extra={key: value for key, value in job.options.items() if key.startswith(("pass_", "takeover_"))})
     except storage.BackupError as failure:
         fail(job, str(failure))
         return job

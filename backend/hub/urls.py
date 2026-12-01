@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from backups import api as backups_api
+from backups import setup_restore
 from backups.maintenance import maintenance_page, maintenance_status
 from documents.preview import html_preview
 from users import setup
@@ -20,6 +21,10 @@ urlpatterns = [
     path("api/setup/", setup.setup_status, name="setup_status"),
     path("api/setup/verify", setup.setup_verify, name="setup_verify"),
     path("api/setup/complete", setup.setup_complete, name="setup_complete"),
+    path("api/setup/restore/verify", setup_restore.restore_verify, name="setup_restore_verify"),
+    path("api/setup/restore/backups", setup_restore.restore_backups, name="setup_restore_backups"),
+    path("api/setup/restore", setup_restore.restore_start, name="setup_restore"),
+    path("api/setup/takeover", setup_restore.takeover, name="setup_takeover"),
     path("api/admin/audit/", audit_feed, name="audit_feed"),
     path("api/admin/system/", system_status, name="system_status"),
     path("api/admin/about/", onboarding.about_page, name="about_page"),
