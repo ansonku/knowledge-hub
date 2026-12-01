@@ -10,7 +10,7 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 
 ```
 <資料夾>/
-├── compose.yaml   服務設定（從 repo 下載）
+├── compose.yaml   服務設定（從 repo 下載）：db、backend、backup、messenger、nginx
 ├── start.sh       安裝、更新、狀態、備份、還原與重設（從 repo 下載）
 ├── .env           設定與密鑰（600），start.sh 第一次執行時產生
 ├── postgres/      資料庫
@@ -80,6 +80,8 @@ sudo ./start.sh
 可以在 Dockge 裡看這個 stack 的狀態和日誌，但更新請用 `start.sh`，因為 Dockge 的更新按鈕不會先匯出資料庫。
 
 `compose.yaml` 和 `start.sh` 本身很少變動；有變動時 PR 說明會註明，重新下載（〈首次安裝〉步驟 2）即可。
+
+**更新到含 Telegram 通知的版本（C1）時**：`compose.yaml` 多了 `messenger` 服務，backend 多了 `TELEGRAM_BOT_TOKEN`，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。之後照〈Telegram 通知〉設定。
 
 **更新到含重設與網頁還原的版本（M7c）時**：`compose.yaml` 的 backend 多了 `state/` 的唯讀掛載、`start.sh` 多了 `reset` 並會建立 `state/`，所以這一次也要先重新下載兩個檔案，再執行 `sudo ./start.sh`。
 
@@ -299,6 +301,46 @@ sudo ./start.sh reset
   3. 還原，期間顯示進度；失敗時網站維持原狀並說明原因。
   4. **接手管理員**：選備份裡的一位管理員，設定新密碼；手邊沒有他的驗證器時可以一併重設雙因素。其他成員的密碼不變，但所有人都要重新登入。接手會寫進稽核紀錄。
 
+## Telegram 通知
+
+網站出問題（備份失敗、硬碟空間不足、backup 服務停止回應）或有安全事件時，`messenger` 服務用 Telegram 私訊已綁定的管理員。設計見 [通訊模組計畫](MESSAGING_PLAN.md)。
+
+- NAS 只需要能連出到 `api.telegram.org`（HTTPS），不必對外開放任何埠。
+- 訊息只放標題、狀態和連結；點連結仍要登入網站。
+- 只有管理員能綁定，而且只能綁自己的帳號。不支援群組或頻道。
+
+### 建立 bot
+
+1. 在 Telegram 找 **@BotFather**（名稱旁有藍色勾勾），傳 `/newbot`，依提示輸入顯示名稱與使用者名稱（要以 `bot` 結尾）。使用者名稱不必取得好猜，也不要寫在公開的地方。
+2. BotFather 回傳的 **token** 等於 bot 的密碼。不要貼在對話、截圖或 repo 裡；外洩時在 BotFather 傳 `/revoke` 換一組。
+3. 建議在 BotFather 用 `/setjoingroups` 關閉「可以被加入群組」；需要的話用 `/setdescription`、`/setuserpic` 設定說明與頭像。
+4. **開發站和正式站要用不同的 bot**。同一個 token 同時只能有一個地方接收訊息，共用時兩邊會互相搶訊息，管理中心會顯示「另一個程式正在接收這個 bot 的訊息」。
+
+### 設定 token
+
+二選一：
+
+- **在管理中心**（建議）：「系統 › 通知」的「設定 token…」，貼上 token 並重新驗證身分。網站會先向 Telegram 確認可用，再用 `MFA_ENCRYPTION_KEY` 加密存進資料庫；之後只顯示最後 4 碼，無法讀回。
+- **在 `.env`**：加上 `TELEGRAM_BOT_TOKEN=<token>`，再執行 `sudo ./start.sh`。設定了它，管理中心就以它為準、不能修改。
+
+token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_ENCRYPTION_KEY` 不同的主機時解不開，那台主機的通知會停用，管理中心提示重新填入，不會去搶原主機的 bot。
+
+### 綁定與測試
+
+1. 「系統 › 通知」按「綁定我的 Telegram」，重新驗證身分。
+2. 用手機掃描 QR code，或按「開啟 Telegram」，在 Telegram 按「開始」。連結 10 分鐘內有效、只能用一次。
+3. 對話框顯示「已綁定」，bot 也會傳來「綁定完成」。按「送出測試通知」確認收得到。
+4. 在同一頁選擇要通知的事件。預設會通知：備份失敗、硬碟空間不足、backup 服務停止回應、有人被設成管理員、有人關閉雙因素驗證、登入連續失敗。
+
+建議在 Telegram 開啟兩步驟驗證（設定 › 隱私與安全）。Telegram 帳號被盜時，在網站按「解除綁定」即可，不必登入 Telegram。
+
+### 疑難排解
+
+- **「messenger 服務沒有回應」**：`sudo docker compose ps` 確認 `messenger` 有在執行；`sudo docker compose logs --tail 50 messenger` 看原因。重新執行 `sudo ./start.sh` 會重新啟動它。
+- **「Telegram 不接受這個 token」**：token 可能已被 `/revoke`，或複製不完整；在 BotFather 用 `/token` 取得目前的 token 再填一次。
+- **訊息一直是「重試中」**：NAS 連不到 Telegram。失敗會在 1、5、30 分鐘、2 小時、6 小時後重試，之後標為失敗。
+- **陌生人找到 bot**：只會收到一次「這個 bot 不對外開放」，傳的相片和文字都不會被下載或保存；管理中心只顯示則數。
+
 ## 上線驗收
 
 - 從公開網址登入、登出；Google 登入回呼。
@@ -310,6 +352,7 @@ sudo ./start.sh reset
 - Cloudflare 的快取規則若有自訂，要略過 `/articles/` 與 `/api/public/`。
 - 在管理中心按「立即備份」完成一份，`sudo ./start.sh backup-list` 看得到它；稽核紀錄有「建立備份」。
 - 匯出與匯入：`sudo ./start.sh backup-export <名稱> <NAS 上另一個資料夾>` 產生 tar 與 `.sha256`，`sha256sum -c` 通過；管理中心的「指令」對話框有還原與匯出兩組指令。（不要在正式站匯入或還原。）
+- Telegram 通知：建立正式用的 bot、在「系統 › 通知」填 token、綁定、送出測試通知並在手機上收到；用另一個 Telegram 帳號傳訊息給 bot，只得到一次「這個 bot 不對外開放」。
 - M7c：備份清單有「還原」按鈕、頁面最下方有「危險操作」；打開還原與重設對話框，確認要求名稱與重新驗證身分（不要在正式站送出）。`/maintenance/` 在沒有維護時會轉回首頁。
 
 ## 注意
