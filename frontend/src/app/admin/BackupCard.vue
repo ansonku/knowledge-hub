@@ -12,7 +12,7 @@ import { api, ApiError } from '../../api'
 import { useAttention } from '../../stores/attention'
 import UiIcon from '../components/UiIcon.vue'
 import { longDateTime, shortDate } from '../types'
-import { backupTime, restoreCommand, sourceLabels, steps, followOperation, lastFinished, type Backup, type BackupJob, type BackupOverview, type SiteInfo } from './backups'
+import { backupTime, EXPORT_FOLDER, exportCommand, restoreCommand, sourceLabels, steps, followOperation, lastFinished, type Backup, type BackupJob, type BackupOverview, type SiteInfo } from './backups'
 import IdentityField from './IdentityField.vue'
 import LastOperation from './LastOperation.vue'
 import { bytes } from './system'
@@ -85,9 +85,12 @@ async function backUp() {
 const job = computed(() => data.value?.job ?? null)
 const busy = computed(() => Boolean(job.value))
 const offline = computed(() => data.value ? !data.value.state.worker_online : false)
-const full = computed(() => data.value?.backups.filter(row => row.kind === 'full') ?? [])
-const preRestore = computed(() => data.value?.backups.filter(row => row.kind === 'pre-restore') ?? [])
-const preReset = computed(() => data.value?.backups.filter(row => row.kind === 'pre-reset') ?? [])
+// Imported backups sit outside the retention counts (start.sh backup-import).
+const kept = computed(() => data.value?.backups.filter(row => !row.imported) ?? [])
+const full = computed(() => kept.value.filter(row => row.kind === 'full'))
+const preRestore = computed(() => kept.value.filter(row => row.kind === 'pre-restore'))
+const preReset = computed(() => kept.value.filter(row => row.kind === 'pre-reset'))
+const imported = computed(() => data.value?.backups.filter(row => row.imported) ?? [])
 const latest = computed(() => data.value?.backups[0])
 const diskShare = computed(() => {
   const state = data.value?.state
@@ -127,14 +130,14 @@ async function confirmDelete() {
 }
 const dismiss = (failure: BackupJob) => send(`${URL}failures/${failure.id}/`, 'DELETE')
 
-// ---- Restore command -------------------------------------------------------------------------------
+// ---- Commands: restore and export on the host ------------------------------------------------------------
 const restoring = ref<Backup>()
-const copied = ref(false)
+const copied = ref<'restore' | 'export'>()
 const otherVersion = computed(() => restoring.value && data.value?.revision && restoring.value.revision
   && restoring.value.revision !== data.value.revision)
 function askRestore(backup: Backup) {
   restoring.value = backup
-  copied.value = false
+  copied.value = undefined
 }
 
 // ---- Restore from here (M7c R3) -------------------------------------------------------------------------
@@ -179,11 +182,11 @@ async function confirmWebRestore() {
 }
 const countsText = (backup: Backup) => backup.counts
   ? `成員 ${backup.counts.members}（管理員 ${backup.counts.admins}）・文件 ${backup.counts.documents}` : ''
-async function copyCommand() {
+async function copyCommand(which: 'restore' | 'export') {
   if (!restoring.value) return
   try {
-    await navigator.clipboard.writeText(restoreCommand(restoring.value.name))
-    copied.value = true
+    await navigator.clipboard.writeText((which === 'restore' ? restoreCommand : exportCommand)(restoring.value.name))
+    copied.value = which
   } catch {
     toast.add({ severity: 'warn', summary: '無法自動複製，請選取指令後自行複製。', life: 4000 })
   }
@@ -216,7 +219,7 @@ async function copyCommand() {
         </li>
         <li class="stat">
           <span class="stat-value">{{ full.length }} / {{ data.keep.full }}</span>
-          <span class="stat-label">份數，超過時自動刪除最舊的<template v-if="preRestore.length">；另有 {{ preRestore.length }} 份還原前備份</template><template v-if="preReset.length">、{{ preReset.length }} 份重設前備份</template></span>
+          <span class="stat-label">份數，超過時自動刪除最舊的<template v-if="preRestore.length">；另有 {{ preRestore.length }} 份還原前備份</template><template v-if="preReset.length">、{{ preReset.length }} 份重設前備份</template><template v-if="imported.length">{{ preRestore.length || preReset.length ? '、' : '；另有 ' }}{{ imported.length }} 份匯入（不自動刪除）</template></span>
         </li>
         <li class="stat">
           <span class="stat-value">{{ bytes(data.state.used_bytes) }}</span>
@@ -265,8 +268,15 @@ async function copyCommand() {
                   <code class="name">{{ row.backup.name }}</code>
                 </td>
                 <td>
-                  <span class="source">{{ sourceLabels[row.backup.source] ?? row.backup.source }}</span>
-                  <span v-if="row.backup.actor" class="sub">{{ row.backup.actor }}</span>
+                  <template v-if="row.backup.imported">
+                    <span class="source imported" :title="`從 ${row.backup.imported.file} 匯入於 ${longDateTime(row.backup.imported.at)}`">匯入</span>
+                    <span class="sub">原本：{{ sourceLabels[row.backup.source] ?? row.backup.source }}{{ row.backup.actor ? `（${row.backup.actor}）` : '' }}</span>
+                    <span class="sub">不會自動刪除</span>
+                  </template>
+                  <template v-else>
+                    <span class="source">{{ sourceLabels[row.backup.source] ?? row.backup.source }}</span>
+                    <span v-if="row.backup.actor" class="sub">{{ row.backup.actor }}</span>
+                  </template>
                 </td>
                 <td><code>{{ row.backup.revision || '—' }}</code></td>
                 <td class="num">{{ bytes(row.backup.db_bytes) }}</td>
@@ -275,7 +285,7 @@ async function copyCommand() {
                 <td><span class="pill ok"><span class="dot" />完成</span></td>
                 <td class="actions">
                   <Button label="還原" size="small" outlined :disabled="busy || offline" :aria-label="`還原到 ${row.backup.name}`" @click="askWebRestore(row.backup)" />
-                  <Button label="還原指令" size="small" text @click="askRestore(row.backup)" />
+                  <Button label="指令" size="small" text :aria-label="`${row.backup.name} 的還原與匯出指令`" @click="askRestore(row.backup)" />
                   <Button label="刪除" size="small" text severity="danger" :disabled="busy || offline" :aria-label="`刪除 ${row.backup.name}`"
                     @click="askDelete(row.backup)" />
                 </td>
@@ -308,8 +318,8 @@ async function copyCommand() {
         <UiIcon name="info" :size="18" />
         <p>
           <strong>「還原」由 backup 服務在網站上直接執行</strong>：帳號、文件和設定都會換回備份當時的樣子，期間所有人看到維護頁，完成後要重新登入；還原前會先自動備份目前的狀態。
-          網站打不開時，改用「還原指令」在 NAS 的終端機執行。
-          備份和網站在同一顆硬碟上，硬碟損壞時會一起遺失，要放到別的地方請參考部署說明的〈備份與還原〉。
+          網站打不開時，改用「指令」裡的還原指令在 NAS 的終端機執行。
+          備份和網站在同一顆硬碟上，硬碟損壞時會一起遺失：用「指令」裡的匯出指令複製到 USB 或另一顆硬碟，其他主機的備份用 <code>sudo ./start.sh backup-import</code> 放進來。
         </p>
       </div>
     </template>
@@ -356,13 +366,15 @@ async function copyCommand() {
       </form>
     </Dialog>
 
-    <Dialog :visible="Boolean(restoring)" :header="restoring ? `還原到 ${backupTime(restoring.created_at)}` : ''" modal
+    <Dialog :visible="Boolean(restoring)" :header="restoring ? `${backupTime(restoring.created_at)} 的指令` : ''" modal
       :style="{ width: 'min(94vw, 36rem)' }" @update:visible="open => { if (!open) restoring = undefined }">
       <div v-if="restoring" class="confirm">
-        <p class="note">在 NAS 的部署資料夾執行下面的指令，依畫面提示輸入備份名稱確認。</p>
+        <p class="note">在 NAS 的部署資料夾執行。</p>
+        <h3 class="command-title">還原</h3>
+        <p class="note">網站打不開時也能用；依畫面提示輸入備份名稱確認。</p>
         <div class="command">
           <code>{{ restoreCommand(restoring.name) }}</code>
-          <Button :label="copied ? '已複製' : '複製'" size="small" severity="secondary" @click="copyCommand" />
+          <Button :label="copied === 'restore' ? '已複製' : '複製'" size="small" severity="secondary" :aria-label="copied === 'restore' ? '已複製還原指令' : '複製還原指令'" @click="copyCommand('restore')" />
         </div>
         <ol class="restore-steps">
           <li>檢查備份是否完整，並先自動備份目前的狀態</li>
@@ -374,6 +386,13 @@ async function copyCommand() {
           比目前新的話，指令會說明怎麼先換到那個版本。
         </Message>
         <p class="note">還原後所有人要重新登入；備份之後新增的文件、成員和設定都會消失。</p>
+        <h3 class="command-title">匯出到 NAS 以外</h3>
+        <p class="note">把 <code>{{ EXPORT_FOLDER }}</code> 換成 USB 或另一顆硬碟的掛載點。會產生 <code>knowledge-hub-{{ restoring.name }}.tar</code> 和 <code>.sha256</code>，裡面有密碼雜湊，請放在安全的地方；<code>.env</code> 另外保存。</p>
+        <div class="command">
+          <code>{{ exportCommand(restoring.name) }}</code>
+          <Button :label="copied === 'export' ? '已複製' : '複製'" size="small" severity="secondary" :aria-label="copied === 'export' ? '已複製匯出指令' : '複製匯出指令'" @click="copyCommand('export')" />
+        </div>
+        <p class="note">放回這台或另一台主機：<code>sudo ./start.sh backup-import 檔案.tar</code>，之後就能在這裡還原。</p>
         <div class="confirm-actions">
           <Button label="關閉" severity="secondary" outlined @click="restoring = undefined" />
         </div>
@@ -397,7 +416,7 @@ async function copyCommand() {
 .steps li.done, .steps li.now { color: var(--ui-accent-on-soft); }
 .steps li.now { font-weight: 700; }
 .mark { display: inline-grid; place-items: center; width: 1.125rem; height: 1.125rem; border: 1.5px solid currentColor; border-radius: 50%; font-size: .6875rem; }
-.table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
+.table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
 .table { width: 100%; min-width: 58rem; border-collapse: collapse; font-size: var(--ui-text-sm); }
 .table th { padding: .5rem var(--ui-space-3); background: var(--ui-bg-subtle); border-bottom: 1px solid var(--ui-border); color: var(--ui-text-muted);
   font-size: var(--ui-text-xs); font-weight: 600; text-align: left; white-space: nowrap; }
@@ -407,6 +426,10 @@ async function copyCommand() {
 .when { display: block; color: var(--ui-text); font-variant-numeric: tabular-nums; }
 .name, .table code { font-family: var(--ui-font-mono); font-size: .75rem; color: var(--ui-text-muted); }
 .source { display: inline-block; padding: 1px .45rem; border-radius: var(--ui-radius-sm); background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: var(--ui-text-xs); font-weight: 500; }
+.source.imported { background: var(--ui-accent-soft); color: var(--ui-accent-on-soft); }
+.command-title { margin: var(--ui-space-2) 0 0; font-size: var(--ui-text-sm); font-weight: 700; color: var(--ui-text); }
+.command-title:first-of-type { margin-top: 0; }
+.note code, .explain code { font-family: var(--ui-font-mono); font-size: .8125em; }
 .sub { display: block; margin-top: 2px; color: var(--ui-text-muted); font-size: var(--ui-text-xs); }
 .pill { display: inline-flex; align-items: center; gap: .375rem; padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-pill); font-size: var(--ui-text-xs); font-weight: 600; white-space: nowrap; }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; }
