@@ -3,6 +3,7 @@
 #   sudo ./start.sh          install on the first run; afterwards dump the database, pull and restart
 #   sudo ./start.sh status   version, services and recent deployments
 #   sudo ./start.sh stop     stop the services (data stays in the folders)
+#   sudo ./start.sh backup | backup-list | backup-delete NAME | backup-restore NAME   site backups (docs/docs/BACKUP_PLAN.md)
 # Roll back by setting HUB_VERSION in .env to an earlier sha-... from backups/deploy-history.log.
 # Safe to run again: it never overwrites .env or existing data.
 set -euo pipefail
@@ -49,8 +50,11 @@ prepare_folders() {
 postgres 700 70:70
 documents 700 999:2101
 documents/videos 750 999:2101
-backups 700 0:0
+backups 711 0:0
+backups/site 700 999:2101
 EOF
+    # M7a: the backup service (uid 999) passes through backups/ to backups/site/; the rest stays root's.
+    chmod 711 backups
 }
 
 write_env() {
@@ -149,12 +153,15 @@ start() {
     local version previous
     version=${HUB_VERSION:-$(env_value HUB_VERSION)}
     previous=$(last_good)
+    # Not in the middle of a backup: the update restarts the backup service.
+    take_backup_lock
     dump_database
     if [[ ${KM_NO_PULL:-} != 1 ]]; then
         say "下載映像檔（HUB_VERSION=$version）"
         compose pull || die "下載映像檔失敗，目前的服務沒有變動。請確認 HUB_VERSION=$version 存在（main 或 sha-<commit>），以及 GitHub 上的兩個 GHCR 套件已設為公開（registry 回應 denied 通常是這兩個原因）。"
     fi
     say "啟動"
+    release_backup_lock
     if compose up -d --wait --wait-timeout 300 && healthy; then
         local revision digest
         revision=$(running_revision)
@@ -174,6 +181,174 @@ start() {
     exit 1
 }
 
+# ---- M7a: backups (docs/docs/BACKUP_PLAN.md) -------------------------------------------------------------
+# The backup service does the work, the same code as the admin pages' button; these only add what needs root.
+
+backup_run() {
+    [[ -n "$(compose ps --status running -q backup 2>/dev/null)" ]] \
+        || die "backup 服務沒有在執行。請先執行 sudo ./start.sh（compose.yaml 要是包含 backup 服務的版本）。"
+    compose exec -T backup python manage.py backup "$@" </dev/null
+}
+
+backup_list() {
+    backup_run list
+    local dumps kept
+    dumps=$(ls -1t backups/pre-deploy-*.sql.gz 2>/dev/null || true)
+    if [[ -n $dumps ]]; then
+        echo "更新前的資料庫匯出：backups/pre-deploy-*.sql.gz 共 $(wc -l <<<"$dumps") 份，最新 $(head -1 <<<"$dumps" | sed 's/.*pre-deploy-//; s/\.sql\.gz$//')"
+    fi
+    for kept in documents.before-restore-*/; do
+        [[ -d $kept ]] && echo "還原前保留的檔案：$kept"
+    done
+    return 0
+}
+
+# Ask for the exact text before doing something that cannot be undone. Reads stdin, so a script can pipe it.
+confirm() {  # prompt expected
+    local typed
+    echo
+    read -r -p "$1" typed || die "沒有輸入確認，什麼都沒有變更"
+    [[ $typed == "$2" ]] || die "輸入的「$typed」和「$2」不相符，什麼都沒有變更"
+}
+
+backup_delete() {
+    local name=$1
+    [[ $name =~ ^(full|pre-restore)-[0-9]{8}-[0-9]{6}$ ]] \
+        || die "用法：sudo ./start.sh backup-delete <備份名稱>（名稱用 sudo ./start.sh backup-list 查看）"
+    backup_run info "$name"
+    confirm "刪除後無法復原。輸入備份名稱確認：" "$name"
+    backup_run delete "$name"
+}
+
+# The lock the backup service holds while it makes or deletes a backup (backups.storage.exclusive).
+take_backup_lock() {
+    command -v flock >/dev/null || { echo "（找不到 flock，略過等待備份完成）"; return 0; }
+    [[ -d backups/site ]] || return 0
+    # The backup service (uid 999) opens it too, so it must not be created as root's.
+    [[ -e backups/site/.lock ]] || install -m 600 -o 999 -g 2101 /dev/null backups/site/.lock
+    exec 9>>backups/site/.lock
+    if ! flock -n 9; then
+        say "等待進行中的備份或刪除完成…"
+        flock -w 1800 9 || die "等了 30 分鐘，備份或刪除還沒有完成；請稍後再試"
+    fi
+}
+release_backup_lock() { exec 9>&- 2>/dev/null || true; }
+
+restore_failed() {
+    # A failing command inside a pipeline trips the trap in its subshell too; report once, from the script itself.
+    [[ $BASHPID == "$$" ]] || exit 1
+    trap - ERR
+    echo "!! 還原在「$restore_step」這一步失敗，什麼都沒有刪除。" >&2
+    if [[ -n ${restore_kept:-} && -d $restore_kept ]]; then
+        rm -rf documents.restoring
+        [[ -d documents ]] && mv documents documents.restoring
+        mv "$restore_kept" documents && echo "   documents/ 已換回還原前的檔案。" >&2
+    fi
+    if [[ -n ${restore_pre:-} ]]; then
+        echo "   還原前的狀態存成 $restore_pre。資料庫可能已經換掉一半，要回到還原前請執行：" >&2
+        echo "   sudo ./start.sh backup-restore $restore_pre" >&2
+    fi
+    echo "   網站可能停著；上面的指令會自動啟動，或執行 sudo ./start.sh。" >&2
+    exit 1
+}
+
+backup_restore() {
+    local target=${1:-} mode label stamp output missing extra
+    if [[ $target =~ ^(full|pre-restore)-[0-9]{8}-[0-9]{6}$ ]]; then
+        mode=full
+    elif [[ $target =~ ^(\./)?backups/pre-deploy-[0-9]{8}-[0-9]{6}\.sql\.gz$ ]]; then
+        mode=database; target=${target#./}
+    else
+        die "用法：sudo ./start.sh backup-restore <備份名稱>（sudo ./start.sh backup-list 查看），或 backup-restore backups/pre-deploy-<時間>.sql.gz 只還原資料庫"
+    fi
+    if [[ -z "$(compose ps --status running -q backup 2>/dev/null)" ]]; then
+        say "服務沒有在執行，先啟動"
+        compose up -d --wait --wait-timeout 300 || die "無法啟動服務，請先解決上面的問題"
+    fi
+
+    if [[ $mode == full ]]; then
+        say "檢查備份 $target"
+        backup_run check "$target" || die "這份備份不能用來還原，原因見上面；什麼都沒有變更"
+        backup_run info "$target"
+        label=$target
+        echo
+        echo "還原會把網站換回這份備份當時的樣子：資料庫和所有文件、圖片、影片。"
+    else
+        [[ -f $target ]] || die "找不到 $target"
+        gzip -t "$target" 2>/dev/null || die "$target 不是完整的 gzip 檔，不能用來還原"
+        label=$(basename "$target")
+        echo "只還原資料庫：$target"
+        echo "documents/ 不變；之後新增的檔案會變成沒有資料庫紀錄的檔案，check_document_storage 會列出來。"
+        echo "通常搭配把 .env 的 HUB_VERSION 改回更新前的版本（見 backups/deploy-history.log）。"
+    fi
+    echo "備份之後新增的文件、成員和設定都會消失，所有人要重新登入。還原前會先自動備份目前的狀態。"
+    confirm "輸入「$label」確認還原：" "$label"
+
+    stamp=$(date +%Y%m%d-%H%M%S)
+    restore_pre="" restore_kept=""
+    set -o errtrace
+    trap restore_failed ERR
+
+    restore_step="備份目前的狀態"
+    local protect=()
+    [[ $mode == full ]] && protect=(--protect "$target")
+    output=$(backup_run create --source pre_restore "${protect[@]}" | tee /dev/stderr)
+    restore_pre=$(sed -n 's/^完成：//p' <<<"$output")
+    [[ -n $restore_pre ]]
+
+    restore_step="停止網站"
+    say "停止網站"
+    compose stop nginx backend backup
+    take_backup_lock
+
+    restore_step="還原資料庫"
+    say "還原資料庫"
+    compose exec -T db sh -ec 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+        -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\""'
+    if [[ $mode == full ]]; then
+        gunzip -c "backups/site/$target/db.sql.gz"
+    else
+        gunzip -c "$target"
+    fi | compose exec -T db sh -ec 'exec psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null
+
+    if [[ $mode == full ]]; then
+        restore_step="換回檔案"
+        say "換回檔案（目前的 documents/ 改名成 documents.before-restore-$stamp/）"
+        restore_kept="documents.before-restore-$stamp"
+        mv documents "$restore_kept"
+        if ! cp -al "backups/site/$target/documents" documents 2>/dev/null; then
+            rm -rf documents
+            cp -a "backups/site/$target/documents" documents
+        fi
+        chown 999:2101 documents
+        chmod 700 documents
+    fi
+    release_backup_lock
+
+    restore_step="啟動網站"
+    say "啟動網站"
+    prepare_folders
+    compose up -d --wait --wait-timeout 300
+    healthy
+    trap - ERR
+    set +o errtrace
+
+    say "檢查檔案和資料庫是否一致"
+    output=$(compose exec -T backend python manage.py check_document_storage 2>&1 </dev/null) || true
+    missing=$(grep -c '^Missing:' <<<"$output" || true)
+    extra=$(grep -c '^Unreferenced:' <<<"$output" || true)
+    printf '%s restore %s pre-restore=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$target" "$restore_pre" >> "$history"
+
+    say "還原完成：$target"
+    echo "    缺少的檔案 $missing 個，沒有資料庫紀錄的檔案 $extra 個。"
+    [[ $missing == 0 ]] || echo "    !! 有檔案缺少：在主機上執行 sudo docker compose exec backend python manage.py check_document_storage 查看是哪些。"
+    [[ $extra == 0 ]] || echo "    多出的檔案無害；要移到隔離區，執行 sudo docker compose exec backend python manage.py check_document_storage --quarantine"
+    echo "    還原前的狀態：$restore_pre（要回到還原前：sudo ./start.sh backup-restore $restore_pre）"
+    if [[ -n $restore_kept ]]; then
+        echo "    還原前的檔案保留在 $restore_kept/，確認網站正常後可以刪除：sudo rm -rf $restore_kept"
+    fi
+}
+
 case ${1:-start} in
 start) start ;;
 status)
@@ -184,5 +359,9 @@ status)
     tail -n 5 "$history" 2>/dev/null || echo "（還沒有紀錄）"
     ;;
 stop) compose down ;;
-*) die "用法：sudo ./start.sh [start|status|stop]" ;;
+backup) backup_run create ;;
+backup-list) backup_list ;;
+backup-delete) backup_delete "${2:-}" ;;
+backup-restore) backup_restore "${2:-}" ;;
+*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>]" ;;
 esac

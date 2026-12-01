@@ -45,6 +45,27 @@ services:
       timeout: 4s
       retries: 12
 
+  # M7a: the backup service (deploy/nas/compose.yaml explains it). Here documents and backups are two volumes,
+  # so snapshots copy the files instead of linking them.
+  backup:
+    build: ./backend
+    command: ["python", "manage.py", "backup_worker"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DOCUMENT_STORAGE: /srv/deploy/documents
+      BACKUP_ROOT: /srv/deploy/backups/site
+    volumes:
+      - document_data:/srv/deploy/documents
+      - backup_data:/srv/deploy/backups/site
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
   nginx:
     build:
       context: .
@@ -66,3 +87,4 @@ services:
 volumes:
   postgres_data:
   document_data:
+  backup_data:

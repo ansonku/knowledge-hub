@@ -1,5 +1,6 @@
 from django.urls import include, path
 
+from backups import api as backups_api
 from documents.preview import html_preview
 from users import setup
 from documents.publication import public_article_page, public_site_page
@@ -21,6 +22,9 @@ urlpatterns = [
     path("api/admin/about/", onboarding.about_page, name="about_page"),
     path("api/admin/getting-started/", onboarding.getting_started, name="getting_started"),
     path("api/admin/system/maintenance/", run_maintenance, name="run_maintenance"),
+    path("api/admin/backups/", backups_api.backups, name="backups"),
+    path("api/admin/backups/failures/<int:job_id>/", backups_api.failure, name="backup_failure"),
+    path("api/admin/backups/<str:name>/", backups_api.backup, name="backup"),
     path("articles/", public_site_page),
     path("articles/<uuid:document_id>/", public_article_page),
     path("", include("users.urls")),

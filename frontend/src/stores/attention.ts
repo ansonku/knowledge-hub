@@ -11,6 +11,8 @@ export const useAttention = defineStore('attention', () => {
   const session = useSession()
   const brokenDocuments = ref(0)
   const systemWarnings = ref(0)
+  // M7a.2: the last backup failed, or the backup service stopped answering.
+  const backupWarnings = ref(0)
   let loadedAt = 0
   let pending: Promise<void> | undefined
 
@@ -23,8 +25,11 @@ export const useAttention = defineStore('attention', () => {
         .then(report => { brokenDocuments.value = report.documents.filter(row => row.issues.some(item => item.severity === 'broken')).length })
         .catch(() => undefined)
       const system = session.isAdmin
-        ? api<{ warnings: { level: string }[] }>('/api/admin/system/')
-          .then(report => { systemWarnings.value = report.warnings.filter(note => note.level !== 'info').length })
+        ? api<{ warnings: { level: string; key: string }[] }>('/api/admin/system/')
+          .then(report => {
+            systemWarnings.value = report.warnings.filter(note => note.level !== 'info').length
+            backupWarnings.value = report.warnings.filter(note => note.key.startsWith('backup_')).length
+          })
           .catch(() => undefined)
         : Promise.resolve()
       await Promise.all([broken, system])
@@ -37,8 +42,9 @@ export const useAttention = defineStore('attention', () => {
   function markOf(page: string): number | 'dot' | undefined {
     if (page === 'app-broken-links' && brokenDocuments.value) return brokenDocuments.value
     if (page === 'app-system' && systemWarnings.value) return 'dot'
+    if (page === 'app-maintenance' && backupWarnings.value) return 'dot'
     return undefined
   }
   const any = computed(() => brokenDocuments.value > 0 || systemWarnings.value > 0)
-  return { brokenDocuments, systemWarnings, load, markOf, any }
+  return { brokenDocuments, systemWarnings, backupWarnings, load, markOf, any }
 })

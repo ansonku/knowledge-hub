@@ -100,7 +100,7 @@
 
 ## 不納入這次
 
-- 備份與還原（M7a）、排程備份（M7b）：部署完成後接著做。
+- 備份與還原（M7a）、排程備份（M7b）：部署完成後接著做，見 [BACKUP_PLAN.md](BACKUP_PLAN.md)。
 - 獨立網域的可執行 HTML 預覽。
 - 監控與告警（先靠 `restart: unless-stopped` 與健康檢查）。
 - 自動更新（例如 Watchtower）：更新前要先匯出資料庫，所以維持手動執行 `start.sh`。

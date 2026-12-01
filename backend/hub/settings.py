@@ -13,6 +13,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "users",
     "documents",
+    "backups",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -151,6 +152,11 @@ DOCUMENT_STORAGE = os.getenv("DOCUMENT_STORAGE", "/var/lib/knowledge-hub/documen
 DOCUMENT_MAX_BATCH = int(os.getenv("DOCUMENT_MAX_BATCH") or 20)
 # P23: every upload (not only videos) keeps this much of the disk free. Per-file limits are admin settings (P23c).
 UPLOAD_MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024
+# M7a: site backups (docs/docs/BACKUP_PLAN.md). Only the backup service mounts this; it must be on the same
+# mount as DOCUMENT_STORAGE for hard-link snapshots.
+BACKUP_ROOT = os.getenv("BACKUP_ROOT", "/srv/deploy/backups/site")
+# The commit the image was built from (CI passes it as a build argument), recorded in each backup.
+HUB_REVISION = os.getenv("HUB_REVISION", "")
 # Videos embedded in Markdown (P10). nginx serves them from DOCUMENT_STORAGE/videos/ after Django checks access;
 VIDEO_ACCEL_PREFIX = "/_protected/videos/"
 

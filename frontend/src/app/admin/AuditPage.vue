@@ -143,6 +143,8 @@ function detailLine(row: AuditRow) {
     else if (detail.role) parts.push(`角色 ${roleLabels[detail.role as 'viewer'] ?? detail.role}`)
     if (detail.reason) parts.push(`理由：${detail.reason}`)
     if (detail.identity_verified) parts.push('已核對身分')
+    if (detail.backup) parts.push(String(detail.backup))
+    if (detail.error) parts.push(`原因：${detail.error}`)
     return parts.join('；')
   }
   return activityDetail(asActivity(row))
