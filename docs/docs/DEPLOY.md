@@ -104,6 +104,8 @@ sudo ./start.sh backup                  # 建立備份
 sudo ./start.sh backup-list             # 列出備份
 sudo ./start.sh backup-delete <名稱>    # 刪除備份
 sudo ./start.sh backup-restore <名稱>   # 還原
+sudo ./start.sh backup-export <名稱> <資料夾>   # 把一份備份打包到 NAS 以外
+sudo ./start.sh backup-import <檔案.tar>        # 放回匯出的備份
 sudo ./start.sh reset                   # 重設網站，回到首次設定
 ```
 
@@ -113,7 +115,7 @@ sudo ./start.sh reset                   # 重設網站，回到首次設定
 
 每份備份包含資料庫和所有文件、圖片、影片，放在 `backups/site/<名稱>/`。檔案用硬連結做快照：沒有變動的檔案不另外占空間，只有之後從網站刪掉的檔案會因為備份還連著而繼續占用。備份由 `backup` 服務執行，管理中心「系統 › 維護與備份」的「立即備份」和下面的指令用的是同一段程式。設計見 [M7a 備份計畫](BACKUP_PLAN.md)。
 
-- 名稱：`full-<時間>`（管理中心或指令建立，保留最近 7 份）、`pre-restore-<時間>`（還原前自動建立）、`pre-reset-<時間>`（重設前自動建立），後兩種各自另外保留最近 3 份。時間是 NAS 的當地時間。
+- 名稱：`full-<時間>`（管理中心或指令建立，保留最近 7 份）、`pre-restore-<時間>`（還原前自動建立）、`pre-reset-<時間>`（重設前自動建立），後兩種各自另外保留最近 3 份。時間是 NAS 的當地時間。用 `backup-import` 匯入的備份不算在這些份數裡，也不會自動刪除。
 - **不包含 `.env`**，請另外保存（見〈首次安裝〉步驟 4）。
 - 備份時網站照常運作，不停機。
 - 還原可以在管理中心按「還原」（見〈從管理中心還原〉），也可以用指令；網站打不開時只能用指令。
@@ -220,25 +222,39 @@ sudo ./start.sh backup-restore backups/pre-deploy-20261130-183501.sql.gz
 
 ### 把備份放到 NAS 以外的地方
 
-備份和網站在同一顆硬碟上，硬碟壞了會一起遺失。之後會再做自動的異地備份；在那之前可以手動把一份備份打包複製出去：
+備份和網站在同一顆硬碟上，硬碟壞了會一起遺失。把一份備份打包到 USB、另一顆硬碟或其他掛載點：
 
 ```sh
-sudo tar -C backups/site -cf /其他磁碟或掛載點/knowledge-hub-full-20261201-153012.tar full-20261201-153012
+sudo ./start.sh backup-export full-20261201-153012 /mnt/usb
 ```
 
-- 打包的是一份完整的備份，大小約等於當時的資料庫＋所有檔案。
+- 先檢查備份是否完整、目的地空間夠不夠；目的資料夾必須已經存在，而且不能在 `backups/` 裡面。
+- 產生 `knowledge-hub-full-20261201-153012.tar` 和 `knowledge-hub-full-20261201-153012.tar.sha256`。大小約等於當時的資料庫加上所有檔案。打包完會再讀一次確認檔案數，失敗時不留下不完整的檔案。
+- 用 `.tar`，不壓縮：資料庫匯出已經壓縮過，圖片和影片本身也是壓縮格式。
+- 檔案權限 600、擁有者 root。裡面有密碼雜湊和加密過的雙因素密鑰，請放在安全的地方。
+- 打包期間管理中心不能同時備份或刪除。
+- 管理中心備份清單的「指令」可以複製這行指令。
+- `.env` 另外保存，不要和 tar 放在一起。
 - 不要直接用 NAS 的備份或同步工具複製整個 `backups/site/`：多數工具不認得硬連結，每份快照都會變成完整的一份，大小乘上份數。
-- `.env` 另外保存，不要放進同一個壓縮檔。
+- 之後要核對檔案是否完整：在檔案所在的資料夾執行 `sha256sum -c knowledge-hub-full-20261201-153012.tar.sha256`。
+
+### 放回匯出的備份
+
+```sh
+sudo ./start.sh backup-import /mnt/usb/knowledge-hub-full-20261201-153012.tar
+```
+
+- 旁邊有 `.sha256` 就先核對，不符就停止；沒有就提醒後繼續。
+- 解開前檢查內容：只接受 `backup-export` 產生的格式（一個備份資料夾、只有一般檔案），同名的備份已經存在、空間不夠都會停止，什麼都不變更。
+- 放進 `backups/site/` 後執行和還原前相同的完整性檢查，不完整就移除。比目前的程式新的備份會保留，但要先更新程式才能還原。
+- 匯入的備份在清單上標示「匯入」，**不算在保留份數裡，也不會自動刪除**；不需要時在管理中心刪除，或 `sudo ./start.sh backup-delete <名稱>`。
+- 匯入後就能用管理中心的「還原」、首次設定精靈的「從備份還原」或 `backup-restore` 還原。
 
 ### 在另一台主機（或重灌後）還原
 
 1. 建立新的部署資料夾，放入 repo 的 `deploy/nas/compose.yaml`、`start.sh`，以及**原本的 `.env`**（權限 600）。
 2. 執行 `sudo ./start.sh`，它會建立資料夾、以原本的設定啟動一個空的網站。
-3. 把備份放進 `backups/site/`：
-   ```sh
-   sudo tar -C backups/site -xf /某處/knowledge-hub-full-20261201-153012.tar
-   ```
-   然後執行 `sudo docker compose restart backup`，讓清單看到它。
+3. 放回備份：`sudo ./start.sh backup-import /某處/knowledge-hub-full-20261201-153012.tar`。
 4. 二選一：
    - 打開網站，在首次設定精靈選「從備份還原」，輸入設定碼（`sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt`），選這份備份，最後接手一個管理員帳號。
    - 或執行 `sudo ./start.sh backup-restore full-20261201-153012`，之後用原本的帳號密碼登入。
@@ -293,6 +309,7 @@ sudo ./start.sh reset
 - NAS 重新開機後服務自動恢復。
 - Cloudflare 的快取規則若有自訂，要略過 `/articles/` 與 `/api/public/`。
 - 在管理中心按「立即備份」完成一份，`sudo ./start.sh backup-list` 看得到它；稽核紀錄有「建立備份」。
+- 匯出與匯入：`sudo ./start.sh backup-export <名稱> <NAS 上另一個資料夾>` 產生 tar 與 `.sha256`，`sha256sum -c` 通過；管理中心的「指令」對話框有還原與匯出兩組指令。（不要在正式站匯入或還原。）
 - M7c：備份清單有「還原」按鈕、頁面最下方有「危險操作」；打開還原與重設對話框，確認要求名稱與重新驗證身分（不要在正式站送出）。`/maintenance/` 在沒有維護時會轉回首頁。
 
 ## 注意

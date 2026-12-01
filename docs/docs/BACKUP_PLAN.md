@@ -140,6 +140,8 @@ backups/
 
 ## 匯出與匯入（2026-12-01 加入）
 
+狀態：E1–E4 已完成（`m7-export-import` 分支），等合併。
+
 把一份備份打包帶出 NAS，或把其他主機的備份放進來。取代 DEPLOY.md 裡手動 `tar` 的做法；M7b 的異地備份之後也會用同一種格式。
 
 ### 匯出：`sudo ./start.sh backup-export <備份名稱> <目的資料夾>`
