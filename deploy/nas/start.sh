@@ -4,6 +4,7 @@
 #   sudo ./start.sh status   version, services and recent deployments
 #   sudo ./start.sh stop     stop the services (data stays in the folders)
 #   sudo ./start.sh backup | backup-list | backup-delete NAME | backup-restore NAME   site backups (docs/docs/BACKUP_PLAN.md)
+#   sudo ./start.sh backup-export NAME FOLDER | backup-import FILE.tar   carry one backup off the NAS and back
 #   sudo ./start.sh reset    empty the site and reopen the setup wizard (docs/docs/RESET_RESTORE_PLAN.md)
 # Roll back by setting HUB_VERSION in .env to an earlier sha-... from backups/deploy-history.log.
 # Safe to run again: it never overwrites .env or existing data.
@@ -354,6 +355,136 @@ backup_restore() {
     fi
 }
 
+# ---- Export and import (docs/docs/BACKUP_PLAN.md, 匯出與匯入) ------------------------------------------------
+# One backup as a plain tar: the database dump is gzip already and pictures and videos are compressed, so gzip
+# would only cost time. The tar holds password hashes and encrypted two-factor secrets: root's, mode 600.
+
+backup_name_re='^(full|pre-restore|pre-reset)-[0-9]{8}-[0-9]{6}$'
+
+# Bytes free on the file system holding $1.
+free_bytes() { df -PB1 "$1" | awk 'NR == 2 {print $4}'; }
+human() { numfmt --to=iec --suffix=B --format=%.1f "$1" 2>/dev/null || echo "$1 bytes"; }
+
+# backup check, accepting a backup newer than this code (exit 3) with the warning it already printed.
+check_backup() {  # name
+    local status=0
+    backup_run check "$1" || status=$?
+    [[ $status == 0 || $status == 3 ]] || return 1
+    return 0
+}
+
+backup_export() {
+    local name=${1:-} dest=${2:-} file size free expected count
+    [[ $name =~ $backup_name_re && -n $dest ]] \
+        || die "用法：sudo ./start.sh backup-export <備份名稱> <目的資料夾>（名稱用 sudo ./start.sh backup-list 查看）"
+    [[ -d $dest ]] || die "找不到資料夾 $dest；USB 或另一顆硬碟要先掛載好"
+    dest=$(cd "$dest" && pwd -P)
+    case "$dest/" in
+        "$(cd backups && pwd -P)/"*) die "目的資料夾不能在 backups/ 裡面；請選 NAS 以外的磁碟或掛載點" ;;
+    esac
+    file="$dest/knowledge-hub-$name.tar"
+    [[ ! -e $file && ! -e $file.part ]] || die "$file 已經存在；要重新匯出請先刪除或改名"
+
+    say "檢查備份 $name"
+    check_backup "$name" || die "這份備份不完整，不能匯出；原因見上面"
+    take_backup_lock
+    [[ -d backups/site/$name ]] || die "備份 $name 在檢查之後被刪除了"
+    size=$(du -sb "backups/site/$name" | cut -f1)
+    free=$(free_bytes "$dest")
+    (( free > size + size / 100 + 64 * 1024 * 1024 )) \
+        || die "$dest 剩餘 $(human "$free")，這份備份約 $(human "$size")，空間不夠"
+    expected=$(sed -n 's/^ *"files": \([0-9][0-9]*\).*/\1/p' "backups/site/$name/manifest.json" | head -1)
+    [[ -n $expected ]] || die "讀不到 $name/manifest.json 的檔案數"
+
+    say "打包到 $file（約 $(human "$size")）"
+    if ! tar -C backups/site --numeric-owner --hard-dereference --exclude="$name/imported.json" \
+            -cf "$file.part" "$name"; then
+        rm -f "$file.part"
+        die "打包失敗，什麼都沒有留下；原因見上面"
+    fi
+    release_backup_lock
+
+    say "確認打包結果"
+    # Everything but folders: manifest.json, db.sql.gz and the files under documents/.
+    count=$(tar -tf "$file.part" | grep -vc '/$' || true)
+    if [[ $count != $((expected + 2)) ]]; then
+        rm -f "$file.part"
+        die "打包結果有 $count 個檔案，應該是 $((expected + 2)) 個；已刪除，請再試一次"
+    fi
+    mv "$file.part" "$file"
+    (cd "$dest" && sha256sum "knowledge-hub-$name.tar") > "$file.sha256.part"
+    mv "$file.sha256.part" "$file.sha256"
+    say "匯出完成"
+    echo "    $file"
+    echo "    $(human "$(stat -c %s "$file")")，SHA-256 存在 $file.sha256"
+    echo "    裡面有密碼雜湊和加密過的雙因素密鑰，請放在安全的地方。.env 另外保存，不要放在一起。"
+    echo "    放回 NAS 或另一台主機：sudo ./start.sh backup-import $file"
+}
+
+backup_import() {
+    local file=${1:-} name names types expected actual size free min part status=0
+    [[ -n $file ]] || die "用法：sudo ./start.sh backup-import <knowledge-hub-….tar>"
+    [[ -f $file ]] || die "找不到 $file"
+    file=$(readlink -f "$file")
+
+    if [[ -f $file.sha256 ]]; then
+        say "核對 SHA-256"
+        expected=$(awk 'NR == 1 {print $1}' "$file.sha256")
+        actual=$(sha256sum "$file" | cut -d' ' -f1)
+        [[ $expected == "$actual" ]] || die "$file 的 SHA-256 和 $file.sha256 不符，檔案可能不完整或被改過；什麼都沒有變更"
+    else
+        echo "（找不到 $file.sha256，略過整個檔案的核對；之後仍會檢查資料庫匯出的 SHA-256 與檔案數）"
+    fi
+
+    say "檢查內容"
+    names=$(tar -tf "$file" 2>/dev/null) || die "$file 不是完整的 tar 檔；什麼都沒有變更"
+    name=$(sed 's|/.*||' <<<"$names" | sort -u)
+    [[ $(wc -l <<<"$name") == 1 && $name =~ $backup_name_re ]] \
+        || die "這不是 backup-export 匯出的備份：最上層應該只有一個備份資料夾；什麼都沒有變更"
+    ! grep -qE '(^/|(^|/)\.\.(/|$))' <<<"$names" || die "tar 裡有絕對路徑或 ..，拒絕匯入；什麼都沒有變更"
+    types=$(tar -tvf "$file" | cut -c1 | sort -u | tr -d '\n')
+    [[ $types =~ ^[-d]+$ ]] || die "tar 裡有連結或特殊檔案，拒絕匯入；什麼都沒有變更"
+    grep -qx "$name/manifest.json" <<<"$names" && grep -qx "$name/db.sql.gz" <<<"$names" \
+        || die "tar 裡缺少 manifest.json 或 db.sql.gz；什麼都沒有變更"
+    [[ ! -e backups/site/$name ]] || die "已經有 $name 這份備份；要換成這個檔案，先 sudo ./start.sh backup-delete $name"
+
+    [[ -n "$(compose ps --status running -q backup 2>/dev/null)" ]] \
+        || die "backup 服務沒有在執行。請先執行 sudo ./start.sh。"
+    take_backup_lock
+    size=$(stat -c %s "$file")
+    free=$(free_bytes backups/site)
+    min=$(env_value UPLOAD_MIN_FREE_BYTES); min=${min:-$((2 * 1024 * 1024 * 1024))}
+    (( free > size + min )) \
+        || die "磁碟剩餘 $(human "$free")；匯入約 $(human "$size")，之後還要留 $(human "$min") 給網站使用"
+
+    say "放進 backups/site/$name"
+    # A .part folder left by an interruption is removed when the backup service next starts.
+    part="backups/site/$name.part"
+    rm -rf "$part"
+    install -d -m 700 -o 999 -g 2101 "$part"
+    if ! tar -C "$part" --strip-components=1 --numeric-owner --no-overwrite-dir -xf "$file" "$name"; then
+        rm -rf "$part"
+        die "解開失敗，什麼都沒有留下；原因見上面"
+    fi
+    rm -f "$part/imported.json"
+    chown -R 999:2101 "$part"
+    chmod -R u+rwX,o-rwx,ug-s,-t "$part"
+    chmod 700 "$part"
+    mv "$part" "backups/site/$name"
+
+    say "登記並檢查"
+    if ! backup_run adopt "$name" --file "$(basename "$file")" || ! check_backup "$name"; then
+        rm -rf "backups/site/$name"
+        backup_run list >/dev/null 2>&1 || true
+        die "$name 不完整，已移除；原因見上面"
+    fi
+    release_backup_lock
+    backup_run info "$name"
+    say "匯入完成：$name"
+    echo "    匯入的備份不算在保留份數裡，也不會自動刪除；不需要時：sudo ./start.sh backup-delete $name"
+    echo "    還原：管理中心「維護與備份」的「還原」、首次設定精靈的「從備份還原」，或 sudo ./start.sh backup-restore $name"
+}
+
 # ---- M7c: reset (docs/docs/RESET_RESTORE_PLAN.md) ---------------------------------------------------------
 # Back up when there is room, empty the database and documents/, start: the setup wizard then offers restoring a
 # backup (any of them, the pre-reset one first) or starting a new site.
@@ -448,6 +579,8 @@ backup) backup_run create ;;
 backup-list) backup_list ;;
 backup-delete) backup_delete "${2:-}" ;;
 backup-restore) backup_restore "${2:-}" ;;
+backup-export) backup_export "${2:-}" "${3:-}" ;;
+backup-import) backup_import "${2:-}" ;;
 reset) site_reset ;;
-*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>|reset]" ;;
+*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>|backup-export <名稱> <資料夾>|backup-import <檔案>|reset]" ;;
 esac
