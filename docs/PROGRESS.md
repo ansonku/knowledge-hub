@@ -1,6 +1,6 @@
 # Knowledge Hub 開發進度與交接
 
-截至 2026-12-01，M0 至 M6、整站介面改版（P1–P27）、M7 部署與 M7a 手動備份與還原都已合併到 `main`（`3b882ef`，PR #28、#29）。正式站在 NAS 上運作，已上線驗收；備份也已在 NAS 上驗收。下一步是 M7b 排程備份。 [部署計畫](docs/NAS_DEPLOYMENT.md) · [部署操作說明](docs/DEPLOY.md) · [備份計畫](docs/BACKUP_PLAN.md)
+截至 2026-12-01，M0 至 M6、整站介面改版（P1–P27）、M7 部署、M7a 手動備份與還原、M7c 重設網站與網頁還原都已合併到 `main`（`b4e5d6b`，PR #31），並已在 NAS 上驗收。下一步是 M7b 排程備份與異地備份。 [部署計畫](docs/NAS_DEPLOYMENT.md) · [部署操作說明](docs/DEPLOY.md) · [備份計畫](docs/BACKUP_PLAN.md) · [重設與還原計畫](docs/RESET_RESTORE_PLAN.md)
 
 ## 目前進度（2026-12-01）
 
@@ -9,7 +9,8 @@
 - **P27 在正式站執行 HTML**（PR #26）：HTML 的上傳與新增版本只限 Admin；網站總開關（預設關閉）加上每份文件的「靜態版／互動版」（預設靜態版）；公開頁與閱讀入口按下「執行互動內容」才執行。安全關卡 `security/html-run/run.sh` 以 TLS 前端與 Chromium、Firefox 跑惡意 HTML，181/181 通過，CI 每次都跑；威脅模型與殘餘風險見 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。全站加上 `X-Frame-Options: SAMEORIGIN`。
 - **M7.3 首次上線**（已完成，2026-12-01）：NAS 上以 `start.sh` 部署 `e0c02c9`，三個服務都正常。已完成 Cloudflare tunnel 路由、首次設定精靈、管理員開啟雙因素驗證、網站設定（影片上限 100 MB、HTML 執行開關）與上線驗收清單（[部署操作說明](docs/DEPLOY.md#上線驗收)）。
 - **M7a 手動備份與還原**（已完成，2026-12-01，PR #28、#29）：新增 `backup` 服務（與 backend 同一個 image，uid 999，不碰 Docker），以 `pg_dump` 加上 `documents/` 的硬連結快照備份到 `backups/site/`（`full` 保留 7 份、`pre-restore` 3 份）。管理中心「系統 › 維護與備份」可以立即備份、看清單、刪除與複製還原指令；`start.sh` 新增 `backup`、`backup-list`、`backup-delete`、`backup-restore`（還原前自動備份、可只還原資料庫、失敗時說明怎麼回到還原前）。CI 在 NAS 模擬中實際備份、還原再反悔。NAS 上已更新到 `b548a1c`，以指令與管理中心各備份一次、稽核紀錄有記錄。操作見 [DEPLOY.md〈備份與還原〉](docs/DEPLOY.md#備份與還原)。
-- **之後**：M7b 排程備份與異地備份；網頁還原（做法記在 [備份計畫](docs/BACKUP_PLAN.md) 的〈不納入這次〉）；授權方式與贊助連結；清理開發站的示範資料與測試帳號；UI 測試腳本搬進 repo；Passkey（延後）；獨立網域的預覽站（只有安全關卡失敗時才需要）。
+- **M7c 重設網站與網頁還原**（已完成，2026-12-01，PR #31）：`start.sh reset` 與管理中心「危險操作 › 重設網站」（輸入網站名稱、重新驗證身分；空間夠時先備份成 `pre-reset`，不夠時要明確確認）；備份清單的「還原」由 backup 服務在網站上直接執行，期間全站進入維護模式，失敗或中途重啟都會自動用 `pre-restore` 換回；首次設定精靈可以「從備份還原」（設定碼，或管理中心重設後的一次性通行證），還原後接手一位管理員並設定新密碼；雙因素密鑰不符時自動清除驗證器。新增 `state/` 資料夾（backup 服務寫、網站唯讀）。NAS 已更新並確認按鈕與對話框（正式站未實際重設或還原；重設與還原在隔離環境與 CI 演練）。操作見 [DEPLOY.md〈重設網站〉](docs/DEPLOY.md#重設網站)。
+- **之後**：M7b 排程備份與異地備份；授權方式與贊助連結；清理開發站的示範資料與測試帳號；UI 測試腳本搬進 repo；Passkey（延後）；獨立網域的預覽站（只有安全關卡失敗時才需要）。
 
 ## 已完成
 
