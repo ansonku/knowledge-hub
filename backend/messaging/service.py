@@ -27,8 +27,6 @@ STRANGER_REPLY_EVERY = timedelta(hours=24)
 STRANGER_PER_MINUTE = 20
 STRANGER_REPLY = "這個 bot 不對外開放。"
 HELP = "目前只支援通知。用 Telegram 上傳相片與查詢指令之後開放。"
-# Periodic checks other modules add (C1.3): callables taking no argument, run every minute.
-CHECKS = []
 CHECK_SECONDS = 60
 
 
@@ -267,6 +265,7 @@ class Messenger:
             MessengerState.current()
             MessengerState.objects.filter(pk=1).update(seen_at=timezone.now())
         if self.due("checks", CHECK_SECONDS):
+            from .hooks import CHECKS
             for check in CHECKS:
                 try:
                     check()

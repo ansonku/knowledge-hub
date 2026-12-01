@@ -65,6 +65,9 @@ class AlertState(models.Model):
     active = models.BooleanField(default=False)
     since = models.DateTimeField(null=True, blank=True)
     notified_at = models.DateTimeField(null=True, blank=True)
+    # For counted events (login failures): how many in the window that started at window_start.
+    count = models.PositiveIntegerField(default=0)
+    window_start = models.DateTimeField(null=True, blank=True)
 
 
 class Outbox(models.Model):

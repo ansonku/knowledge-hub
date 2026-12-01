@@ -1,6 +1,7 @@
 """M7a: carry out backup jobs. Runs in the separate `backup` service (manage.py backup_worker) and in
 `manage.py backup` for start.sh; the web app only queues jobs and never touches BACKUP_ROOT."""
 import logging
+import shutil
 import time
 
 from django.db import close_old_connections, transaction
@@ -51,12 +52,15 @@ def execute(job, wait=True, say=lambda text: None, protect=()):
             storage.refresh()
     except storage.BackupError as failure:
         fail(job, str(failure))
+        tell(job)
         return job
     except Exception:
         logger.exception("Backup job %s failed.", job.pk)
         fail(job, "發生未預期的錯誤，詳情請看 backup 服務的日誌。")
+        tell(job)
         return job
     record(job, status=BackupJob.Status.DONE, finished_at=timezone.now())
+    tell(job)
     if job.requested_by:
         action = "backup_create" if job.kind == BackupJob.Kind.CREATE else "backup_delete"
         audit(action, job.requested_by, actor=job.requested_by, backup=job.name)
@@ -80,6 +84,7 @@ def run_site_operation(job, wait, say):
         fail(job, "發生未預期的錯誤，詳情請看 backup 服務的日誌。")
         return job
     done = result["status"] == "done"
+    told(job.kind, result)
     record(job, status=BackupJob.Status.DONE if done else BackupJob.Status.FAILED, error=result.get("error", ""),
            finished_at=timezone.now())
     from users.models import User
@@ -87,6 +92,23 @@ def run_site_operation(job, wait, say):
         action = f"site_{job.kind}" if done else f"site_{job.kind}_failed"
         audit(action, requester, actor=requester, backup=job.name or result.get("pre") or "", error=result.get("error", ""))
     return job
+
+
+def tell(job):
+    """C1.3: Telegram messages for the linked admins (messaging.hooks). A failure there never fails the job."""
+    try:
+        from messaging.hooks import backup_finished
+        backup_finished(job)
+    except Exception:
+        logger.exception("Could not queue the message for backup job %s.", job.pk)
+
+
+def told(kind, result):
+    try:
+        from messaging.hooks import site_operation_finished
+        site_operation_finished(kind, result)
+    except Exception:
+        logger.exception("Could not queue the message for the site %s.", kind)
 
 
 def storage_busy():
@@ -123,7 +145,9 @@ def recover():
     After a restore the database also holds the job that was making that very backup, still "running" because the
     dump was taken half way through it; that backup is on disk, so the job is marked done instead."""
     with storage.exclusive(wait=True):
-        engine.recover()
+        result = engine.recover()
+        if result is not None:
+            told(result.get("operation", "restore"), result)
         storage.remove_unfinished()
         finished = set(storage.backups())
         for job in BackupJob.objects.filter(status=BackupJob.Status.RUNNING):
@@ -136,7 +160,14 @@ def recover():
 
 def heartbeat():
     BackupState.current()
-    BackupState.objects.filter(pk=1).update(worker_seen_at=timezone.now())
+    changes = {"worker_seen_at": timezone.now()}
+    # C1.3: the messenger has no folders mounted and warns about the disk from these.
+    try:
+        disk = shutil.disk_usage(storage.root())
+        changes.update(disk_total_bytes=disk.total, disk_free_bytes=disk.free)
+    except OSError:
+        pass
+    BackupState.objects.filter(pk=1).update(**changes)
 
 
 def run_forever(say=print):
