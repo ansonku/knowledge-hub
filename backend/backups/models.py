@@ -71,6 +71,9 @@ class BackupRecord(models.Model):
     members = models.IntegerField(null=True)
     admins = models.IntegerField(null=True)
     documents = models.IntegerField(null=True)
+    # Brought in by `start.sh backup-import` (imported.json): kept until deleted by hand, outside the KEEP counts.
+    imported_at = models.DateTimeField(null=True, blank=True)
+    imported_from = models.CharField(max_length=255, blank=True)
 
 
 class BackupState(models.Model):

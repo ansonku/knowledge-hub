@@ -6,9 +6,10 @@ Layout under settings.BACKUP_ROOT:
         manifest.json
         db.sql.gz                  pg_dump --no-owner
         documents/                 hard links to every file under DOCUMENT_STORAGE
+        imported.json              only on a backup brought in by `start.sh backup-import`
     pre-restore-20261201-160233/   made by `start.sh backup-restore` before it restores
     pre-reset-20261205-110402/     made by `start.sh reset` before it empties the site
-    full-….part/                   a backup being made; removed if it fails
+    full-….part/                   a backup being made, or being imported; removed if it fails
     .lock                          held while a backup is made, deleted or restored
 
 Files under DOCUMENT_STORAGE are never rewritten in place (docs/docs/ARCHITECTURE.md, File storage), so a
@@ -47,6 +48,8 @@ KEEP = {"full": 7, "pre-restore": 3, "pre-reset": 3}
 # Not part of a backup: uploads still being checked, and the first-run setup code.
 SKIPPED = {"staging", "setup-code.txt"}
 MANIFEST = "manifest.json"
+# Written by `backup adopt` next to the manifest, which stays as it was made: {"imported_at", "file"}.
+IMPORTED = "imported.json"
 DUMP = "db.sql.gz"
 FORMAT = 1
 
@@ -259,7 +262,10 @@ def backups(kind=None):
 
 
 def prune(kind, protect=()):
-    for name in [name for name in backups(kind) if name not in protect][KEEP[kind]:]:
+    """Drop the oldest beyond KEEP. Imported backups are neither counted nor dropped: an older one brought in
+    from elsewhere would otherwise be the first to go at the next backup."""
+    kept = [name for name in backups(kind) if name not in protect and read_imported(root() / name) is None]
+    for name in kept[KEEP[kind]:]:
         remove(name)
 
 
@@ -291,6 +297,32 @@ def read_manifest(path):
     return manifest if isinstance(manifest, dict) and manifest.get("format") == FORMAT else None
 
 
+def read_imported(path):
+    try:
+        imported = json.loads((path / IMPORTED).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(imported, dict):
+        return None
+    try:
+        imported["imported_at"] = datetime.fromisoformat(imported["imported_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    imported["file"] = str(imported.get("file") or "")[:255]
+    return imported
+
+
+def mark_imported(name, file):
+    """Record that `name` came from start.sh backup-import, so retention leaves it alone."""
+    path = path_of(name)
+    if read_manifest(path) is None:
+        raise BackupError(f"{name} 的 manifest.json 不存在或無法讀取。")
+    record = {"imported_at": now().isoformat(timespec="seconds"), "file": os.path.basename(file or "")}
+    temporary = path / f"{IMPORTED}.part"
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+    temporary.replace(path / IMPORTED)
+
+
 def files_under(path):
     for directory, _, names in os.walk(path):
         for name in names:
@@ -312,6 +344,7 @@ def scan():
             continue
         # The folder name is what start.sh and the admin pages use; a copied folder may carry another name inside.
         manifest["name"] = name
+        manifest["imported"] = read_imported(path)
         own = sum((path / item).stat().st_size for item in (MANIFEST, DUMP) if (path / item).exists())
         used += own
         frees = own
@@ -346,6 +379,8 @@ def refresh():
             file_count=manifest["documents"]["files"], file_bytes=manifest["documents"]["bytes"], frees_bytes=frees,
             mode=manifest["documents"]["mode"], members=manifest.get("counts", {}).get("members"),
             admins=manifest.get("counts", {}).get("admins"), documents=manifest.get("counts", {}).get("documents"),
+            imported_at=(manifest["imported"] or {}).get("imported_at"),
+            imported_from=(manifest["imported"] or {}).get("file", ""),
         ) for manifest, frees in found)
         state.scanned_at = timezone.now()
         state.used_bytes = used
