@@ -30,7 +30,8 @@ TRASH_ACTIONS = (DocumentActivity.Action.TRASHED, DocumentActivity.Action.RESTOR
 DELETION_ACTIONS = (DocumentActivity.Action.VERSION_DELETED,)
 CATEGORIES = ("account", "signin", "document", "publish", "trash", "deletion")
 # "maintenance" holds counts only (see hub.maintenance), never paths.
-ACCOUNT_DETAIL_KEYS = ("reason", "role", "old_role", "identity_verified", "maintenance", "gallery")
+# "backup" is a backup name and "error" the reason a backup failed, shown to admins on the backup page too.
+ACCOUNT_DETAIL_KEYS = ("reason", "role", "old_role", "identity_verified", "maintenance", "gallery", "backup", "error")
 
 
 class AuditQuery(serializers.Serializer):

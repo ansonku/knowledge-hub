@@ -15,6 +15,7 @@ from django.views.decorators.cache import never_cache
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from backups.api import health as backup_health
 from documents import limits
 from documents.images import unused_images
 from documents.videos import unused_videos
@@ -83,6 +84,13 @@ def warnings(report):
         tone, text = STORAGE_NOTES[storage["limit_level"]]
         notes.append({"level": tone, "key": "storage_limit",
                       "text": f"{text}可以在「儲存空間」查看各類檔案的用量，清空回收桶或刪除不需要的舊版本與影片。"})
+    backup = report["backup"]
+    if backup["last_failed"]:
+        notes.append({"level": "danger", "key": "backup_failed",
+                      "text": f"最近一次備份失敗：{backup['last_failed']} 請到「維護與備份」重新備份。"})
+    if backup["worker_stopped"]:
+        notes.append({"level": "warning", "key": "backup_service",
+                      "text": "backup 服務超過兩分鐘沒有回應，現在無法備份。請在主機上執行 sudo ./start.sh。"})
     if members["active_admins"] < 2:
         notes.append({"level": "info", "key": "single_admin",
                       "text": "目前只有一位使用中的 Admin。停用帳號、重設雙因素驗證等操作需要另一位 Admin 才能對這位 Admin 執行。"})
@@ -158,5 +166,6 @@ def system_status(request):
         },
     }
     report["maintenance"] = last_run()
+    report["backup"] = backup_health()
     report["warnings"] = warnings(report)
     return Response(report)

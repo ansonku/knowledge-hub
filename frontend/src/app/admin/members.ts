@@ -61,6 +61,10 @@ const auditLabels: Record<string, string> = {
   site_notice_updated: '更新公告橫幅',
   site_notice_disabled: '關閉公告橫幅',
   maintenance_run: '執行系統維護',
+  backup_create: '建立備份',
+  backup_create_failed: '備份失敗',
+  backup_delete: '刪除備份',
+  backup_delete_failed: '刪除備份失敗',
   site_gallery_updated: '更新相簿與燈箱設定',
 }
 export const auditLabel = (action: string) => auditLabels[action] ?? action

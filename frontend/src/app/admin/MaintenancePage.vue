@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// P19: maintenance on demand and its last result; backups (M7a) and scheduled runs (M7b) will join here.
+// P19: maintenance on demand and its last result; M7a.2: backups (BackupCard). Scheduled runs (M7b) will join here.
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
@@ -10,6 +10,7 @@ import { api, ApiError } from '../../api'
 import { useSession } from '../../stores/session'
 import { useSite } from '../../stores/site'
 import UiIcon from '../components/UiIcon.vue'
+import BackupCard from './BackupCard.vue'
 import { longDateTime, shortDate } from '../types'
 import { maintenanceLines } from './maintenance'
 import { bytes, loadReport, type Report } from './system'
@@ -20,6 +21,7 @@ const toast = useToast()
 const report = ref<Report>()
 const loading = ref(true)
 const error = ref('')
+const backupCard = ref<InstanceType<typeof BackupCard>>()
 
 // ---- Maintenance on demand -----------------------------------------------------
 const confirm = useConfirm()
@@ -79,13 +81,14 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>維護與備份</h1>
-        <p class="subtitle" aria-live="polite">重試檔案清理、補建搜尋索引、清理未使用的圖片與影片，以及檢查檔案和資料庫是否一致。備份之後也會放在這裡。</p>
+        <p class="subtitle" aria-live="polite">備份網站的資料庫與所有檔案；重試檔案清理、補建搜尋索引、清理未使用的圖片與影片，以及檢查檔案和資料庫是否一致。</p>
       </div>
-      <Button v-if="session.isAdmin" outlined :loading="loading" class="refresh" @click="load">
+      <Button v-if="session.isAdmin" outlined :loading="loading" class="refresh" @click="load(); backupCard?.load()">
         <UiIcon name="history" :size="16" /><span>重新整理</span>
       </Button>
     </header>
 
+    <div v-if="session.isAdmin" class="grid"><BackupCard ref="backupCard" /></div>
     <Message v-if="error" severity="error">{{ error }}</Message>
     <div v-else-if="loading && !report" class="grid"><Skeleton height="14rem" border-radius="12px" /></div>
     <div v-else-if="report" class="grid">
