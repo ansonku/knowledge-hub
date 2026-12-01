@@ -49,6 +49,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       DOCUMENT_MAX_BATCH: ${DOCUMENT_MAX_BATCH:-}
       # Executable HTML preview stays off on the public site, whatever .env says.
       LOCAL_HTML_PREVIEW: "false"
@@ -89,6 +90,31 @@ services:
       - /etc/localtime:/etc/localtime:ro
     depends_on:
       # backend applies the database migrations first.
+      backend:
+        condition: service_healthy
+
+  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, its own command, no ports: it
+  # sends queued Telegram messages and long-polls Telegram, so the NAS needs outgoing HTTPS only. C3: it adds photos
+  # sent to the bot to albums, so it mounts documents/ like backend (same uid 999, group media).
+  messenger:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-backend:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    command: ["python", "manage.py", "messenger"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env}
+      # Decrypts the bot token entered in the admin pages.
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
+      # Optional; when set it wins over the token entered in the admin pages.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - ./documents:/var/lib/knowledge-hub/documents
+    depends_on:
       backend:
         condition: service_healthy
 

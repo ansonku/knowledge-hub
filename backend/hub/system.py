@@ -91,6 +91,16 @@ def warnings(report):
     if backup["worker_stopped"]:
         notes.append({"level": "warning", "key": "backup_service",
                       "text": "backup 服務超過兩分鐘沒有回應，現在無法備份。請在主機上執行 sudo ./start.sh。"})
+    messaging = report.get("messaging") or {}
+    if messaging.get("messenger_stopped"):
+        notes.append({"level": "warning", "key": "messenger_stopped",
+                      "text": "messenger 服務超過兩分鐘沒有回應，Telegram 通知暫時不會送出。請在主機上執行 sudo ./start.sh。"})
+    if messaging.get("bot_problem") == "undecryptable":
+        notes.append({"level": "warning", "key": "messenger_token",
+                      "text": "Telegram Bot token 無法解密（可能是從別台主機的備份還原），通知已停用。請到「通知」重新填入。"})
+    elif messaging.get("bot_problem") == "invalid":
+        notes.append({"level": "warning", "key": "messenger_token",
+                      "text": "Telegram 不接受目前的 Bot token，通知已停用。請到「通知」更換。"})
     if members["active_admins"] < 2:
         notes.append({"level": "info", "key": "single_admin",
                       "text": "目前只有一位使用中的 Admin。停用帳號、重設雙因素驗證等操作需要另一位 Admin 才能對這位 Admin 執行。"})
@@ -167,5 +177,7 @@ def system_status(request):
     }
     report["maintenance"] = last_run()
     report["backup"] = backup_health()
+    from messaging.api import health as messaging_health
+    report["messaging"] = messaging_health()
     report["warnings"] = warnings(report)
     return Response(report)

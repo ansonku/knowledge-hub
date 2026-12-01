@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "users",
     "documents",
     "backups",
+    "messaging",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -148,6 +149,8 @@ EMAIL_BACKEND = (
 )
 EMAIL_FILE_PATH = "/tmp/hub-mail"
 MFA_ENCRYPTION_KEY = os.getenv("MFA_ENCRYPTION_KEY")
+# C1 (docs/docs/MESSAGING_PLAN.md): set here, it wins over the token entered in the admin pages.
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 
 DOCUMENT_STORAGE = os.getenv("DOCUMENT_STORAGE", "/var/lib/knowledge-hub/documents")
 DOCUMENT_MAX_BATCH = int(os.getenv("DOCUMENT_MAX_BATCH") or 20)

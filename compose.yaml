@@ -32,6 +32,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       DOCUMENT_MAX_BATCH: ${DOCUMENT_MAX_BATCH:-}
       LOCAL_HTML_PREVIEW: ${LOCAL_HTML_PREVIEW:-true}
     volumes:
@@ -65,6 +66,28 @@ services:
       - backup_data:/srv/deploy/backups/site
       - state_data:/srv/deploy/state
       - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, no ports: it sends queued
+  # Telegram messages and long-polls Telegram for what people write to the bot. C3: it adds photos sent to the
+  # bot to albums, so it writes the documents like backend does.
+  messenger:
+    build: ./backend
+    command: ["python", "manage.py", "messenger"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:${HUB_PORT:-18080}}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      # Use a bot of its own for development: one bot can only be polled from one place.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - document_data:/var/lib/knowledge-hub/documents
     depends_on:
       backend:
         condition: service_healthy

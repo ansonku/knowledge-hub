@@ -112,6 +112,11 @@ jobs:
           grep -q "^commit: *${GITHUB_SHA::12}$" status.txt
           sudo ./start.sh
           sudo sh -c 'ls backups/pre-deploy-*.sql.gz'
+          # C1: the messenger runs without a token and reports in (it waits for one to be set).
+          sudo docker compose ps --status running -q messenger | grep -q .
+          sleep 20
+          sudo docker compose exec -T backend python manage.py shell -c \
+            "from messaging.models import MessengerState as M; s = M.current(); assert s.seen_at and s.bot_status == 'missing', s"
           # M7a: a backup through the backup service, as a hard-link snapshot, listed afterwards.
           sudo ./start.sh backup | tee backup.txt
           grep -q '^完成：full-' backup.txt
