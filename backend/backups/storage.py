@@ -191,11 +191,15 @@ def applied_migrations():
     return sorted(f"{app}.{name}" for app, name in MigrationRecorder(connection).applied_migrations())
 
 
-def create(source, actor="", progress=lambda step: None):
-    """Make one backup. The caller holds exclusive(). Returns its name; leaves nothing behind on failure."""
+def create(source, actor="", progress=lambda step: None, named=lambda name: None, protect=()):
+    """Make one backup. The caller holds exclusive(). Returns its name; leaves nothing behind on failure.
+
+    named(name) is called before the database is dumped, so the dump already knows which backup it belongs to.
+    protect: backups the retention rule must keep this time (the one about to be restored)."""
     kind = KINDS[source]
     check_space()
     name = new_name(kind)
+    named(name)
     part = root() / f"{name}.part"
     part.mkdir(mode=0o700)
     try:
@@ -223,7 +227,7 @@ def create(source, actor="", progress=lambda step: None):
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
-    prune(kind)
+    prune(kind, protect)
     return name
 
 
@@ -237,8 +241,8 @@ def backups(kind=None):
     return sorted(found, key=lambda name: name[-15:], reverse=True)  # by the time stamp at the end
 
 
-def prune(kind):
-    for name in backups(kind)[KEEP[kind]:]:
+def prune(kind, protect=()):
+    for name in [name for name in backups(kind) if name not in protect][KEEP[kind]:]:
         remove(name)
 
 
@@ -289,6 +293,8 @@ def scan():
         manifest = read_manifest(path)
         if manifest is None:
             continue
+        # The folder name is what start.sh and the admin pages use; a copied folder may carry another name inside.
+        manifest["name"] = name
         own = sum((path / item).stat().st_size for item in (MANIFEST, DUMP) if (path / item).exists())
         used += own
         frees = own
@@ -311,7 +317,10 @@ def refresh():
         disk = shutil.disk_usage(root())
     except OSError:
         disk = None
+    BackupState.current()
     with transaction.atomic():
+        # One refresh at a time (the service and a start.sh command may scan together); hold the state row.
+        state = BackupState.objects.select_for_update().get(pk=1)
         BackupRecord.objects.all().delete()
         BackupRecord.objects.bulk_create(BackupRecord(
             name=manifest["name"], kind=manifest["kind"], source=manifest["source"], actor=manifest.get("actor", ""),
@@ -320,12 +329,11 @@ def refresh():
             file_count=manifest["documents"]["files"], file_bytes=manifest["documents"]["bytes"], frees_bytes=frees,
             mode=manifest["documents"]["mode"],
         ) for manifest, frees in found)
-        state = BackupState.current()
         state.scanned_at = timezone.now()
         state.used_bytes = used
         state.disk_total_bytes = disk.total if disk else None
         state.disk_free_bytes = disk.free if disk else None
-        state.save()
+        state.save(update_fields=["scanned_at", "used_bytes", "disk_total_bytes", "disk_free_bytes"])
     return found, used
 
 

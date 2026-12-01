@@ -3,6 +3,7 @@ import gzip
 import io
 import json
 import os
+import shutil
 import tempfile
 from collections import namedtuple
 from itertools import count
@@ -115,6 +116,16 @@ class CreateTests(BackupTestCase):
         self.assertEqual([name for name in names if name.startswith("full-")], [f"full-20261201-{n:06d}" for n in range(7, 14)])
         self.assertEqual([name for name in names if name.startswith("pre-restore-")], [f"pre-restore-20261201-{n:06d}" for n in range(2, 5)])
 
+    def test_the_backup_about_to_be_restored_is_kept(self):
+        with self.sequential_names(), patch.object(storage, "dump_database", side_effect=fake_dump):
+            oldest = self.make(Source.PRE_RESTORE)
+            for _ in range(2):
+                self.make(Source.PRE_RESTORE)
+            with storage.exclusive():
+                storage.create(Source.PRE_RESTORE, protect={oldest})
+        self.assertIn(oldest, self.names())
+        self.assertEqual(len([name for name in self.names() if name.startswith("pre-restore-")]), 4)
+
 
 class SpaceTests(BackupTestCase):
     def test_freed_and_used_space_count_each_file_once(self):
@@ -130,6 +141,13 @@ class SpaceTests(BackupTestCase):
         self.assertEqual(records[first].frees_bytes, own[first])
         self.assertEqual(records[second].frees_bytes, own[second] + 5000)
         self.assertEqual(BackupState.current().used_bytes, own[first] + own[second] + 5000 + 3000)
+
+    def test_a_copied_folder_is_listed_under_its_own_name(self):
+        name = self.make()
+        copy = self.root / "full-20261201-000001"
+        shutil.copytree(self.root / name, copy)
+        storage.refresh()
+        self.assertEqual(sorted(BackupRecord.objects.values_list("name", flat=True)), sorted([name, copy.name]))
 
     def test_a_folder_without_a_manifest_is_not_listed(self):
         (self.root / "full-20261201-000001").mkdir()
@@ -203,6 +221,21 @@ class WorkerTests(BackupTestCase):
             worker.execute(job, wait=False)
         self.assertEqual(job.status, BackupJob.Status.FAILED)
         self.assertIn("正在進行", job.error)
+
+    def test_after_a_restore_the_job_that_made_the_backup_counts_as_done(self):
+        name = self.make()
+        made = self.queue(status=BackupJob.Status.RUNNING, name=name)
+        worker.recover()
+        made.refresh_from_db()
+        self.assertEqual((made.status, made.error), (BackupJob.Status.DONE, ""))
+
+    def test_the_name_is_recorded_before_the_dump(self):
+        self.queue()
+        job = worker.claim()
+        seen = []
+        with patch.object(storage, "dump_database", side_effect=lambda target: (seen.append(BackupJob.objects.get(pk=job.pk).name), fake_dump(target))):
+            worker.execute(job)
+        self.assertEqual(seen, [job.name])
 
     def test_recovering_after_a_restart(self):
         running = self.queue(status=BackupJob.Status.RUNNING)

@@ -46,6 +46,8 @@ class Command(BaseCommand):
         actions = parser.add_subparsers(dest="action", required=True)
         create = actions.add_parser("create")
         create.add_argument("--source", choices=sorted(SOURCES), default="command")
+        # start.sh backup-restore: keep the backup about to be restored even if retention would drop it.
+        create.add_argument("--protect", default="")
         actions.add_parser("list")
         for name in ("info", "delete", "check"):
             actions.add_parser(name).add_argument("name")
@@ -60,15 +62,15 @@ class Command(BaseCommand):
         except storage.BackupError as failure:
             raise CommandError(str(failure)) from None
 
-    def job(self, **fields):
+    def job(self, protect=(), **fields):
         job = BackupJob.objects.create(status=BackupJob.Status.RUNNING, started_at=timezone.now(), **fields)
-        execute(job, wait=True, say=lambda text: self.say(f"==> {text}"))
+        execute(job, wait=True, say=lambda text: self.say(f"==> {text}"), protect=protect)
         if job.status == BackupJob.Status.FAILED:
             raise CommandError(job.error)
         return job
 
-    def do_create(self, source, **_):
-        job = self.job(kind=BackupJob.Kind.CREATE, source=SOURCES[source])
+    def do_create(self, source, protect, **_):
+        job = self.job(kind=BackupJob.Kind.CREATE, source=SOURCES[source], protect={protect} if protect else ())
         record = BackupRecord.objects.get(name=job.name)
         self.say(f"完成：{job.name}")
         self.say(f"    資料庫 {storage.human(record.db_bytes)}，{record.file_count} 個檔案（{storage.human(record.file_bytes)}），"
@@ -125,5 +127,7 @@ class Command(BaseCommand):
             raise CommandError(f"{name} 不完整，不能用來還原。")
         if unknown:
             self.stderr.write(f"!! 這份備份比目前的程式新，它有目前程式沒有的資料庫遷移：{', '.join(unknown)}")
-            raise CommandError("先把 .env 的 HUB_VERSION 改成備份的版本並執行 sudo ./start.sh，再還原。", returncode=NEWER)
+            revision = (storage.read_manifest(storage.path_of(name)) or {}).get("revision", "")
+            version = f"sha-{revision[:12]}" if revision else "備份時的版本"
+            raise CommandError(f"先把 .env 的 HUB_VERSION 改成 {version} 並執行 sudo ./start.sh，再還原。", returncode=NEWER)
         self.say(f"{name} 完整，可以還原。")

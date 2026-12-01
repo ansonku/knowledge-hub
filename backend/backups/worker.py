@@ -28,7 +28,7 @@ def record(job, **changes):
     job.save(update_fields=list(changes))
 
 
-def execute(job, wait=True, say=lambda text: None):
+def execute(job, wait=True, say=lambda text: None, protect=()):
     """Run one job that is already marked running. Never raises for an expected failure: the job says why."""
     labels = {"dump": "匯出資料庫", "snapshot": "建立檔案快照", "finish": "檢查並完成"}
 
@@ -41,7 +41,8 @@ def execute(job, wait=True, say=lambda text: None):
             say("等待其他備份、刪除或還原完成…")
         with storage.exclusive(wait=wait):
             if job.kind == BackupJob.Kind.CREATE:
-                record(job, name=storage.create(job.source, actor_name(job.requested_by) or "start.sh", progress))
+                storage.create(job.source, actor_name(job.requested_by) or "start.sh", progress,
+                               named=lambda name: record(job, name=name), protect=protect)
             else:
                 storage.remove(job.name)
             storage.refresh()
@@ -88,11 +89,18 @@ def claim():
 
 
 def recover():
-    """After a restart: jobs that were running are lost, and their half-made backups too."""
-    BackupJob.objects.filter(status=BackupJob.Status.RUNNING).update(
-        status=BackupJob.Status.FAILED, error=INTERRUPTED, finished_at=timezone.now())
+    """After a restart: jobs that were running are lost, and their half-made backups too.
+
+    After a restore the database also holds the job that was making that very backup, still "running" because the
+    dump was taken half way through it; that backup is on disk, so the job is marked done instead."""
     with storage.exclusive(wait=True):
         storage.remove_unfinished()
+        finished = set(storage.backups())
+        for job in BackupJob.objects.filter(status=BackupJob.Status.RUNNING):
+            if job.kind == BackupJob.Kind.CREATE and job.name in finished:
+                record(job, status=BackupJob.Status.DONE, step=BackupJob.Step.FINISH, finished_at=timezone.now())
+            else:
+                record(job, status=BackupJob.Status.FAILED, error=INTERRUPTED, finished_at=timezone.now())
         storage.refresh()
 
 
