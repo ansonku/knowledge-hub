@@ -13,6 +13,8 @@ export const useAttention = defineStore('attention', () => {
   const systemWarnings = ref(0)
   // M7a.2: the last backup failed, or the backup service stopped answering.
   const backupWarnings = ref(0)
+  // C1.4: the messenger stopped answering, or the Telegram token cannot be used.
+  const messengerWarnings = ref(0)
   let loadedAt = 0
   let pending: Promise<void> | undefined
 
@@ -29,6 +31,7 @@ export const useAttention = defineStore('attention', () => {
           .then(report => {
             systemWarnings.value = report.warnings.filter(note => note.level !== 'info').length
             backupWarnings.value = report.warnings.filter(note => note.key.startsWith('backup_')).length
+            messengerWarnings.value = report.warnings.filter(note => note.key.startsWith('messenger_')).length
           })
           .catch(() => undefined)
         : Promise.resolve()
@@ -43,8 +46,9 @@ export const useAttention = defineStore('attention', () => {
     if (page === 'app-broken-links' && brokenDocuments.value) return brokenDocuments.value
     if (page === 'app-system' && systemWarnings.value) return 'dot'
     if (page === 'app-maintenance' && backupWarnings.value) return 'dot'
+    if (page === 'app-notifications' && messengerWarnings.value) return 'dot'
     return undefined
   }
   const any = computed(() => brokenDocuments.value > 0 || systemWarnings.value > 0)
-  return { brokenDocuments, systemWarnings, backupWarnings, load, markOf, any }
+  return { brokenDocuments, systemWarnings, backupWarnings, messengerWarnings, load, markOf, any }
 })

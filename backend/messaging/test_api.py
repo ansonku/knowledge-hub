@@ -1,0 +1,114 @@
+from unittest.mock import patch
+
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from documents.models import SiteSettings
+from users.models import AuditLog, User
+
+from . import linking
+from .channels.telegram import TelegramError
+from .models import LinkCode, MessengerState, NotificationSettings, Outbox, TelegramConfig, TelegramLink
+
+TOKEN = "123456789:AAH" + "x" * 32
+URL = "/api/admin/messaging/"
+PASSWORD = "correct-horse-battery"
+
+
+@override_settings(TELEGRAM_BOT_TOKEN="", ALLAUTH_TRUSTED_CLIENT_IP_HEADER=None)
+class MessagingApiTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("admin", "admin@example.test", PASSWORD, role=User.Role.ADMIN, display_name="安神")
+        self.editor = User.objects.create_user("editor", "editor@example.test", PASSWORD, role=User.Role.EDITOR)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.get_me = patch("messaging.api.Client.get_me", return_value={"username": "hub_test_bot"})
+        self.get_me.start()
+        self.addCleanup(self.get_me.stop)
+
+    def put_token(self, token=TOKEN, password=PASSWORD):
+        return self.client.put(f"{URL}token/", {"token": token, "password": password}, format="json")
+
+    def test_admins_only(self):
+        other = APIClient()
+        other.force_authenticate(self.editor)
+        for method, path in (("get", ""), ("put", "token/"), ("post", "link/"), ("put", "events/"), ("post", "test/")):
+            self.assertEqual(getattr(other, method)(f"{URL}{path}", {}, format="json").status_code, 403)
+
+    def test_overview(self):
+        data = self.client.get(URL).json()
+        self.assertEqual(data["bot"]["state"], "missing")
+        self.assertEqual([row["name"] for row in data["admins"]], ["安神"])
+        self.assertEqual(len(data["events"]), 11)
+        self.assertEqual({row["key"] for row in data["categories"]}, {"system", "security", "content", "members"})
+
+    def test_token_is_checked_saved_and_never_returned(self):
+        self.assertEqual(self.put_token(password="wrong").status_code, 403)
+        self.assertEqual(self.put_token("not-a-token").status_code, 400)
+        response = self.put_token()
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        self.assertNotIn(TOKEN, response.content.decode())
+        self.assertEqual(response.json()["bot"], {"state": "ok", "source": "site", "tail": TOKEN[-4:], "username": "hub_test_bot", "error": ""})
+        self.assertNotIn(TOKEN, self.client.get(URL).content.decode())
+
+    def test_telegram_refuses_the_token(self):
+        with patch("messaging.api.Client.get_me", side_effect=TelegramError(401, "Unauthorized")):
+            response = self.put_token()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Telegram 不接受", response.json()["detail"])
+        self.assertFalse(TelegramConfig.current().token_encrypted)
+
+    def test_remove_needs_identity(self):
+        self.put_token()
+        self.assertEqual(self.client.delete(f"{URL}token/", {"password": "wrong"}, format="json").status_code, 403)
+        self.assertEqual(self.client.delete(f"{URL}token/", {"password": PASSWORD}, format="json").json()["bot"]["state"], "missing")
+
+    def test_env_token_cannot_be_changed(self):
+        with override_settings(TELEGRAM_BOT_TOKEN=TOKEN):
+            self.assertEqual(self.client.get(URL).json()["bot"]["source"], "env")
+            self.assertEqual(self.put_token().status_code, 400)
+
+    def test_linking_flow(self):
+        self.assertEqual(self.client.post(f"{URL}link/", {"password": PASSWORD}, format="json").status_code, 400)
+        self.put_token()
+        self.assertEqual(self.client.post(f"{URL}link/", {"password": "wrong"}, format="json").status_code, 403)
+        created = self.client.post(f"{URL}link/", {"password": PASSWORD}, format="json").json()
+        self.assertTrue(created["url"].startswith("https://t.me/hub_test_bot?start="))
+        self.assertTrue(created["qr"].startswith("data:image/svg+xml"))
+        status = f"{URL}link/{created['id']}/"
+        self.assertEqual(self.client.get(status).json()["status"], "waiting")
+        code = created["url"].split("start=")[1]
+        linking.redeem(code, linking.Sender(id=5001, chat_id=5001, chat_type="private", display_name="Anson", username="anson_tg"))
+        self.assertEqual(self.client.get(status).json(), {"status": "linked", "link": self.client.get(URL).json()["admins"][0]["link"]})
+        self.assertEqual(self.client.post(f"{URL}test/").status_code, 201)
+        self.assertTrue(Outbox.objects.filter(event="test").exists())
+        self.client.delete(f"{URL}link/")
+        self.assertFalse(TelegramLink.objects.exists())
+        self.assertEqual(self.client.post(f"{URL}test/").status_code, 400)
+
+    def test_someone_elses_code_is_not_visible(self):
+        other = User.objects.create_user("admin2", "admin2@example.test", PASSWORD, role=User.Role.ADMIN)
+        TelegramConfig.objects.update_or_create(pk=1, defaults={"bot_username": "hub_test_bot"})
+        _, entry = linking.create_code(other)
+        self.assertEqual(self.client.get(f"{URL}link/{entry.pk}/").status_code, 404)
+        self.assertTrue(LinkCode.objects.filter(pk=entry.pk).exists())
+
+    def test_switches(self):
+        response = self.client.put(f"{URL}events/", {"events": {"backup_done": True, "backup_failed": False}, "include_own": True}, format="json")
+        events = {row["key"]: row["enabled"] for row in response.json()["events"]}
+        self.assertEqual((events["backup_done"], events["backup_failed"], events["disk_low"]), (True, False, True))
+        self.assertTrue(NotificationSettings.current().include_own)
+        self.assertTrue(AuditLog.objects.filter(action="notifications_updated", metadata__changed={"backup_failed": False, "backup_done": True}).exists())
+        self.assertEqual(self.client.put(f"{URL}events/", {"events": {"made_up": True}, "include_own": False}, format="json").status_code, 400)
+
+    def test_system_status_warns(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        MessengerState.objects.update_or_create(pk=1, defaults={"seen_at": timezone.now() - timedelta(minutes=5)})
+        keys = [note["key"] for note in self.client.get("/api/admin/system/").json()["warnings"]]
+        self.assertIn("messenger_stopped", keys)
+
+    def test_mfa_admins_confirm_with_a_code(self):
+        SiteSettings.current()
+        self.assertFalse(self.client.get(URL).json()["mfa"])

@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from backups import api as backups_api
+from messaging import api as messaging_api
 from backups import setup_restore
 from backups.maintenance import maintenance_page, maintenance_status
 from documents.preview import html_preview
@@ -31,6 +32,12 @@ urlpatterns = [
     path("api/admin/getting-started/", onboarding.getting_started, name="getting_started"),
     path("api/admin/system/maintenance/", run_maintenance, name="run_maintenance"),
     path("api/admin/backups/", backups_api.backups, name="backups"),
+    path("api/admin/messaging/", messaging_api.messaging, name="messaging"),
+    path("api/admin/messaging/token/", messaging_api.token, name="messaging_token"),
+    path("api/admin/messaging/link/", messaging_api.link, name="messaging_link"),
+    path("api/admin/messaging/link/<int:code_id>/", messaging_api.link_status, name="messaging_link_status"),
+    path("api/admin/messaging/events/", messaging_api.events, name="messaging_events"),
+    path("api/admin/messaging/test/", messaging_api.test, name="messaging_test"),
     path("api/admin/backups/failures/<int:job_id>/", backups_api.failure, name="backup_failure"),
     path("api/admin/backups/<str:name>/restore", backups_api.restore, name="backup_restore"),
     path("api/admin/site/", backups_api.site, name="site_admin"),
