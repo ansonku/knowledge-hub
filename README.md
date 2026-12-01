@@ -22,7 +22,7 @@ docker compose up --build --wait
 
 ## NAS 部署
 
-正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動，也負責備份與還原（`backup`、`backup-list`、`backup-delete`、`backup-restore`；管理中心也能備份）。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動，也負責備份、還原與重設（`backup`、`backup-list`、`backup-delete`、`backup-restore`、`reset`；管理中心也能備份、還原與重設，重設後可在首次設定精靈從備份還原）。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
 
 ## 測試
 
