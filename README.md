@@ -22,7 +22,7 @@ docker compose up --build --wait
 
 ## NAS 部署
 
-正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動，也負責備份與還原（`backup`、`backup-list`、`backup-delete`、`backup-restore`；管理中心也能備份）。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
 
 ## 測試
 
@@ -84,7 +84,7 @@ docker compose run --rm --user "$(id -u):$(id -g)" \
 
 單一檔案的上限由 Admin 在「管理 › 系統狀態 › 儲存空間」設定（Markdown 1～50 MB、HTML 1～100 MB、圖片 1～30 MB、影片 10 MB～1 GB；預設 50、50、10、200 MB），瀏覽器在送出前檢查，伺服器也會再檢查。Nginx 的 `client_max_body_size` 已涵蓋各類範圍的上端，不需要隨設定調整。每批最多 20 檔，可用 `DOCUMENT_MAX_BATCH` 調整。
 
-文件原始內容存在 Compose 的 `document_data` volume。備份須同時包含這個 volume 和 PostgreSQL 的 `postgres_data`。Markdown 中嵌入的影片也在同一個 volume 的 `videos/` 目錄（單檔上限由 Admin 設定，預設 200 MB、最大 1 GB），會讓備份明顯變大。完整的目錄結構、命名規則與清理方式見 [ARCHITECTURE.md 的 File storage](docs/docs/ARCHITECTURE.md#file-storage)。
+文件原始內容存在 Compose 的 `document_data` volume。備份須同時包含這個 volume 和 PostgreSQL 的 `postgres_data`；開發環境的 `backup` 服務會把備份放在 `backup_data` volume（因為和文件不在同一個 volume，快照是複製而不是硬連結）。Markdown 中嵌入的影片也在同一個 volume 的 `videos/` 目錄（單檔上限由 Admin 設定，預設 200 MB、最大 1 GB），會讓備份明顯變大。完整的目錄結構、命名規則與清理方式見 [ARCHITECTURE.md 的 File storage](docs/docs/ARCHITECTURE.md#file-storage)。
 
 影片由 Nginx 送出：Django 檢查權限後回應 `X-Accel-Redirect`，Nginx 從內部路徑 `/_protected/videos/` 送檔並處理 Range，播放器才能拖動進度。Nginx 只以唯讀方式掛載 `document_data` 的 `videos/` 子目錄（Compose 的 volume `subpath`，需要 Docker Compose 2.23 以上）；後端服務啟動時會先建立這個目錄。兩個容器透過 gid 2101 的 `media` 群組共用讀取權限，影片目錄為 `0750`、檔案為 `0640`，其他文件檔案 Nginx 讀不到。HTML 由下載端點以附件提供。文件移入回收桶後會從清單和下載端點隱藏，所有版本仍保留。
 
