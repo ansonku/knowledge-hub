@@ -128,6 +128,10 @@ class CreateTests(BackupTestCase):
 
 
 class SpaceTests(BackupTestCase):
+    def test_sizes_read_naturally(self):
+        self.assertEqual([storage.human(n) for n in (512, 1536, 5 * 1024**3, int(14.4 * 1024**4))],
+                         ["512 B", "1.5 KB", "5.0 GB", "14.4 TB"])
+
     def test_freed_and_used_space_count_each_file_once(self):
         with self.sequential_names():
             first = self.make()
