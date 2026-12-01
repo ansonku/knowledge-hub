@@ -128,7 +128,8 @@ jobs:
           echo "$name" | sudo ./start.sh backup-restore "$name" | tee restore.txt
           grep -q '缺少的檔案 0 個' restore.txt
           test "$(has_user)" = False
-          pre=$(sed -n 's/^完成：//p' restore.txt)
+          pre=$(grep -o '還原前的狀態：pre-restore-[0-9-]*' restore.txt | sed 's/.*：//')
+          test -n "$pre"
           echo "$pre" | sudo ./start.sh backup-restore "$pre"
           test "$(has_user)" = True
           echo nope | sudo ./start.sh backup-restore "$name" && exit 1 || true
