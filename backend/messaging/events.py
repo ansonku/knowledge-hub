@@ -33,4 +33,4 @@ EVENTS = {event.key: event for event in [
 ]}
 
 # Messages that are not events: always sent, whatever the switches say.
-SERVICE = {"test", "linked", "unlinked", "relinked", "bot_changed"}
+SERVICE = {"test", "linked", "unlinked", "relinked", "reply", "stranger"}

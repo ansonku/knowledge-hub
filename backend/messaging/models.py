@@ -96,6 +96,8 @@ class MessengerState(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     seen_at = models.DateTimeField(null=True, blank=True)
     update_offset = models.BigIntegerField(default=0)
+    # The bot the offset belongs to: another bot's updates are numbered on their own.
+    offset_bot = models.CharField(max_length=64, blank=True)
     # Messages from Telegram accounts that are not linked, per hour: {"2026-12-01T21": 3}. Counts only, no content.
     ignored = models.JSONField(default=dict, blank=True)
     # "ok", "missing", "undecryptable", "invalid" (Telegram refused the token) or "error".
