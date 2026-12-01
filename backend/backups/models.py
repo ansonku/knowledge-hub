@@ -12,12 +12,15 @@ class Source(models.TextChoices):
     ADMIN = "admin", "管理中心"
     COMMAND = "command", "指令"
     PRE_RESTORE = "pre_restore", "還原前自動"
+    PRE_RESET = "pre_reset", "重設前自動"
 
 
 class BackupJob(models.Model):
     class Kind(models.TextChoices):
         CREATE = "create"
         DELETE = "delete"
+        RESTORE = "restore"  # M7c: put the site back to the backup `name`
+        RESET = "reset"  # M7c: empty the site and reopen the setup wizard
 
     class Status(models.TextChoices):
         QUEUED = "queued"
@@ -39,6 +42,8 @@ class BackupJob(models.Model):
     name = models.CharField(max_length=64, blank=True)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     error = models.TextField(blank=True)
+    # M7c: {"skip_backup": true} for a reset without room for its pre-reset backup.
+    options = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -50,7 +55,7 @@ class BackupJob(models.Model):
 class BackupRecord(models.Model):
     """One backup found on disk (a copy of its manifest plus the space it would free)."""
     name = models.CharField(max_length=64, unique=True)
-    kind = models.CharField(max_length=16)  # "full" or "pre-restore"
+    kind = models.CharField(max_length=16)  # "full", "pre-restore" or "pre-reset"
     source = models.CharField(max_length=16)
     actor = models.CharField(max_length=150, blank=True)
     created_at = models.DateTimeField()
@@ -62,6 +67,10 @@ class BackupRecord(models.Model):
     frees_bytes = models.BigIntegerField()
     # "link" (hard-link snapshot) or "copy" (the snapshot had to copy the files).
     mode = models.CharField(max_length=8)
+    # M7c: what the backup holds, so a backup can be chosen on an empty site. None for backups made before.
+    members = models.IntegerField(null=True)
+    admins = models.IntegerField(null=True)
+    documents = models.IntegerField(null=True)
 
 
 class BackupState(models.Model):

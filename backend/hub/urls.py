@@ -1,6 +1,8 @@
 from django.urls import include, path
 
 from backups import api as backups_api
+from backups import setup_restore
+from backups.maintenance import maintenance_page, maintenance_status
 from documents.preview import html_preview
 from users import setup
 from documents.publication import public_article_page, public_site_page
@@ -14,9 +16,15 @@ from .views import health, site_root
 urlpatterns = [
     path("", site_root, name="site_root"),
     path("api/health", health, name="health"),
+    path("api/maintenance", maintenance_status, name="maintenance_status"),
+    path("maintenance/", maintenance_page, name="maintenance_page"),
     path("api/setup/", setup.setup_status, name="setup_status"),
     path("api/setup/verify", setup.setup_verify, name="setup_verify"),
     path("api/setup/complete", setup.setup_complete, name="setup_complete"),
+    path("api/setup/restore/verify", setup_restore.restore_verify, name="setup_restore_verify"),
+    path("api/setup/restore/backups", setup_restore.restore_backups, name="setup_restore_backups"),
+    path("api/setup/restore", setup_restore.restore_start, name="setup_restore"),
+    path("api/setup/takeover", setup_restore.takeover, name="setup_takeover"),
     path("api/admin/audit/", audit_feed, name="audit_feed"),
     path("api/admin/system/", system_status, name="system_status"),
     path("api/admin/about/", onboarding.about_page, name="about_page"),
@@ -24,6 +32,9 @@ urlpatterns = [
     path("api/admin/system/maintenance/", run_maintenance, name="run_maintenance"),
     path("api/admin/backups/", backups_api.backups, name="backups"),
     path("api/admin/backups/failures/<int:job_id>/", backups_api.failure, name="backup_failure"),
+    path("api/admin/backups/<str:name>/restore", backups_api.restore, name="backup_restore"),
+    path("api/admin/site/", backups_api.site, name="site_admin"),
+    path("api/admin/site/reset", backups_api.reset, name="site_reset"),
     path("api/admin/backups/<str:name>/", backups_api.backup, name="backup"),
     path("articles/", public_site_page),
     path("articles/<uuid:document_id>/", public_article_page),

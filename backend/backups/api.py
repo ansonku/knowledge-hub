@@ -3,20 +3,27 @@
 The web app never touches BACKUP_ROOT: it reads the mirror the backup service keeps (BackupRecord, BackupState)
 and queues jobs for it. Restoring is not offered here; the page shows the start.sh command instead.
 """
+import hashlib
+import secrets
+import shutil
 from datetime import timedelta
 
+from allauth.mfa.base.internal.flows import check_rate_limit
+from allauth.mfa.models import Authenticator
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
 from rest_framework.response import Response
 
 from users.permissions import IsAdmin
 
+from . import state
 from .models import BackupJob, BackupRecord, BackupState, Source
 from .storage import KEEP
 
@@ -64,6 +71,7 @@ def record_data(record):
         "created_at": record.created_at, "revision": record.revision[:7], "hub_version": record.hub_version,
         "db_bytes": record.db_bytes, "file_count": record.file_count, "file_bytes": record.file_bytes,
         "frees_bytes": record.frees_bytes, "mode": record.mode,
+        "counts": None if record.members is None else {"members": record.members, "admins": record.admins, "documents": record.documents},
     }
 
 
@@ -82,22 +90,34 @@ def overview():
             "scanned_at": state.scanned_at, "used_bytes": state.used_bytes, "disk_total_bytes": state.disk_total_bytes,
             "disk_free_bytes": state.disk_free_bytes, "worker_online": worker_online(state),
         },
-        "keep": {"full": KEEP["full"], "pre_restore": KEEP["pre-restore"]},
+        "keep": {"full": KEEP["full"], "pre_restore": KEEP["pre-restore"], "pre_reset": KEEP["pre-reset"]},
         "revision": settings.HUB_REVISION[:7],
+        "last_operation": last_operation(),
     }
 
 
+def last_operation():
+    """M7c: how the last restore or reset ended (state/last-operation.json), without the setup pass."""
+    result = state.read(state.LAST_OPERATION)
+    if result is None:
+        return None
+    return {key: value for key, value in result.items() if not key.startswith("pass_")}
+
+
 def queue(request, **fields):
-    """One job at a time, and only while the backup service is there to pick it up."""
+    return queue_job(request.user, **fields)
+
+
+def queue_job(user, source=Source.ADMIN, **fields):
+    """One job at a time, and only while the backup service is there to pick it up. Returns the job."""
     if not worker_online(BackupState.current()):
-        raise BackupConflict("backup 服務沒有在執行，無法備份或刪除。請在主機上執行 sudo ./start.sh。")
+        raise BackupConflict("backup 服務沒有在執行，現在無法備份、刪除、還原或重設。請在主機上執行 sudo ./start.sh。")
     with transaction.atomic():
         # Serialise concurrent requests on the state row.
         BackupState.objects.select_for_update().get(pk=1)
         if BackupJob.objects.filter(status__in=ACTIVE).exists():
-            raise BackupConflict("已經有備份或刪除在進行，請等它完成。")
-        BackupJob.objects.create(requested_by=request.user, source=Source.ADMIN, **fields)
-    return Response(overview(), status=status.HTTP_202_ACCEPTED)
+            raise BackupConflict("已經有備份、刪除、還原或重設在進行，請等它完成。")
+        return BackupJob.objects.create(requested_by=user, source=source, **fields)
 
 
 @never_cache
@@ -105,7 +125,8 @@ def queue(request, **fields):
 @permission_classes([IsAdmin])
 def backups(request):
     if request.method == "POST":
-        return queue(request, kind=BackupJob.Kind.CREATE)
+        queue(request, kind=BackupJob.Kind.CREATE)
+        return Response(overview(), status=status.HTTP_202_ACCEPTED)
     return Response(overview())
 
 
@@ -116,7 +137,8 @@ def backup(request, name):
     record = get_object_or_404(BackupRecord, name=name)
     if request.data.get("confirm") != record.name:
         raise ValidationError({"confirm": "請輸入完整的備份名稱。"})
-    return queue(request, kind=BackupJob.Kind.DELETE, name=record.name)
+    queue(request, kind=BackupJob.Kind.DELETE, name=record.name)
+    return Response(overview(), status=status.HTTP_202_ACCEPTED)
 
 
 @never_cache
@@ -127,3 +149,93 @@ def failure(request, job_id):
     job = get_object_or_404(BackupJob, pk=job_id, kind=BackupJob.Kind.CREATE, status=BackupJob.Status.FAILED)
     job.delete()
     return Response(overview())
+
+
+# ---- M7c R3: restore and reset from the admin pages -----------------------------------------------------
+PASS_COOKIE = "hub_setup_pass"
+PASS_MINUTES = 30
+
+
+def has_mfa(user):
+    return Authenticator.objects.filter(user=user, type=Authenticator.Type.TOTP).exists()
+
+
+def confirm_identity(request):
+    """The authenticator code for an account with two-factor, otherwise the password. Recovery codes are not
+    taken here. Failed attempts count towards the same limit as signing in with a code."""
+    user = request.user
+    try:
+        clear = check_rate_limit(user)
+    except DjangoValidationError:
+        raise Throttled(detail="嘗試次數太多，請稍後再試。") from None
+    authenticator = Authenticator.objects.filter(user=user, type=Authenticator.Type.TOTP).first()
+    if authenticator:
+        code = "".join(str(request.data.get("code", "")).split())
+        valid = bool(code) and authenticator.wrap().validate_code(code)
+        message = "驗證碼不正確。"
+    else:
+        valid = user.check_password(str(request.data.get("password", "")))
+        message = "密碼不正確。"
+    if not valid:
+        raise PermissionDenied({"detail": message, "identity": True})
+    clear()
+
+
+def site_name():
+    from documents.models import SiteSettings
+    return SiteSettings.current().name
+
+
+def space():
+    """Whether a backup fits before a reset (the same rule as backups.storage.space, seen from the web app)."""
+    from hub.system import database_size
+    try:
+        free = shutil.disk_usage(settings.DOCUMENT_STORAGE).free
+    except OSError:
+        return None
+    need = settings.UPLOAD_MIN_FREE_BYTES + (database_size() or 0)
+    return {"free_bytes": free, "need_bytes": need, "enough": free >= need}
+
+
+@never_cache
+@api_view(["GET"])
+@permission_classes([IsAdmin])
+def site(request):
+    """What the reset dialog needs: the name to type, which factor to ask for and whether a backup fits."""
+    return Response({"site_name": site_name(), "mfa": has_mfa(request.user), "space": space(),
+                     "worker_online": worker_online(BackupState.current())})
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+def restore(request, name):
+    record = get_object_or_404(BackupRecord, name=name)
+    if request.data.get("confirm") != record.name:
+        raise ValidationError({"confirm": "請輸入完整的備份名稱。"})
+    confirm_identity(request)
+    queue(request, kind=BackupJob.Kind.RESTORE, name=record.name)
+    return Response({"queued": True}, status=status.HTTP_202_ACCEPTED)
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+def reset(request):
+    if request.data.get("confirm") != site_name():
+        raise ValidationError({"confirm": "請輸入完整的網站名稱。"})
+    skip = bool(request.data.get("skip_backup"))
+    room = space()
+    if room and not room["enough"] and not skip:
+        raise BackupConflict("磁碟空間不夠先備份；要不備份直接重設，請勾選確認。")
+    confirm_identity(request)
+    # The person resetting may restore a backup in the setup wizard without the setup code (R4): a one-time pass,
+    # kept as a hash in state/last-operation.json since the database is about to be emptied.
+    token = secrets.token_urlsafe(32)
+    expires = timezone.now() + timedelta(minutes=PASS_MINUTES)
+    queue(request, kind=BackupJob.Kind.RESET, options={
+        "skip_backup": skip, "pass_hash": hashlib.sha256(token.encode()).hexdigest(), "pass_expires": expires.isoformat()})
+    response = Response({"queued": True}, status=status.HTTP_202_ACCEPTED)
+    response.set_cookie(PASS_COOKIE, token, max_age=PASS_MINUTES * 60, httponly=True, samesite="Lax",
+                        secure=settings.PUBLIC_ORIGIN.startswith("https://"))
+    return response

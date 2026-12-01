@@ -86,6 +86,16 @@ class CreateTests(BackupTestCase):
     def test_pre_restore_backups_have_their_own_name(self):
         self.assertTrue(self.make(Source.PRE_RESTORE).startswith("pre-restore-"))
 
+    def test_pre_reset_backups_are_kept_apart(self):
+        with self.sequential_names(), patch.object(storage, "dump_database", side_effect=fake_dump):
+            for _ in range(4):
+                self.make(Source.PRE_RESET)
+            self.make()
+        names = self.names()
+        self.assertEqual([n for n in names if n.startswith("pre-reset-")], [f"pre-reset-20261201-{n:06d}" for n in range(2, 5)])
+        self.assertEqual(len([n for n in names if n.startswith("full-")]), 1)
+        self.assertEqual(storage.path_of(names[-1]).name, names[-1])
+
     def test_files_are_copied_when_links_cannot_cross_mounts(self):
         with patch.object(storage.os, "link", side_effect=OSError(errno.EXDEV, "cross-device")):
             name = self.make()
@@ -269,6 +279,12 @@ class CommandTests(BackupTestCase):
         self.assertIn(f"已刪除 {name}", self.run_command("delete", name))
         self.assertEqual(self.names(), [])
         self.assertIn("還沒有任何備份", self.run_command("list"))
+
+    def test_space_says_whether_a_backup_fits(self):
+        self.assertIn("備份至少需要", self.run_command("space"))
+        with patch.object(storage, "space", return_value=(1024**3, 3 * 1024**3)), self.assertRaises(CommandError) as raised:
+            self.run_command("space")
+        self.assertEqual(raised.exception.returncode, 4)
 
     def test_a_failed_create_exits_with_the_reason(self):
         with patch.object(storage, "dump_database", side_effect=storage.BackupError("匯出資料庫失敗：連不上")), \

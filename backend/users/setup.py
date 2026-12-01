@@ -56,7 +56,24 @@ def has_admin():
 # ---- Is setup required? --------------------------------------------------------------------------
 # Only a pending row means setup. "Finished" and "never opened" (tests, old installs before prepare_setup ran)
 # cannot change back while this process runs, so they are remembered; the pending state is checked each time.
+# M7c: a restore or reset from the admin pages replaces the database under this process, and a reset makes setup
+# pending again. The backup service rewrites state/last-operation.json each time, so what was remembered only
+# holds while that file is unchanged.
 _settled = False
+_settled_mark = None
+
+
+def operation_mark():
+    try:
+        return os.stat(os.path.join(settings.STATE_DIR, "last-operation.json")).st_mtime_ns
+    except OSError:
+        return None
+
+
+def remember_settled():
+    global _settled, _settled_mark
+    _settled = True
+    _settled_mark = operation_mark()
 
 
 def reset_cache():
@@ -66,14 +83,15 @@ def reset_cache():
 
 def pending():
     global _settled
-    if _settled:
+    if _settled and _settled_mark == operation_mark():
         return False
+    _settled = False
     try:
         state = SetupState.objects.filter(pk=1).only("completed_at").first()
     except DatabaseError:
         return False
     if state is None or state.completed_at is not None:
-        _settled = True
+        remember_settled()
         return False
     return True
 
@@ -132,12 +150,11 @@ def close_setup(now=None):
     """Mark setup finished and forget the code (also called by create_hub_admin and at start when an admin exists)."""
     SetupState.objects.update_or_create(pk=1, defaults={"code_hash": "", "completed_at": now or timezone.now()})
     remove_code_file()
-    global _settled
-    _settled = True
+    remember_settled()
 
 
 # ---- Middleware ----------------------------------------------------------------------------------
-OPEN_PATHS = ("/api/health", "/api/setup/", "/setup/", "/assets/", "/favicon")
+OPEN_PATHS = ("/api/health", "/api/setup/", "/setup/", "/assets/", "/favicon", "/api/maintenance", "/maintenance/")
 
 
 class SetupRequiredMiddleware:
@@ -195,11 +212,16 @@ def checks():
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def setup_status(request):
+    from backups import setup_restore  # M7c; backups imports users, so not at import time
     if not pending():
+        # M7c: right after a restore from the wizard, this browser still has an admin account to take over.
+        if setup_restore.takeover_valid(request):
+            return Response({"required": False, "takeover": True, "about": about.public()})
         return Response({"required": False})
     state = SetupState.objects.get(pk=1)
     left = window_left(state)
     return Response({
+        "restore": setup_restore.wizard_status(request),
         "required": True,
         "window_seconds": int(left.total_seconds()),
         "code_required": not left and not permitted(request),
@@ -227,19 +249,26 @@ def setup_verify(request):
     if window_left(state):
         grant(request)
         return Response({"permitted": True})
+    check_setup_code(request, payload.validated_data.get("code", ""), state)
+    grant(request)
+    return Response({"permitted": True})
+
+
+def check_setup_code(request, raw, state=None):
+    """Raise unless `raw` is the current setup code; wrong attempts are limited per client. Also used by the
+    wizard's restore (M7c), which always needs the code."""
+    state = state or SetupState.objects.get(pk=1)
     key = client_key(request)
     attempts = cache.get(key, 0)
     if attempts >= MAX_ATTEMPTS:
         raise Throttled(wait=ATTEMPT_PERIOD, detail="設定碼輸入錯誤太多次，請 10 分鐘後再試。")
-    code = "".join(ch for ch in payload.validated_data.get("code", "").upper() if ch.isalnum())
+    code = "".join(ch for ch in (raw or "").upper() if ch.isalnum())
     if not code or not state.code_hash or not check_password(code, state.code_hash):
         cache.set(key, attempts + 1, ATTEMPT_PERIOD)
         left = MAX_ATTEMPTS - attempts - 1
         logger.warning("Wrong setup code (%d attempts left for this client).", left)
         raise ValidationError({"code": f"設定碼不正確，還可以再試 {left} 次。" if left else "設定碼輸入錯誤太多次，請 10 分鐘後再試。"})
     cache.delete(key)
-    grant(request)
-    return Response({"permitted": True})
 
 
 class AdminInput(serializers.Serializer):

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ status.title }}・Knowledge Hub</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f6f8; --card: #fff; --text: #101828; --muted: #475467; --line: #e4e7ec; --soft: #f9fafb;
+    --accent: #1a3fb0; --accent-bg: #eef3ff; --done: #067647; --todo: #5d6b82; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0c111b; --card: #111827; --text: #f2f4f7; --muted: #d0d5dd; --line: #273244; --soft: #161e2e;
+    --accent: #b3c8ff; --accent-bg: #1a2747; --done: #6ce9a6; --todo: #98a2b3; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: var(--bg); color: var(--text);
+    font-family: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif; line-height: 1.5; }
+  main { width: min(100%, 520px); box-sizing: border-box; display: grid; gap: 20px; justify-items: center; text-align: center; padding: 40px 32px;
+    border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+  .icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--accent-bg); color: var(--accent); }
+  h1 { margin: 0; font-size: 1.375rem; }
+  p { margin: 0; color: var(--muted); }
+  ol { list-style: none; margin: 0; padding: 16px 20px; display: grid; gap: 10px; justify-self: stretch; text-align: left; border-radius: 12px; background: var(--soft); }
+  li { display: flex; align-items: center; gap: 10px; color: var(--todo); }
+  li.done { color: var(--done); }
+  li.now { color: var(--accent); font-weight: 700; }
+  .mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 12px; font-weight: 700; flex: none; }
+  .note { font-size: .8125rem; }
+</style>
+</head>
+<body>
+<main>
+  <span class="icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.2-8.6"></path></svg></span>
+  <div>
+    <h1 id="title">Knowledge Hub {{ status.title }}</h1>
+    <p id="lead">{% if status.rolling_back %}剛才的操作沒有成功，正在換回原本的狀態。{% else %}管理員正在{% if status.operation == "reset" %}重設網站{% else %}把網站還原到較早的備份{% endif %}，通常一兩分鐘就會完成。{% endif %}完成後請重新登入。</p>
+  </div>
+  <ol id="steps" role="status" aria-live="polite">
+    {% for step in status.steps %}<li class="{{ step.state }}"><span class="mark">{% if step.state == "done" %}✓{% else %}{{ forloop.counter }}{% endif %}</span>{{ step.label }}</li>{% endfor %}
+  </ol>
+  <p class="note">這個頁面會自動更新。</p>
+</main>
+<script>
+(function poll() {
+  setTimeout(function () {
+    fetch('/api/maintenance', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+      if (!s.active) { window.location.replace('/'); return; }
+      var list = document.getElementById('steps');
+      list.textContent = '';
+      s.steps.forEach(function (step, i) {
+        var item = document.createElement('li');
+        item.className = step.state;
+        var mark = document.createElement('span');
+        mark.className = 'mark';
+        mark.textContent = step.state === 'done' ? '✓' : String(i + 1);
+        item.appendChild(mark);
+        item.appendChild(document.createTextNode(step.label));
+        list.appendChild(item);
+      });
+      if (s.rolling_back) document.getElementById('lead').textContent = '剛才的操作沒有成功，正在換回原本的狀態。完成後請重新登入。';
+      poll();
+    }).catch(poll);
+  }, 3000);
+})();
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@
 #   sudo ./start.sh status   version, services and recent deployments
 #   sudo ./start.sh stop     stop the services (data stays in the folders)
 #   sudo ./start.sh backup | backup-list | backup-delete NAME | backup-restore NAME   site backups (docs/docs/BACKUP_PLAN.md)
+#   sudo ./start.sh reset    empty the site and reopen the setup wizard (docs/docs/RESET_RESTORE_PLAN.md)
 # Roll back by setting HUB_VERSION in .env to an earlier sha-... from backups/deploy-history.log.
 # Safe to run again: it never overwrites .env or existing data.
 set -euo pipefail
@@ -52,6 +53,7 @@ documents 700 999:2101
 documents/videos 750 999:2101
 backups 711 0:0
 backups/site 700 999:2101
+state 700 999:2101
 EOF
     # M7a: the backup service (uid 999) passes through backups/ to backups/site/; the rest stays root's.
     chmod 711 backups
@@ -197,8 +199,8 @@ backup_list() {
     if [[ -n $dumps ]]; then
         echo "更新前的資料庫匯出：backups/pre-deploy-*.sql.gz 共 $(wc -l <<<"$dumps") 份，最新 $(head -1 <<<"$dumps" | sed 's/.*pre-deploy-//; s/\.sql\.gz$//')"
     fi
-    for kept in documents.before-restore-*/; do
-        [[ -d $kept ]] && echo "還原前保留的檔案：$kept"
+    for kept in documents.before-restore-*/ documents.before-reset-*/; do
+        [[ -d $kept ]] && echo "還原或重設前保留的檔案：$kept"
     done
     return 0
 }
@@ -213,7 +215,7 @@ confirm() {  # prompt expected
 
 backup_delete() {
     local name=$1
-    [[ $name =~ ^(full|pre-restore)-[0-9]{8}-[0-9]{6}$ ]] \
+    [[ $name =~ ^(full|pre-restore|pre-reset)-[0-9]{8}-[0-9]{6}$ ]] \
         || die "用法：sudo ./start.sh backup-delete <備份名稱>（名稱用 sudo ./start.sh backup-list 查看）"
     backup_run info "$name"
     confirm "刪除後無法復原。輸入備份名稱確認：" "$name"
@@ -238,15 +240,18 @@ restore_failed() {
     # A failing command inside a pipeline trips the trap in its subshell too; report once, from the script itself.
     [[ $BASHPID == "$$" ]] || exit 1
     trap - ERR
-    echo "!! 還原在「$restore_step」這一步失敗，什麼都沒有刪除。" >&2
+    local op=${op_label:-還原}
+    echo "!! ${op}在「$restore_step」這一步失敗。" >&2
     if [[ -n ${restore_kept:-} && -d $restore_kept ]]; then
         rm -rf documents.restoring
         [[ -d documents ]] && mv documents documents.restoring
-        mv "$restore_kept" documents && echo "   documents/ 已換回還原前的檔案。" >&2
+        mv "$restore_kept" documents && echo "   documents/ 已換回${op}前的檔案。" >&2
     fi
     if [[ -n ${restore_pre:-} ]]; then
-        echo "   還原前的狀態存成 $restore_pre。資料庫可能已經換掉一半，要回到還原前請執行：" >&2
+        echo "   ${op}前的狀態存成 $restore_pre。資料庫可能已經換掉一半，要回到${op}前請執行：" >&2
         echo "   sudo ./start.sh backup-restore $restore_pre" >&2
+    elif [[ $op == 重設 ]]; then
+        echo "   這次重設沒有先備份；資料庫可能已經清空。" >&2
     fi
     echo "   網站可能停著；上面的指令會自動啟動，或執行 sudo ./start.sh。" >&2
     exit 1
@@ -254,7 +259,7 @@ restore_failed() {
 
 backup_restore() {
     local target=${1:-} mode label stamp output missing extra
-    if [[ $target =~ ^(full|pre-restore)-[0-9]{8}-[0-9]{6}$ ]]; then
+    if [[ $target =~ ^(full|pre-restore|pre-reset)-[0-9]{8}-[0-9]{6}$ ]]; then
         mode=full
     elif [[ $target =~ ^(\./)?backups/pre-deploy-[0-9]{8}-[0-9]{6}\.sql\.gz$ ]]; then
         mode=database; target=${target#./}
@@ -285,7 +290,7 @@ backup_restore() {
     confirm "輸入「$label」確認還原：" "$label"
 
     stamp=$(date +%Y%m%d-%H%M%S)
-    restore_pre="" restore_kept=""
+    op_label=還原 restore_pre="" restore_kept=""
     set -o errtrace
     trap restore_failed ERR
 
@@ -349,6 +354,86 @@ backup_restore() {
     fi
 }
 
+# ---- M7c: reset (docs/docs/RESET_RESTORE_PLAN.md) ---------------------------------------------------------
+# Back up when there is room, empty the database and documents/, start: the setup wizard then offers restoring a
+# backup (any of them, the pre-reset one first) or starting a new site.
+
+site_reset() {
+    local host stamp output code rc skip=""
+    host=$(env_value PUBLIC_ORIGIN); host=${host#*://}
+    [[ -n $host ]] || die "找不到 .env 的 PUBLIC_ORIGIN"
+    if [[ -z "$(compose ps --status running -q backup 2>/dev/null)" ]]; then
+        say "服務沒有在執行，先啟動"
+        compose up -d --wait --wait-timeout 300 || die "無法啟動服務，請先解決上面的問題"
+    fi
+    echo "重設會把網站回到剛安裝好的狀態，然後開啟首次設定精靈。"
+    echo "  清掉：所有帳號、文件、版本、圖片、影片、集合、標籤、公開文章、網站設定、稽核紀錄"
+    echo "  保留：backups/ 裡的所有備份與匯出、.env、程式版本"
+    echo "重設後在精靈可以選「從備份還原」換回任一份備份，或「建立新的網站」重新開始。"
+    say "檢查磁碟空間"
+    if backup_run space; then
+        echo "重設前會先自動備份目前的狀態（pre-reset）。"
+    else
+        rc=$?
+        [[ $rc == 4 ]] || die "無法檢查磁碟空間，什麼都沒有變更"
+        echo "!! 空間不夠備份，這次會跳過重設前的備份：重設後就無法回到現在的狀態，之前的備份仍然保留。"
+        echo "   要保留目前的資料，請先清出空間或用 sudo ./start.sh backup-delete 刪除不需要的備份。"
+        confirm "要不備份直接重設，輸入 skip-backup：" "skip-backup"
+        skip=1
+    fi
+    confirm "輸入網站網址「$host」確認重設：" "$host"
+
+    stamp=$(date +%Y%m%d-%H%M%S)
+    op_label=重設 restore_pre="" restore_kept=""
+    set -o errtrace
+    trap restore_failed ERR
+
+    if [[ -z $skip ]]; then
+        restore_step="備份目前的狀態"
+        output=$(backup_run create --source pre_reset | tee /dev/stderr)
+        restore_pre=$(sed -n 's/^完成：//p' <<<"$output")
+        [[ -n $restore_pre ]]
+    fi
+
+    restore_step="停止網站"
+    say "停止網站"
+    compose stop nginx backend backup
+    take_backup_lock
+
+    restore_step="清空資料庫"
+    say "清空資料庫"
+    compose exec -T db sh -ec 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+        -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\""' </dev/null
+
+    restore_step="清空檔案"
+    say "清空檔案（目前的 documents/ 改名成 documents.before-reset-$stamp/）"
+    restore_kept="documents.before-reset-$stamp"
+    mv documents "$restore_kept"
+    install -d -m 700 -o 999 -g 2101 documents
+    release_backup_lock
+
+    restore_step="啟動網站"
+    say "啟動網站"
+    prepare_folders
+    compose up -d --wait --wait-timeout 300
+    healthy
+    trap - ERR
+    set +o errtrace
+
+    code=$(compose exec -T backend cat /var/lib/knowledge-hub/documents/setup-code.txt </dev/null 2>/dev/null | tr -d '\r\n' || true)
+    printf '%s reset pre-reset=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "${restore_pre:-none}" >> "$history"
+
+    say "重設完成"
+    echo "    打開 $(env_value PUBLIC_ORIGIN)/ 進入首次設定精靈。"
+    [[ -n $code ]] && echo "    設定碼：$code（精靈的「從備份還原」一定要輸入；一小時後建立新網站也要）"
+    if [[ -n $restore_pre ]]; then
+        echo "    重設前的狀態：$restore_pre（在精靈選「從備份還原」，或執行 sudo ./start.sh backup-restore $restore_pre）"
+    else
+        echo "    這次沒有重設前的備份。"
+    fi
+    echo "    重設前的檔案保留在 $restore_kept/；確認不需要後可以刪除：sudo rm -rf $restore_kept"
+}
+
 case ${1:-start} in
 start) start ;;
 status)
@@ -363,5 +448,6 @@ backup) backup_run create ;;
 backup-list) backup_list ;;
 backup-delete) backup_delete "${2:-}" ;;
 backup-restore) backup_restore "${2:-}" ;;
-*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>]" ;;
+reset) site_reset ;;
+*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>|reset]" ;;
 esac

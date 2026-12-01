@@ -7,6 +7,7 @@ Layout under settings.BACKUP_ROOT:
         db.sql.gz                  pg_dump --no-owner
         documents/                 hard links to every file under DOCUMENT_STORAGE
     pre-restore-20261201-160233/   made by `start.sh backup-restore` before it restores
+    pre-reset-20261205-110402/     made by `start.sh reset` before it empties the site
     full-….part/                   a backup being made; removed if it fails
     .lock                          held while a backup is made, deleted or restored
 
@@ -40,9 +41,9 @@ from django.utils import timezone
 
 from .models import BackupRecord, BackupState, Source
 
-NAME = re.compile(r"^(full|pre-restore)-\d{8}-\d{6}$")
-KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore"}
-KEEP = {"full": 7, "pre-restore": 3}
+NAME = re.compile(r"^(full|pre-restore|pre-reset)-\d{8}-\d{6}$")
+KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore", Source.PRE_RESET: "pre-reset"}
+KEEP = {"full": 7, "pre-restore": 3, "pre-reset": 3}
 # Not part of a backup: uploads still being checked, and the first-run setup code.
 SKIPPED = {"staging", "setup-code.txt"}
 MANIFEST = "manifest.json"
@@ -117,10 +118,14 @@ def database_size():
         return cursor.fetchone()[0]
 
 
+def space():
+    """(free, need): a backup must leave UPLOAD_MIN_FREE_BYTES free. The dump is compressed and the snapshot is
+    links, so the database size is a generous estimate of what it takes."""
+    return shutil.disk_usage(root()).free, settings.UPLOAD_MIN_FREE_BYTES + database_size()
+
+
 def check_space():
-    free = shutil.disk_usage(root()).free
-    # The dump is compressed and the snapshot is links, so the database size is a generous estimate.
-    need = settings.UPLOAD_MIN_FREE_BYTES + database_size()
+    free, need = space()
     if free < need:
         raise BackupError(f"磁碟剩餘空間不足：剩 {human(free)}，備份至少需要 {human(need)}。")
 
@@ -186,6 +191,18 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def counts():
+    """Members, active admins and documents (not in the trash) at backup time."""
+    from documents.models import Document
+    from users.models import User
+
+    return {
+        "members": User.objects.count(),
+        "admins": User.objects.filter(role=User.Role.ADMIN, is_active=True).count(),
+        "documents": Document.objects.filter(is_trashed=False).count(),
+    }
+
+
 def applied_migrations():
     return sorted(f"{app}.{name}" for app, name in MigrationRecorder(connection).applied_migrations())
 
@@ -220,6 +237,7 @@ def create(source, actor="", progress=lambda step: None, named=lambda name: None
             "migrations": migrations,
             "database": {"file": DUMP, "bytes": (part / DUMP).stat().st_size, "sha256": sha256(part / DUMP)},
             "documents": {"files": files, "bytes": size, "mode": mode},
+            "counts": counts(),
         }
         (part / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         part.rename(root() / name)
@@ -326,7 +344,8 @@ def refresh():
             created_at=datetime.fromisoformat(manifest["created_at"]), hub_version=manifest.get("hub_version", ""),
             revision=manifest.get("revision", ""), db_bytes=manifest["database"]["bytes"],
             file_count=manifest["documents"]["files"], file_bytes=manifest["documents"]["bytes"], frees_bytes=frees,
-            mode=manifest["documents"]["mode"],
+            mode=manifest["documents"]["mode"], members=manifest.get("counts", {}).get("members"),
+            admins=manifest.get("counts", {}).get("admins"), documents=manifest.get("counts", {}).get("documents"),
         ) for manifest, frees in found)
         state.scanned_at = timezone.now()
         state.used_bytes = used
