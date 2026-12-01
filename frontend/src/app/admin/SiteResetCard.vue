@@ -117,7 +117,7 @@ async function confirmReset() {
 .item-text { flex: 1 1 30rem; display: grid; gap: var(--ui-space-1); font-size: var(--ui-text-sm); color: var(--ui-text-secondary); line-height: 1.6; }
 .item-text strong { color: var(--ui-text); font-size: var(--ui-text-md); }
 code { font-family: var(--ui-font-mono); font-size: .75rem; }
-.confirm { display: grid; gap: var(--ui-space-3); }
+.confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-3); }
 .confirm > label { font-weight: 600; font-size: var(--ui-text-sm); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--ui-space-2); }
 .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--ui-space-4); font-size: var(--ui-text-sm); }

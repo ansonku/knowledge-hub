@@ -367,7 +367,7 @@ async function copyCommand(which: 'restore' | 'export') {
     </Dialog>
 
     <Dialog :visible="Boolean(restoring)" :header="restoring ? `${backupTime(restoring.created_at)} 的指令` : ''" modal
-      :style="{ width: 'min(94vw, 36rem)' }" @update:visible="open => { if (!open) restoring = undefined }">
+      :style="{ width: 'min(94vw, 42rem)' }" @update:visible="open => { if (!open) restoring = undefined }">
       <div v-if="restoring" class="confirm">
         <p class="note">在 NAS 的部署資料夾執行。</p>
         <h3 class="command-title">還原</h3>
@@ -445,13 +445,14 @@ async function copyCommand(which: 'restore' | 'export') {
 .explain .ui-icon { flex: none; margin-top: 2px; }
 .explain p { margin: 0; font-size: var(--ui-text-sm); line-height: 1.6; }
 .explain strong { color: var(--ui-text-secondary); }
-.confirm { display: grid; gap: var(--ui-space-3); }
+.confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-3); }
 .confirm label { font-weight: 600; font-size: var(--ui-text-sm); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--ui-space-2); }
 .mono { font-family: var(--ui-font-mono); }
-.command { display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3);
+.command { display: flex; align-items: flex-start; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3);
   border-radius: var(--ui-radius-md); background: var(--ui-code-bg); color: var(--ui-code-text); }
-.command code { flex: 1; min-width: 0; overflow-x: auto; font-family: var(--ui-font-mono); font-size: .8125rem; white-space: nowrap; user-select: all; }
+.command code { flex: 1; min-width: 0; padding-top: .25rem; font-family: var(--ui-font-mono); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.command :deep(.p-button) { flex: none; }
 .summary { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--ui-space-1) var(--ui-space-4); padding: var(--ui-space-3) var(--ui-space-4);
   border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-bg-subtle); font-size: var(--ui-text-sm); }
 .summary dt { color: var(--ui-text-muted); }
