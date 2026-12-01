@@ -1,0 +1,107 @@
+"""C1: the Telegram messaging module (docs/docs/MESSAGING_PLAN.md).
+
+The web app only writes rows here (Outbox above all); the messenger service talks to Telegram.
+"""
+from django.conf import settings
+from django.db import models
+
+
+class TelegramConfig(models.Model):
+    """One row (pk=1): the bot token set from the admin pages, encrypted with MFA_ENCRYPTION_KEY.
+
+    TELEGRAM_BOT_TOKEN in .env takes precedence over it (messaging.config)."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    token_encrypted = models.TextField(blank=True)
+    token_tail = models.CharField(max_length=4, blank=True)
+    bot_username = models.CharField(max_length=64, blank=True)
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class TelegramLink(models.Model):
+    """An admin's own Telegram account. One each way: a site account has one, a Telegram account one site account."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_link")
+    telegram_user_id = models.BigIntegerField(unique=True)
+    chat_id = models.BigIntegerField()
+    display_name = models.CharField(max_length=128, blank=True)
+    username = models.CharField(max_length=64, blank=True)
+    # The bot it was made with: a different bot cannot message this chat until the person starts it.
+    bot_username = models.CharField(max_length=64, blank=True)
+    linked_at = models.DateTimeField(auto_now_add=True)
+
+
+class LinkCode(models.Model):
+    """A one-time code for t.me/<bot>?start=<code>. Only its hash is kept."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    code_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    used_by_telegram_id = models.BigIntegerField(null=True, blank=True)
+
+
+class NotificationSettings(models.Model):
+    """One row (pk=1): which events to send, for every linked admin. Events not in `events` use their default."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    events = models.JSONField(default=dict, blank=True)
+    include_own = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class AlertState(models.Model):
+    """A condition that is either happening or not (backup failing, disk low…), or a cooldown for a repeated one.
+
+    Only the start and the end of a condition are sent."""
+    key = models.CharField(max_length=96, unique=True)
+    active = models.BooleanField(default=False)
+    since = models.DateTimeField(null=True, blank=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+
+
+class Outbox(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        SENT = "sent"
+        FAILED = "failed"
+
+    # Kept after an unlink so 最近的訊息 still shows who it was for.
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    chat_id = models.BigIntegerField()
+    event = models.CharField(max_length=48)
+    # A short line for the admin pages, and the message itself (Telegram HTML).
+    summary = models.CharField(max_length=200)
+    text = models.TextField()
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField()
+    sent_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "next_attempt_at"]), models.Index(fields=["created_at"])]
+
+
+class MessengerState(models.Model):
+    """One row (pk=1): what the messenger service last reported."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    seen_at = models.DateTimeField(null=True, blank=True)
+    update_offset = models.BigIntegerField(default=0)
+    # Messages from Telegram accounts that are not linked, per hour: {"2026-12-01T21": 3}. Counts only, no content.
+    ignored = models.JSONField(default=dict, blank=True)
+    # "ok", "missing", "undecryptable", "invalid" (Telegram refused the token) or "error".
+    bot_status = models.CharField(max_length=16, blank=True)
+    last_error = models.TextField(blank=True)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]

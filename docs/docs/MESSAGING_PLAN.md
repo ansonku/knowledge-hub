@@ -39,7 +39,7 @@ messenger 服務（新）                                 ↓
 ### 新的 `messenger` 服務
 
 - 和 backend 同一個 image，指令 `python manage.py messenger`，uid 999。不掛載 Docker、不碰 `backups/`。C1 也不掛載 `documents/`（C3 需要時再加，見〈C3 概要〉）。
-- 環境變數：資料庫連線、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY`（解 token）、`HUB_PUBLIC_ORIGIN`（訊息裡的連結）、選填的 `TELEGRAM_BOT_TOKEN`。
+- 環境變數：資料庫連線、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY`（解 token）、`PUBLIC_ORIGIN`（訊息裡的連結）、選填的 `TELEGRAM_BOT_TOKEN`。
 - 開發用 `compose.yaml` 與 `deploy/nas/compose.yaml` 都加上這個服務。**更新到含 C1 的版本時，NAS 要重新下載 `compose.yaml`**。
 - 沒有設定 token 時，服務照常執行，只更新心跳並每分鐘重新讀取設定；管理中心顯示「尚未設定 Bot token」。
 - 一個 token 同一時間只能有一個 long polling。服務啟動時用資料庫的 advisory lock 確保只有一個執行個體在接收；開發站和正式站要用**不同的 bot**（DEPLOY.md 會寫清楚）。
@@ -47,8 +47,9 @@ messenger 服務（新）                                 ↓
 ### Bot token
 
 - **在管理中心填入**，存在資料庫，用 `users.security.mfa_cipher()`（`MFA_ENCRYPTION_KEY`）加密。
-- **只能寫入**：API 只回傳末 4 碼與 bot 的名稱，不回傳 token。更換或移除前要重新驗證身分（`backups.api.confirm_identity`：雙因素驗證碼，沒有雙因素時輸入密碼），寫進稽核紀錄；已綁定的管理員會收到「bot 設定已變更」。
+- **只能寫入**：API 只回傳末 4 碼與 bot 的名稱，不回傳 token。更換或移除前要重新驗證身分（`backups.api.confirm_identity`：雙因素驗證碼，沒有雙因素時輸入密碼），寫進稽核紀錄。
 - 儲存前用 `getMe` 確認 token 可用，並記下 bot 的使用者名稱（綁定連結要用）。
+- **同一個 bot 換 token**（在 BotFather `/revoke` 之後）：綁定保留。**換成另一個 bot**：新的 bot 不能私訊還沒對它按過「開始」的人，所以舊的綁定全部解除（寫進稽核紀錄），管理中心提示要重新綁定。
 - **`.env` 優先**：`TELEGRAM_BOT_TOKEN` 有值時以它為準，管理中心顯示「由 .env 設定」，不能修改。
 - **還原到別台主機**：token 跟著資料庫進入備份，但別台主機的 `MFA_ENCRYPTION_KEY` 不同，解不開。這時 messenger 不接收也不送出，管理中心顯示「Bot token 無法解密，請重新填入」，不會去搶原主機的 bot。綁定紀錄保留，換上新 token 後如果是同一個 bot 就能繼續用；換了不同的 bot，管理員要重新綁定。
 
