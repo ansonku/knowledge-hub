@@ -8,7 +8,7 @@
 - **P26 HTML 靜態閱讀版**（PR #25）：無法執行 HTML 的地方，工作區改顯示去掉腳本的靜態版，與公開頁相同。
 - **P27 在正式站執行 HTML**（PR #26）：HTML 的上傳與新增版本只限 Admin；網站總開關（預設關閉）加上每份文件的「靜態版／互動版」（預設靜態版）；公開頁與閱讀入口按下「執行互動內容」才執行。安全關卡 `security/html-run/run.sh` 以 TLS 前端與 Chromium、Firefox 跑惡意 HTML，181/181 通過，CI 每次都跑；威脅模型與殘餘風險見 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。全站加上 `X-Frame-Options: SAMEORIGIN`。
 - **M7.3 首次上線**（已完成，2026-12-01）：NAS 上以 `start.sh` 部署 `e0c02c9`，三個服務都正常。已完成 Cloudflare tunnel 路由、首次設定精靈、管理員開啟雙因素驗證、網站設定（影片上限 100 MB、HTML 執行開關）與上線驗收清單（[部署操作說明](docs/DEPLOY.md#上線驗收)）。
-- **之後**：M7a 手動備份與還原、M7b 排程備份；授權方式與贊助連結；清理開發站的示範資料與測試帳號；UI 測試腳本搬進 repo；Passkey（延後）；獨立網域的預覽站（只有安全關卡失敗時才需要）。
+- **之後**：M7a 手動備份與還原（[計畫](docs/BACKUP_PLAN.md)，規劃中）、M7b 排程備份；授權方式與贊助連結；清理開發站的示範資料與測試帳號；UI 測試腳本搬進 repo；Passkey（延後）；獨立網域的預覽站（只有安全關卡失敗時才需要）。
 
 ## 已完成
 
