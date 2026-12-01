@@ -8,10 +8,10 @@ from datetime import timedelta
 from django.db import OperationalError, close_old_connections, connections, transaction
 from django.utils import timezone
 
-from . import config, linking, notify
+from . import config, linking, notify, uploads
 from .channels.telegram import Client, TelegramError
 from .events import EVENTS
-from .models import MessengerState, Outbox, TelegramLink
+from .models import MessengerState, Outbox, PendingPhoto, TelegramLink
 
 LOCK_KEY = 0x4B48_4D53  # "KHMS"
 POLL_SECONDS = 10
@@ -26,7 +26,8 @@ BACKOFF = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), ti
 STRANGER_REPLY_EVERY = timedelta(hours=24)
 STRANGER_PER_MINUTE = 20
 STRANGER_REPLY = "這個 bot 不對外開放。"
-HELP = "目前只支援通知。用 Telegram 上傳相片與查詢指令之後開放。"
+HELP = ("直接傳相片，就會加到目前的相簿（以「檔案」方式傳送可保留原圖）。\n"
+        "/album　切換相簿，或建立新相簿\n/album 關鍵字　搜尋相簿")
 CHECK_SECONDS = 60
 
 
@@ -138,7 +139,7 @@ class Messenger:
                 self.finish(message, Outbox.Status.FAILED, "收件人已不是管理員或已解除綁定")
                 continue
             try:
-                self.client.send_message(message.chat_id, message.text)
+                self.client.send_message(message.chat_id, message.text, message.markup)
             except TelegramError as failure:
                 if failure.unauthorized:
                     # The token stopped working: keep the message and look at the token again.
@@ -173,11 +174,11 @@ class Messenger:
         message.save(update_fields=["status", "error", "attempts", "next_attempt_at"])
 
     # ---- receiving ----------------------------------------------------------------------------------------
-    def receive(self):
+    def receive(self, short=False):
         state = MessengerState.current()
         offset = state.update_offset if state.offset_bot == self.bot else 0
         try:
-            updates = self.client.get_updates(offset, self.poll_seconds)
+            updates = self.client.get_updates(offset, min(self.poll_seconds, 1) if short else self.poll_seconds)
         except TelegramError as failure:
             if failure.unauthorized:
                 self.client, self.token = None, None
@@ -200,6 +201,8 @@ class Messenger:
         return len(updates)
 
     def handle(self, update, now=None):
+        if update.get("callback_query"):
+            return self.handle_button(update["callback_query"], now)
         message = update.get("message") or {}
         person, chat = message.get("from") or {}, message.get("chat") or {}
         if not person.get("id") or person.get("is_bot") or not chat.get("id"):
@@ -227,7 +230,38 @@ class Messenger:
         if link is None or not linking.is_linkable(link.user):
             self.stranger(sender, now)
             return
-        notify.queue(link, "reply", "Knowledge Hub", HELP)
+        # C3: photos, /album and the answer to a question the bot asked.
+        if text.startswith("/"):
+            uploads.cancel_wait(link)
+        if uploads.is_media(message):
+            uploads.receive(link, message, now)
+        elif text.startswith("/album"):
+            parts = text.split(maxsplit=1)
+            uploads.show_albums(link, parts[1].strip()[:60] if len(parts) == 2 else "")
+        elif text and not text.startswith("/") and uploads.awaited(link, text, now):
+            pass
+        else:
+            notify.queue(link, "reply", "Knowledge Hub", HELP)
+
+    def handle_button(self, callback, now=None):
+        """A press on one of the bot's buttons. Strangers' presses are counted like their messages."""
+        person = callback.get("from") or {}
+        chat = (callback.get("message") or {}).get("chat") or {}
+        try:
+            self.client.answer_callback(callback.get("id", ""))
+        except TelegramError:
+            pass
+        link = TelegramLink.objects.select_related("user").filter(telegram_user_id=person.get("id")).first()
+        if link is None or not linking.is_linkable(link.user) or chat.get("type") != "private":
+            count_ignored(now)
+            return
+        data = str(callback.get("data") or "")
+        if data == "album:search":
+            uploads.wait_for(link, "album_search")
+        elif data == "album:new":
+            uploads.wait_for(link, "album_name")
+        elif data.startswith("album:"):
+            uploads.choose(link, data.removeprefix("album:"))
 
     def stranger(self, sender, now=None):
         """Count it, answer once a day, store nothing it sent."""
@@ -256,6 +290,7 @@ class Messenger:
         now = now or timezone.now()
         notify.prune(now)
         linking.prune_codes(now)
+        uploads.prune(now)
         self.strangers = {key: value for key, value in self.strangers.items()
                           if value["replied"] and now - value["replied"] < STRANGER_REPLY_EVERY}
 
@@ -280,7 +315,9 @@ class Messenger:
             time.sleep(1)
             return
         self.send_due()
-        self.receive()
+        # Photos sent together are added a few seconds after the last one: poll briefly while some wait.
+        self.receive(short=PendingPhoto.objects.exists())
+        uploads.flush(self.client)
 
     def run_forever(self):
         self.say("messenger 服務已啟動")

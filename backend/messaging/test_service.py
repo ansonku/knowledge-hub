@@ -37,7 +37,10 @@ class FakeClient:
         self.updates = []
         return batch
 
-    def send_message(self, chat_id, text):
+    def answer_callback(self, callback_id, text=""):
+        pass
+
+    def send_message(self, chat_id, text, markup=None):
         if self.send_errors:
             raise self.send_errors.pop(0)
         self.sent.append((chat_id, text))
@@ -236,7 +239,7 @@ class ClientTests(SimpleTestCase):
         self.assertEqual(path, f"/bot{TOKEN}/sendMessage")
         self.assertEqual((params["chat_id"], len(params["text"]), params["parse_mode"]), (5001, 4096, "HTML"))
         self.client.get_updates(42, 0)
-        self.assertEqual(Handler.seen[-1][1], {"offset": 42, "timeout": 0, "allowed_updates": ["message"]})
+        self.assertEqual(Handler.seen[-1][1], {"offset": 42, "timeout": 0, "allowed_updates": ["message", "callback_query"]})
 
     def test_errors_never_show_the_token(self):
         Handler.replies["getMe"] = (401, {"ok": False, "error_code": 401, "description": "Unauthorized"})

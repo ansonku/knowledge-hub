@@ -70,8 +70,9 @@ services:
       backend:
         condition: service_healthy
 
-  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, no ports, no volumes:
-  # it sends queued Telegram messages and long-polls Telegram for what people write to the bot.
+  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, no ports: it sends queued
+  # Telegram messages and long-polls Telegram for what people write to the bot. C3: it adds photos sent to the
+  # bot to albums, so it writes the documents like backend does.
   messenger:
     build: ./backend
     command: ["python", "manage.py", "messenger"]
@@ -85,6 +86,8 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       # Use a bot of its own for development: one bot can only be polled from one place.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - document_data:/var/lib/knowledge-hub/documents
     depends_on:
       backend:
         condition: service_healthy

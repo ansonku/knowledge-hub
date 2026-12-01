@@ -112,3 +112,36 @@ class MessagingApiTests(TestCase):
     def test_mfa_admins_confirm_with_a_code(self):
         SiteSettings.current()
         self.assertFalse(self.client.get(URL).json()["mfa"])
+
+
+@override_settings(TELEGRAM_BOT_TOKEN="", ALLAUTH_TRUSTED_CLIENT_IP_HEADER=None)
+class UploadSettingsTests(TestCase):
+    def setUp(self):
+        from documents import services
+        self.admin = User.objects.create_user("admin", "admin@example.test", PASSWORD, role=User.Role.ADMIN)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.album = services.create_markdown(self.admin, {"title": "風景"})
+        services.change_document(self.admin, self.album.pk, {"presentation": "gallery"})
+        self.article = services.create_markdown(self.admin, {"title": "一般文章"})
+
+    def put(self, **data):
+        body = {"enabled": True, "default_album": None, "new_album_category": None, **data}
+        return self.client.put(f"{URL}uploads/", body, format="json")
+
+    def test_only_albums_are_listed_and_accepted(self):
+        data = self.client.get(URL).json()["uploads"]
+        self.assertEqual([row["title"] for row in data["albums"]], ["風景"])
+        self.assertEqual(self.put(default_album=str(self.article.pk)).status_code, 400)
+        saved = self.put(default_album=str(self.album.pk), enabled=False).json()["uploads"]
+        self.assertEqual((saved["default_album"], saved["enabled"]), (str(self.album.pk), False))
+        self.assertTrue(AuditLog.objects.filter(action="telegram_uploads_updated", metadata__default_album="風景").exists())
+
+    def test_collections_with_their_path(self):
+        from documents.models import Category
+        parent = Category.objects.create(name="相簿")
+        child = Category.objects.create(name="旅行", parent=parent)
+        names = [row["name"] for row in self.client.get(URL).json()["uploads"]["categories"]]
+        self.assertIn("相簿 › 旅行", names)
+        self.assertEqual(self.put(new_album_category=str(child.pk)).json()["uploads"]["new_album_category"], str(child.pk))
+        self.assertEqual(self.put(new_album_category="6f1d3c1e-0000-4000-8000-000000000009").status_code, 400)

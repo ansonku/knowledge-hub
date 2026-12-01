@@ -64,8 +64,29 @@ class Client:
 
     def get_updates(self, offset, timeout):
         return self.call("getUpdates", http_timeout=timeout + self.timeout_margin, offset=offset, timeout=timeout,
-                         allowed_updates=["message"])
+                         allowed_updates=["message", "callback_query"])
 
-    def send_message(self, chat_id, text):
-        return self.call("sendMessage", chat_id=chat_id, text=text[:MAX_TEXT], parse_mode="HTML",
-                         link_preview_options={"is_disabled": True})
+    def send_message(self, chat_id, text, markup=None):
+        params = {"chat_id": chat_id, "text": text[:MAX_TEXT], "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+        if markup:
+            params["reply_markup"] = markup
+        return self.call("sendMessage", **params)
+
+    def answer_callback(self, callback_id, text=""):
+        return self.call("answerCallbackQuery", callback_query_id=callback_id, text=text[:200])
+
+    def get_file(self, file_id):
+        return self.call("getFile", file_id=file_id)
+
+    def download(self, file_path, max_bytes):
+        """The file's bytes, refusing more than max_bytes. The URL carries the token: never in an error."""
+        try:
+            with urllib.request.urlopen(f"{self.base}/file/bot{self.token}/{file_path}", timeout=60) as response:
+                data = response.read(max_bytes + 1)
+        except urllib.error.HTTPError as failure:
+            raise TelegramError(failure.code, "無法下載檔案") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as failure:
+            raise TelegramError(0, f"無法下載檔案：{getattr(failure, 'reason', failure)}") from None
+        if len(data) > max_bytes:
+            raise TelegramError(413, "檔案太大")
+        return data

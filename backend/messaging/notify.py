@@ -47,13 +47,13 @@ def admin_links():
     return TelegramLink.objects.select_related("user").filter(user__is_active=True, user__role=User.Role.ADMIN)
 
 
-def queue(link_or_chat, event, title, body="", url="", link_text="開啟 Knowledge Hub", user=None):
+def queue(link_or_chat, event, title, body="", url="", link_text="開啟 Knowledge Hub", user=None, markup=None):
     chat_id = link_or_chat.chat_id if isinstance(link_or_chat, TelegramLink) else link_or_chat
     if isinstance(link_or_chat, TelegramLink):
         user = link_or_chat.user
     return Outbox.objects.create(
         user=user, chat_id=chat_id, event=event, summary=f"{title}{'：' + body if body else ''}"[:200],
-        text=render(title, body, url, link_text), next_attempt_at=timezone.now(),
+        text=render(title, body, url, link_text), next_attempt_at=timezone.now(), markup=markup,
     )
 
 

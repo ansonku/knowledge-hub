@@ -93,8 +93,9 @@ services:
       backend:
         condition: service_healthy
 
-  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, its own command, no ports and
-  # no folders: it sends queued Telegram messages and long-polls Telegram, so the NAS needs outgoing HTTPS only.
+  # C1: the messenger service (docs/docs/MESSAGING_PLAN.md). Same image as backend, its own command, no ports: it
+  # sends queued Telegram messages and long-polls Telegram, so the NAS needs outgoing HTTPS only. C3: it adds photos
+  # sent to the bot to albums, so it mounts documents/ like backend (same uid 999, group media).
   messenger:
     image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-backend:${HUB_VERSION:-main}
     restart: unless-stopped
@@ -111,6 +112,8 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
       # Optional; when set it wins over the token entered in the admin pages.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - ./documents:/var/lib/knowledge-hub/documents
     depends_on:
       backend:
         condition: service_healthy

@@ -18,10 +18,12 @@ from users.lifecycle import audit
 from users.models import User
 from users.permissions import IsAdmin
 
-from . import config, linking, notify, service
+from documents.models import Category, Document
+
+from . import config, linking, notify, service, uploads
 from .channels.telegram import Client, TelegramError
 from .events import CATEGORIES, EVENTS
-from .models import LinkCode, MessengerState, NotificationSettings, Outbox, TelegramLink
+from .models import LinkCode, MessengerState, NotificationSettings, Outbox, TelegramConfig, TelegramLink
 
 OFFLINE_AFTER = timedelta(minutes=2)
 RECENT = 20
@@ -89,6 +91,32 @@ def overview(user):
             for row in Outbox.objects.select_related("user").order_by("-created_at", "-pk")[:RECENT]
         ],
         "mfa": has_mfa(user),
+        "uploads": uploads_data(),
+    }
+
+
+def category_paths():
+    rows = {row.pk: row for row in Category.objects.all()}
+
+    def path(row):
+        names, seen = [], set()
+        while row is not None and row.pk not in seen:
+            seen.add(row.pk)
+            names.append(row.name)
+            row = rows.get(row.parent_id)
+        return " › ".join(reversed(names))
+    return sorted(({"id": str(pk), "name": path(row)} for pk, row in rows.items()), key=lambda item: item["name"])
+
+
+def uploads_data():
+    config_row = TelegramConfig.current()
+    return {
+        "enabled": config_row.uploads_enabled,
+        "default_album": str(config_row.default_album_id) if uploads.usable(config_row.default_album) else None,
+        "new_album_category": str(config_row.new_album_category_id) if config_row.new_album_category_id else None,
+        "albums": [{"id": str(row.pk), "title": row.title} for row in uploads.albums()[:200]],
+        "categories": category_paths(),
+        "daily": uploads.DAILY, "max_mb": uploads.MAX_BYTES // (1024 * 1024), "collection": uploads.NEW_COLLECTION,
     }
 
 
@@ -207,3 +235,35 @@ def test(request):
     if notify.send_test(request.user) is None:
         raise ValidationError({"detail": "請先綁定你的 Telegram。"})
     return Response(overview(request.user), status=201)
+
+
+class UploadsInput(serializers.Serializer):
+    enabled = serializers.BooleanField()
+    default_album = serializers.UUIDField(allow_null=True)
+    new_album_category = serializers.UUIDField(allow_null=True)
+
+
+@never_cache
+@api_view(["PUT"])
+@permission_classes([IsAdmin])
+@transaction.atomic
+def uploads_settings(request):
+    payload = UploadsInput(data=request.data)
+    payload.is_valid(raise_exception=True)
+    data = payload.validated_data
+    album = None
+    if data["default_album"]:
+        album = uploads.usable(Document.objects.filter(pk=data["default_album"]).first())
+        if album is None:
+            raise ValidationError({"detail": "預設相簿只能選呈現方式是「相簿」的 Markdown 文件。"})
+    category = None
+    if data["new_album_category"]:
+        category = Category.objects.filter(pk=data["new_album_category"]).first()
+        if category is None:
+            raise ValidationError({"detail": "找不到這個集合。"})
+    row = TelegramConfig.objects.select_for_update().get_or_create(pk=1)[0]
+    row.uploads_enabled, row.default_album, row.new_album_category = data["enabled"], album, category
+    row.save(update_fields=["uploads_enabled", "default_album", "new_album_category"])
+    audit("telegram_uploads_updated", request.user, request.user, enabled=row.uploads_enabled,
+          default_album=album.title if album else "", collection=category.name if category else "")
+    return Response(overview(request.user))

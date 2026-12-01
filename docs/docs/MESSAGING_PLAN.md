@@ -38,7 +38,7 @@ messenger 服務（新）                                 ↓
 
 ### 新的 `messenger` 服務
 
-- 和 backend 同一個 image，指令 `python manage.py messenger`，uid 999。不掛載 Docker、不碰 `backups/`。C1 不掛載 `documents/`；C3 要寫入圖片與版本，才加上（見〈C3：用 Telegram 上傳相片到相簿〉）。
+- 和 backend 同一個 image，指令 `python manage.py messenger`，uid 999。不掛載 Docker、不碰 `backups/`。C3 要寫入圖片與版本，所以和 backend 一樣掛載 `documents/`。
 - 環境變數：資料庫連線、`DJANGO_SECRET_KEY`、`MFA_ENCRYPTION_KEY`（解 token）、`PUBLIC_ORIGIN`（訊息裡的連結）、選填的 `TELEGRAM_BOT_TOKEN`。
 - 開發用 `compose.yaml` 與 `deploy/nas/compose.yaml` 都加上這個服務。**更新到含 C1 的版本時，NAS 要重新下載 `compose.yaml`**。
 - 沒有設定 token 時，服務照常執行，只更新心跳並每分鐘重新讀取設定；管理中心顯示「尚未設定 Bot token」。

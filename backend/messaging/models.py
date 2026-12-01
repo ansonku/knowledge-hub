@@ -16,6 +16,11 @@ class TelegramConfig(models.Model):
     bot_username = models.CharField(max_length=64, blank=True)
     updated_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # C3: photos sent to the bot go into albums (Markdown documents shown as galleries).
+    uploads_enabled = models.BooleanField(default=True)
+    default_album = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Where 新相簿… creates albums; none: a 「Telegram 上傳」 collection made the first time.
+    new_album_category = models.ForeignKey("documents.Category", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     @classmethod
     def current(cls):
@@ -32,6 +37,32 @@ class TelegramLink(models.Model):
     # The bot it was made with: a different bot cannot message this chat until the person starts it.
     bot_username = models.CharField(max_length=64, blank=True)
     linked_at = models.DateTimeField(auto_now_add=True)
+    # C3: the album photos go into, what the bot is waiting for ("album_name", "album_search") and until when,
+    # and how many photos came in today.
+    current_album = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    awaiting = models.CharField(max_length=16, blank=True)
+    awaiting_until = models.DateTimeField(null=True, blank=True)
+    uploads_day = models.DateField(null=True, blank=True)
+    uploads_count = models.PositiveIntegerField(default=0)
+
+
+class PendingPhoto(models.Model):
+    """C3: a photo received and not yet added (photos sent together arrive one message at a time).
+
+    Only Telegram's file id, the caption and when it came: the picture itself is downloaded when the group is
+    added, and the row goes then."""
+    link = models.ForeignKey(TelegramLink, on_delete=models.CASCADE, related_name="pending")
+    group = models.CharField(max_length=64)
+    file_id = models.CharField(max_length=256)
+    file_size = models.BigIntegerField(null=True, blank=True)
+    # Sent as a file (kept as it was) rather than as a photo (Telegram compresses it).
+    as_file = models.BooleanField(default=False)
+    caption = models.CharField(max_length=1024, blank=True)
+    message_id = models.BigIntegerField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["group"])]
 
 
 class LinkCode(models.Model):
@@ -83,6 +114,8 @@ class Outbox(models.Model):
     # A short line for the admin pages, and the message itself (Telegram HTML).
     summary = models.CharField(max_length=200)
     text = models.TextField()
+    # C3: buttons under the message (Telegram reply_markup), for /album.
+    markup = models.JSONField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
     attempts = models.PositiveSmallIntegerField(default=0)
     next_attempt_at = models.DateTimeField()

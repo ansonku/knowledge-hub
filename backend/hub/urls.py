@@ -38,6 +38,7 @@ urlpatterns = [
     path("api/admin/messaging/link/<int:code_id>/", messaging_api.link_status, name="messaging_link_status"),
     path("api/admin/messaging/events/", messaging_api.events, name="messaging_events"),
     path("api/admin/messaging/test/", messaging_api.test, name="messaging_test"),
+    path("api/admin/messaging/uploads/", messaging_api.uploads_settings, name="messaging_uploads"),
     path("api/admin/backups/failures/<int:job_id>/", backups_api.failure, name="backup_failure"),
     path("api/admin/backups/<str:name>/restore", backups_api.restore, name="backup_restore"),
     path("api/admin/site/", backups_api.site, name="site_admin"),

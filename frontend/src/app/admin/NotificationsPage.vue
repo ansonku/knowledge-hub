@@ -5,6 +5,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Skeleton from 'primevue/skeleton'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { useConfirm } from 'primevue/useconfirm'
@@ -27,6 +28,11 @@ type Overview = {
   recent: { id: number; created_at: string; summary: string; event: string; label: string; status: 'pending' | 'sent' | 'failed'; attempts: number; error: string; to: string }[]
   mfa: boolean
   unlinked?: number
+  uploads: {
+    enabled: boolean; default_album: string | null; new_album_category: string | null
+    albums: { id: string; title: string }[]; categories: { id: string; name: string }[]
+    daily: number; max_mb: number; collection: string
+  }
 }
 
 const URL = '/api/admin/messaging/'
@@ -199,6 +205,26 @@ async function saveEvents(changes: Record<string, boolean>, includeOwn = data.va
   }
 }
 
+// ---- C3: photos sent to the bot ---------------------------------------------------------------------
+// No choice is shown as the placeholder; the clear button goes back to it.
+const albumOptions = computed(() => data.value?.uploads.albums ?? [])
+const categoryOptions = computed(() => data.value?.uploads.categories ?? [])
+const newCollection = computed(() => `自動建立「${data.value?.uploads.collection ?? 'Telegram 上傳'}」`)
+async function saveUploads(changes: Partial<Pick<Overview['uploads'], 'enabled' | 'default_album' | 'new_album_category'>>) {
+  if (!data.value) return
+  const current = data.value.uploads
+  saving.value = true
+  try {
+    data.value = await api<Overview>(`${URL}uploads/`, 'PUT', {
+      enabled: current.enabled, default_album: current.default_album, new_album_category: current.new_album_category, ...changes,
+    })
+  } catch (cause) {
+    failed(cause, '無法儲存上傳設定。')
+  } finally {
+    saving.value = false
+  }
+}
+
 const STATUS: Record<string, { text: string; tone: string }> = {
   sent: { text: '已送出', tone: 'ok' }, pending: { text: '待送', tone: 'wait' }, failed: { text: '失敗', tone: 'bad' },
 }
@@ -311,6 +337,38 @@ const statusText = (row: Overview['recent'][number]) => row.status === 'pending'
             </li>
           </ul>
         </div>
+      </section>
+
+      <section class="card" aria-labelledby="uploads-h">
+        <div class="card-head">
+          <div>
+            <h2 id="uploads-h">用 Telegram 上傳相片</h2>
+            <p class="note">傳相片給 bot，就會加到相簿最後面（存成一個新版本）。在 Telegram 用 <code>/album</code> 切換要放進哪一本，或建立新相簿。</p>
+          </div>
+          <label class="switch-line" for="uploads-enabled">
+            <ToggleSwitch :model-value="data.uploads.enabled" input-id="uploads-enabled" :disabled="saving" @update:model-value="value => saveUploads({ enabled: value })" />
+            允許上傳
+          </label>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="default-album" class="label">預設相簿</label>
+            <Select :model-value="data.uploads.default_album" :options="albumOptions" option-label="title" option-value="id" input-id="default-album"
+              placeholder="不設定（先用 /album 選）" show-clear filter :disabled="saving" @update:model-value="value => saveUploads({ default_album: value ?? null })" />
+            <span class="sub">還沒用 /album 選過時，相片放進這本。只列出呈現方式是「相簿」的文件。</span>
+          </div>
+          <div class="field">
+            <label for="new-album-category" class="label">新相簿放在</label>
+            <Select :model-value="data.uploads.new_album_category" :options="categoryOptions" option-label="name" option-value="id" input-id="new-album-category"
+              :placeholder="newCollection" show-clear filter :disabled="saving" @update:model-value="value => saveUploads({ new_album_category: value ?? null })" />
+            <span class="sub">在 Telegram 選「新相簿…」時建立在這個集合。已建立的相簿之後可以再搬。</span>
+          </div>
+        </div>
+        <ul class="facts-list">
+          <li>只接受相片，影片不支援。以「相片」方式傳送會被 Telegram 壓縮；要原圖請用「檔案」方式傳送。</li>
+          <li>每張上限 {{ data.uploads.max_mb }} MB（Telegram 的限制），同時套用網站的單檔上限與儲存空間檢查。</li>
+          <li>一次傳多張會合併成一個版本，bot 只回覆一次。每天最多 {{ data.uploads.daily }} 張。</li>
+        </ul>
       </section>
 
       <section class="card" aria-labelledby="recent-h">
@@ -432,6 +490,11 @@ const statusText = (row: Overview['recent'][number]) => row.status === 'pending'
 .group li + li { border-top: 1px solid var(--ui-border-subtle); }
 .group label { display: flex; align-items: center; gap: var(--ui-space-4); padding: var(--ui-space-3) var(--ui-space-4); cursor: pointer; }
 .event-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--ui-text-sm); color: var(--ui-text); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--ui-space-4); }
+.field { display: grid; gap: var(--ui-space-1); align-content: start; }
+.field .label { font-weight: 600; font-size: var(--ui-text-sm); }
+.field :deep(.p-select) { width: 100%; }
+.facts-list { margin: 0; padding: var(--ui-space-3) var(--ui-space-4) var(--ui-space-3) var(--ui-space-6); border-radius: var(--ui-radius-md); background: var(--ui-bg-subtle); display: grid; gap: var(--ui-space-1); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); }
 .state { font-size: var(--ui-text-xs); font-weight: 600; }
 .state.ok { color: var(--ui-public-text); }
 .state.wait { color: var(--ui-text-secondary); }
