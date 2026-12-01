@@ -1,6 +1,6 @@
 # M7 NAS 部署計畫
 
-狀態：計畫已確認（2026-11-30，修訂為預先建好的映像檔），在 `m7-nas-deploy` 分支開發。每個子階段完成後回報、確認後再 commit。備份（M7a 手動、M7b 排程）另外排在部署之後。
+狀態（2026-12-01）：M7.0–M7.2 已由 PR #24 合併（部署方式修訂為預先建好的映像檔）；M7.3 已完成，NAS 以 `start.sh` 部署 `main`（`e0c02c9`，含 P26、P27），Cloudflare 路由、首次設定與上線驗收都已完成，正式站上線。接下來是備份（M7a 手動、M7b 排程）。
 
 本文件只寫通用的做法。實際主機的位址、路徑、版本與其他服務屬於部署者自己的環境資訊，不放進 repo；路徑與密鑰只放在 NAS 上的 `.env`。
 
@@ -64,10 +64,10 @@
 
 | 子階段 | 內容 |
 |---|---|
-| M7.0 NAS 現場確認 | 已完成。結果記在部署者自己的筆記，不進 repo。 |
+| M7.0 NAS 現場確認 | 已完成（2026-11-30）。結果記在部署者自己的筆記，不進 repo。 |
 | M7.1 映像檔發布 | • nginx 映像檔加上 realip 啟動腳本（依 `HUB_REAL_IP_FROM` 決定是否啟用）<br>• 兩個映像檔加上 OCI 標籤（revision、source）<br>• CI：現有的測試 job 通過後，在 `main` 的 push 上建置並推送兩個映像檔到 GHCR（`main` 與 `sha-…` 標籤）；workflow 只在這個 job 拿 `packages: write` 權限 |
 | M7.2 NAS 套件 | • `deploy/nas/compose.yaml`：三個服務用 GHCR 映像檔、相對路徑的 bind mount、`restart: unless-stopped`、日誌輪替（10 MB × 3）、只綁 `127.0.0.1:${HUB_PORT}`、固定網段、強制關閉 HTML 預覽<br>• `deploy/nas/start.sh`：見上<br>• CI：每次 push 比對兩份 compose 檔的 backend 環境變數清單；在 `main` 上用剛發布的映像檔，以 `deploy/nas/` 的檔案在空資料夾跑 `start.sh`（首次安裝與第二次更新），確認健康檢查、版本、部署前匯出與真實 IP<br>• `docs/docs/DEPLOY.md` 改寫成新的步驟<br>• 移除前一版做法的 `compose.prod.yaml`、`.env.prod.example`、`nginx/realip.conf.template`、`scripts/deploy.sh`、`scripts/nas-release.sh`、`scripts/nas-init.sh` |
-| M7.3 首次上線與驗收 | 在 NAS 的資料夾下載 `compose.yaml` 與 `start.sh`，執行 `sudo ./start.sh`，在一小時內走完首次設定精靈建立管理員、把影片上限改為 100 MB，在 Cloudflare 後台設定路由，然後逐項驗收（見下）。 |
+| M7.3 首次上線與驗收 | 已完成（2026-12-01）。在 NAS 的資料夾下載 `compose.yaml` 與 `start.sh`，執行 `sudo ./start.sh`，在一小時內走完首次設定精靈建立管理員、把影片上限改為 100 MB，在 Cloudflare 後台設定路由，然後逐項驗收（見下）。 |
 
 ## 驗證
 
@@ -84,7 +84,7 @@
 
 ## 決定（2026-11-30）
 
-1. **HTML 預覽：正式站先關閉。** 程式已經內建：`PUBLIC_ORIGIN` 是 https 時，可執行預覽一律停用，HTML 文件改顯示靜態版、成員可下載原始檔。NAS 的 compose 檔也強制關閉。獨立網域的預覽站之後另開階段。
+1. **HTML 預覽：正式站先關閉。** 程式已經內建：`PUBLIC_ORIGIN` 是 https 時，可執行預覽一律停用，HTML 文件改顯示靜態版、成員可下載原始檔。NAS 的 compose 檔也強制關閉。獨立網域的預覽站之後另開階段。（後來由 P27 取代：HTML 可在正式站以「靜態版／互動版」與網站總開關控制執行，通過安全關卡，見 [ARCHITECTURE.md](ARCHITECTURE.md)。）
 2. **資料：不搬，NAS 從空的網站開始，走首次設定精靈。** 開發站的示範資料、分頁假資料與測試帳號都不會帶過去。
 3. **影片上限：正式站設為 100 MB。** Cloudflare 免費方案單一請求最多 100 MB，預設的 200 MB 從公開網域上傳會失敗。首次設定完成後在管理中心調整，不改程式；之後需要大影片再做分段上傳。
 4. **部署方式：預先建好的映像檔加上 NAS 上的 `start.sh`**（2026-11-30 修訂）。取代原本「從開發機用 `git archive` 推送、在 NAS 上建置」的做法（M7.1 `cab0d09`、M7.2 `e8b0dda`、`7588350`），因為 NAS 上要放的東西更少、不必在 NAS 上建置前端、可以用 Dockge 管理，日常更新也不需要從開發機連線。`sudo` 只在 NAS 上執行 `start.sh` 時輸入。

@@ -1,6 +1,14 @@
 # Knowledge Hub 開發進度與交接
 
-截至 2026-11-23，M0 至 M6 與整站介面改版已推送到 GitHub 的 `main`。下一個里程碑是 M7 NAS 部署與安全強化。 [M6 提交](https://github.com/ansonku/knowledge-hub/commit/38d0e78) · [介面改版](https://github.com/ansonku/knowledge-hub/commit/a239409)
+截至 2026-12-01，M0 至 M6、整站介面改版（P1–P27）與 M7 的部署方式都已合併到 `main`（`e0c02c9`，PR #26）。正式站已經以 GHCR 的 image 部署到 NAS，M7.3 首次上線已驗收完成，網站正式上線；下一步是 M7a 手動備份與 M7b 排程備份。 [部署計畫](docs/NAS_DEPLOYMENT.md) · [部署操作說明](docs/DEPLOY.md)
+
+## 目前進度（2026-12-01）
+
+- **M7 部署方式**（PR #24）：GitHub Actions 在 `main` 測試通過後建置 backend 與 nginx 的 image 並推到 GHCR（`main` 與 `sha-<commit>`，已公開）。NAS 上只放 `deploy/nas/compose.yaml`、`start.sh` 與 `.env`；`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載、啟動、健康檢查與部署紀錄，回滾是把 `HUB_VERSION` 改成較早的 `sha-…`。nginx 在 cloudflared 後面取得訪客的真實 IP。CI 用剛發布的 image 實際跑一次安裝與更新。同時修好了 P24 之後一直失敗的 `smoke.sh`。
+- **P26 HTML 靜態閱讀版**（PR #25）：無法執行 HTML 的地方，工作區改顯示去掉腳本的靜態版，與公開頁相同。
+- **P27 在正式站執行 HTML**（PR #26）：HTML 的上傳與新增版本只限 Admin；網站總開關（預設關閉）加上每份文件的「靜態版／互動版」（預設靜態版）；公開頁與閱讀入口按下「執行互動內容」才執行。安全關卡 `security/html-run/run.sh` 以 TLS 前端與 Chromium、Firefox 跑惡意 HTML，181/181 通過，CI 每次都跑；威脅模型與殘餘風險見 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。全站加上 `X-Frame-Options: SAMEORIGIN`。
+- **M7.3 首次上線**（已完成，2026-12-01）：NAS 上以 `start.sh` 部署 `e0c02c9`，三個服務都正常。已完成 Cloudflare tunnel 路由、首次設定精靈、管理員開啟雙因素驗證、網站設定（影片上限 100 MB、HTML 執行開關）與上線驗收清單（[部署操作說明](docs/DEPLOY.md#上線驗收)）。
+- **之後**：M7a 手動備份與還原、M7b 排程備份；授權方式與贊助連結；清理開發站的示範資料與測試帳號；UI 測試腳本搬進 repo；Passkey（延後）；獨立網域的預覽站（只有安全關卡失敗時才需要）。
 
 ## 已完成
 
