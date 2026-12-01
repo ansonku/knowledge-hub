@@ -63,6 +63,32 @@ services:
       timeout: 4s
       retries: 12
 
+  # M7a: makes and deletes backups (docs/docs/BACKUP_PLAN.md). Same image as backend, its own command, no ports.
+  # It mounts the whole folder so documents/ and backups/site/ share one mount: backups are hard-link snapshots.
+  # As uid 999 it can only write what it owns (documents/, backups/site/); .env and postgres/ stay out of reach.
+  backup:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-backend:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    command: ["python", "manage.py", "backup_worker"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DOCUMENT_STORAGE: /srv/deploy/documents
+      BACKUP_ROOT: /srv/deploy/backups/site
+      HUB_VERSION: ${HUB_VERSION:-main}
+    volumes:
+      - .:/srv/deploy
+      # Backup names use the NAS's local time.
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      # backend applies the database migrations first.
+      backend:
+        condition: service_healthy
+
   nginx:
     image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-nginx:${HUB_VERSION:-main}
     restart: unless-stopped

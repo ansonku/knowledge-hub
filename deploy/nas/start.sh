@@ -3,6 +3,7 @@
 #   sudo ./start.sh          install on the first run; afterwards dump the database, pull and restart
 #   sudo ./start.sh status   version, services and recent deployments
 #   sudo ./start.sh stop     stop the services (data stays in the folders)
+#   sudo ./start.sh backup | backup-list | backup-delete NAME   site backups (docs/docs/BACKUP_PLAN.md)
 # Roll back by setting HUB_VERSION in .env to an earlier sha-... from backups/deploy-history.log.
 # Safe to run again: it never overwrites .env or existing data.
 set -euo pipefail
@@ -49,8 +50,11 @@ prepare_folders() {
 postgres 700 70:70
 documents 700 999:2101
 documents/videos 750 999:2101
-backups 700 0:0
+backups 711 0:0
+backups/site 700 999:2101
 EOF
+    # M7a: the backup service (uid 999) passes through backups/ to backups/site/; the rest stays root's.
+    chmod 711 backups
 }
 
 write_env() {
@@ -174,6 +178,40 @@ start() {
     exit 1
 }
 
+# ---- M7a: backups (docs/docs/BACKUP_PLAN.md) -------------------------------------------------------------
+# The backup service does the work, the same code as the admin pages' button; these only add what needs root.
+
+backup_run() {
+    [[ -n "$(compose ps --status running -q backup 2>/dev/null)" ]] \
+        || die "backup 服務沒有在執行。請先執行 sudo ./start.sh（compose.yaml 要是包含 backup 服務的版本）。"
+    compose exec -T backup python manage.py backup "$@"
+}
+
+backup_list() {
+    backup_run list
+    local dumps kept
+    dumps=$(ls -1t backups/pre-deploy-*.sql.gz 2>/dev/null || true)
+    if [[ -n $dumps ]]; then
+        echo "更新前的資料庫匯出：backups/pre-deploy-*.sql.gz 共 $(wc -l <<<"$dumps") 份，最新 $(head -1 <<<"$dumps" | sed 's/.*pre-deploy-//; s/\.sql\.gz$//')"
+    fi
+    for kept in documents.before-restore-*/; do
+        [[ -d $kept ]] && echo "還原前保留的檔案：$kept"
+    done
+    return 0
+}
+
+backup_delete() {
+    local name=$1 typed
+    [[ $name =~ ^(full|pre-restore)-[0-9]{8}-[0-9]{6}$ ]] \
+        || die "用法：sudo ./start.sh backup-delete <備份名稱>（名稱用 sudo ./start.sh backup-list 查看）"
+    backup_run info "$name"
+    [[ -t 0 ]] || die "刪除要在終端機執行，才能輸入名稱確認"
+    echo
+    read -r -p "刪除後無法復原。輸入備份名稱確認：" typed
+    [[ $typed == "$name" ]] || die "名稱不相符，沒有刪除"
+    backup_run delete "$name"
+}
+
 case ${1:-start} in
 start) start ;;
 status)
@@ -184,5 +222,8 @@ status)
     tail -n 5 "$history" 2>/dev/null || echo "（還沒有紀錄）"
     ;;
 stop) compose down ;;
-*) die "用法：sudo ./start.sh [start|status|stop]" ;;
+backup) backup_run create ;;
+backup-list) backup_list ;;
+backup-delete) backup_delete "${2:-}" ;;
+*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>]" ;;
 esac

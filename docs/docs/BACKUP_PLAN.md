@@ -1,6 +1,6 @@
 # M7a 手動備份與還原計畫
 
-狀態（2026-12-01）：計畫待確認，在 `m7a-backup` 分支開發。每個子階段完成後回報、確認後再 commit。排程備份（M7b）排在這之後，沿用這裡的備份服務。
+狀態（2026-12-01）：計畫已確認，在 `m7a-backup` 分支開發，M7a.1 實作中。每個子階段完成後回報、確認後再 commit。排程備份（M7b）排在這之後，沿用這裡的備份服務。
 
 畫面的樣子見 mockup（管理中心 › 系統 › 維護與備份）。本文件只寫通用的做法，實際主機的路徑與環境不放進 repo。
 
@@ -28,6 +28,10 @@
 - 用同一個 backend 映像檔，指令換成 `python manage.py backup_worker`，一樣以 uid 999 執行，不用 root、不碰 Docker、沒有對外的埠。
 - 掛載**整個部署資料夾**（`.:/srv/deploy`），讓 `documents/` 和 `backups/site/` 在同一個掛載點，硬連結才建得起來。uid 999 讀不到 `.env`（600，屬於部署者）和 `postgres/`（uid 70，700），只能寫自己擁有的 `documents/` 與 `backups/site/`。
 - 用資料庫密碼從網路連到 `db` 執行 `pg_dump`。映像檔加裝 PostgreSQL 17 用戶端（`pg_dump`、`psql`），大約多 15 MB。
+- 只拿到資料庫與 `DJANGO_SECRET_KEY` 兩組設定，沒有 SMTP、Google 或 `MFA_ENCRYPTION_KEY`。
+- 掛載主機的 `/etc/localtime`，備份名稱和時間用 NAS 的當地時間，和 `pre-deploy-*` 一致。（Django 會把行程的時區改成 `TIME_ZONE` 設定，所以程式直接讀 `/etc/localtime`。）
+- 映像檔記錄建置時的 commit（CI 以 `REVISION` 建置參數傳入，環境變數 `HUB_REVISION`），寫進每份備份的 manifest。
+- 開發環境的 `compose.yaml` 也有 `backup` 服務，但 `documents` 和備份是兩個 Docker volume，建不了硬連結，快照會改成複製檔案（manifest 的 `mode` 是 `copy`）。正式環境一律是 `link`。
 - 管理中心的按鈕只在資料庫新增一筆「備份工作」；`backup` 服務每幾秒檢查一次，接到就執行，並把每一步的進度寫回去，管理中心據此顯示。
 
 ### 備份清單以硬碟上的為準
@@ -213,7 +217,7 @@ sudo tar -C backups/site -cf /其他磁碟或掛載點/knowledge-hub-full-202612
 
 | 子階段 | 內容 |
 |---|---|
-| M7a.1 備份服務 | • 映像檔加裝 PostgreSQL 17 用戶端<br>• 資料表：備份工作（建立、刪除；狀態、步驟、錯誤、建立者）與備份清單的快取<br>• `backup_worker`：接工作、鎖檔互斥、空間檢查、`pg_dump`、硬連結快照、`manifest.json`、`.part` 與改名、保留份數、重新掃描、刪除、空間計算<br>• 管理指令：`backup create --wait`、`backup list`、`backup delete`、`backup check <名稱>`（給 `start.sh` 用）<br>• `deploy/nas/compose.yaml` 與開發用 `compose.yaml` 加上 `backup` 服務；`start.sh` 把 `backups/` 改成 711、建立 `backups/site/`<br>• `start.sh backup`、`backup-list`、`backup-delete`<br>• 後端測試 |
+| M7a.1 備份服務 | • 映像檔加裝 PostgreSQL 17 用戶端<br>• 資料表：備份工作（建立、刪除；狀態、步驟、錯誤、建立者）與備份清單的快取<br>• `backup_worker`：接工作、鎖檔互斥、空間檢查、`pg_dump`、硬連結快照、`manifest.json`、`.part` 與改名、保留份數、重新掃描、刪除、空間計算<br>• 管理指令 `backup create`、`list`、`info <名稱>`、`delete <名稱>`、`check <名稱>`（給 `start.sh` 用；`check` 在備份比程式新時以代碼 3 結束）<br>• `deploy/nas/compose.yaml` 與開發用 `compose.yaml` 加上 `backup` 服務；`start.sh` 把 `backups/` 改成 711、建立 `backups/site/`<br>• `start.sh backup`、`backup-list`、`backup-delete`<br>• 後端測試 |
 | M7a.2 管理中心 | 維護與備份頁的備份區塊：立即備份與進度、四個數字、清單、刪除對話框、還原指令對話框；API 只限 Admin、寫稽核紀錄；`attention` 在最近一次備份失敗時標示 |
 | M7a.3 還原 | `start.sh backup-restore`（完整與只還原資料庫）：檢查、版本比對、確認、`pre-restore`、停止、匯入、換回檔案、啟動、`check_document_storage`、失敗時的說明 |
 | M7a.4 文件與上線 | `DEPLOY.md` 加上〈備份與還原〉一章（本文件的〈指令操作〉）；NAS 上重新下載 `compose.yaml` 與 `start.sh` 並執行一次；在管理中心與指令各備份一次 |

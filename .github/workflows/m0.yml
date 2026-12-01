@@ -79,6 +79,8 @@ jobs:
           file: ${{ matrix.file }}
           platforms: linux/amd64
           push: true
+          # The backend records it in every backup (M7a); nginx ignores it.
+          build-args: REVISION=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
@@ -110,6 +112,12 @@ jobs:
           grep -q "^commit: *${GITHUB_SHA::12}$" status.txt
           sudo ./start.sh
           sudo sh -c 'ls backups/pre-deploy-*.sql.gz'
+          # M7a: a backup through the backup service, as a hard-link snapshot, listed afterwards.
+          sudo ./start.sh backup | tee backup.txt
+          grep -q '^完成：full-' backup.txt
+          sudo ./start.sh backup-list | grep -q '^full-'
+          sudo sh -c 'grep -q "\"mode\": \"link\"" backups/site/full-*/manifest.json'
+          sudo sh -c "grep -q '\"revision\": \"${GITHUB_SHA}\"' backups/site/full-*/manifest.json"
       - if: failure()
         run: cd "$RUNNER_TEMP/nas" && sudo docker compose logs --no-color
       - if: always()
