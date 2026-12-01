@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from users.lifecycle import audit
 
-from . import storage
+from . import engine, storage
 from .models import BackupJob, BackupState
 
 logger = logging.getLogger(__name__)
@@ -23,9 +23,10 @@ def actor_name(user):
 
 
 def record(job, **changes):
+    """Update the job row, if it still exists: a restore or reset replaces the database it lived in."""
     for field, value in changes.items():
         setattr(job, field, value)
-    job.save(update_fields=list(changes))
+    BackupJob.objects.filter(pk=job.pk).update(**changes)
 
 
 def execute(job, wait=True, say=lambda text: None, protect=()):
@@ -36,6 +37,8 @@ def execute(job, wait=True, say=lambda text: None, protect=()):
         record(job, step=step)
         say(labels[step])
 
+    if job.kind in (BackupJob.Kind.RESTORE, BackupJob.Kind.RESET):
+        return run_site_operation(job, wait, say)
     try:
         if wait and storage_busy():
             say("等待其他備份、刪除或還原完成…")
@@ -57,6 +60,31 @@ def execute(job, wait=True, say=lambda text: None, protect=()):
     if job.requested_by:
         action = "backup_create" if job.kind == BackupJob.Kind.CREATE else "backup_delete"
         audit(action, job.requested_by, actor=job.requested_by, backup=job.name)
+    return job
+
+
+def run_site_operation(job, wait, say):
+    """M7c: restore or reset through backups.engine. The result is in state/last-operation.json; the job row (and
+    the person who asked) may be gone afterwards, so both are written only if they still exist."""
+    requester = job.requested_by
+    try:
+        with storage.exclusive(wait=wait):
+            result = engine.run(job.kind, name=job.name, actor=actor_name(requester),
+                                skip_backup=bool(job.options.get("skip_backup")), say=say)
+    except storage.BackupError as failure:
+        fail(job, str(failure))
+        return job
+    except Exception:
+        logger.exception("Site %s %s failed.", job.kind, job.pk)
+        fail(job, "發生未預期的錯誤，詳情請看 backup 服務的日誌。")
+        return job
+    done = result["status"] == "done"
+    record(job, status=BackupJob.Status.DONE if done else BackupJob.Status.FAILED, error=result.get("error", ""),
+           finished_at=timezone.now())
+    from users.models import User
+    if requester and User.objects.filter(pk=requester.pk).exists():
+        action = f"site_{job.kind}" if done else f"site_{job.kind}_failed"
+        audit(action, requester, actor=requester, backup=job.name or result.get("pre") or "", error=result.get("error", ""))
     return job
 
 
@@ -94,6 +122,7 @@ def recover():
     After a restore the database also holds the job that was making that very backup, still "running" because the
     dump was taken half way through it; that backup is on disk, so the job is marked done instead."""
     with storage.exclusive(wait=True):
+        engine.recover()
         storage.remove_unfinished()
         finished = set(storage.backups())
         for job in BackupJob.objects.filter(status=BackupJob.Status.RUNNING):

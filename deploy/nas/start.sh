@@ -53,6 +53,7 @@ documents 700 999:2101
 documents/videos 750 999:2101
 backups 711 0:0
 backups/site 700 999:2101
+state 700 999:2101
 EOF
     # M7a: the backup service (uid 999) passes through backups/ to backups/site/; the rest stays root's.
     chmod 711 backups

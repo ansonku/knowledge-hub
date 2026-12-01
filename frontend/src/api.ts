@@ -28,6 +28,16 @@ export function followSetup(status: number, body: unknown) {
   return false
 }
 
+/** M7c: while a restore or reset runs the server answers 503 with maintenance; every page then shows its page. */
+export function followMaintenance(status: number, body: unknown) {
+  if (status === 503 && body && typeof body === 'object' && (body as { maintenance?: boolean }).maintenance
+      && window.location.pathname !== '/maintenance/') {
+    window.location.assign('/maintenance/')
+    return true
+  }
+  return false
+}
+
 export function errorMessage(body: unknown): string {
   if (typeof body === 'string') return body
   if (Array.isArray(body)) return body.map(errorMessage).filter(Boolean).join(' ')
@@ -49,6 +59,7 @@ export async function api<T = unknown>(url: string, method: Method = 'GET', data
   if (response.status === 204) return undefined as T
   const body = await response.json().catch(() => null)
   followSetup(response.status, body)
+  followMaintenance(response.status, body)
   noteMfaRequired(response.status, body)  // P25c
   if (!response.ok) throw new ApiError(response.status, errorMessage(body) || '無法完成操作。', body)
   return body as T
@@ -83,6 +94,7 @@ export function upload<T = unknown>(url: string, data: FormData, onProgress?: (p
     }
     request.onload = () => {
       followSetup(request.status, request.response)
+      followMaintenance(request.status, request.response)
       if (request.status === 201 || request.status === 200) resolve(request.response as T)
       else reject(new ApiError(request.status, errorMessage(request.response) || '上傳失敗，請重新整理後再試。', request.response))
     }

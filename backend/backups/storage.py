@@ -191,6 +191,18 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def counts():
+    """Members, active admins and documents (not in the trash) at backup time."""
+    from documents.models import Document
+    from users.models import User
+
+    return {
+        "members": User.objects.count(),
+        "admins": User.objects.filter(role=User.Role.ADMIN, is_active=True).count(),
+        "documents": Document.objects.filter(is_trashed=False).count(),
+    }
+
+
 def applied_migrations():
     return sorted(f"{app}.{name}" for app, name in MigrationRecorder(connection).applied_migrations())
 
@@ -225,6 +237,7 @@ def create(source, actor="", progress=lambda step: None, named=lambda name: None
             "migrations": migrations,
             "database": {"file": DUMP, "bytes": (part / DUMP).stat().st_size, "sha256": sha256(part / DUMP)},
             "documents": {"files": files, "bytes": size, "mode": mode},
+            "counts": counts(),
         }
         (part / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         part.rename(root() / name)
@@ -331,7 +344,8 @@ def refresh():
             created_at=datetime.fromisoformat(manifest["created_at"]), hub_version=manifest.get("hub_version", ""),
             revision=manifest.get("revision", ""), db_bytes=manifest["database"]["bytes"],
             file_count=manifest["documents"]["files"], file_bytes=manifest["documents"]["bytes"], frees_bytes=frees,
-            mode=manifest["documents"]["mode"],
+            mode=manifest["documents"]["mode"], members=manifest.get("counts", {}).get("members"),
+            admins=manifest.get("counts", {}).get("admins"), documents=manifest.get("counts", {}).get("documents"),
         ) for manifest, frees in found)
         state.scanned_at = timezone.now()
         state.used_bytes = used

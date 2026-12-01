@@ -1,6 +1,6 @@
 # M7c 重設網站與從備份還原計畫
 
-狀態（2026-12-01）：計畫已確認，在 `m7c-plan` 分支開發；R1 實作中。每個子階段完成後回報、確認後再 commit。建立在 M7a 的備份服務上（[BACKUP_PLAN.md](BACKUP_PLAN.md)），也包含當時留到之後的「從網頁還原」。
+狀態（2026-12-01）：計畫已確認，在 `m7c-plan` 分支開發；R1 已 commit，R2 實作中。每個子階段完成後回報、確認後再 commit。建立在 M7a 的備份服務上（[BACKUP_PLAN.md](BACKUP_PLAN.md)），也包含當時留到之後的「從網頁還原」。
 
 ## 目標
 
@@ -82,6 +82,15 @@ sudo ./start.sh reset
 - **結果**：寫在 `backups/site/.last-operation.json`（還原會換掉資料庫，結果不能只存在資料庫裡），管理中心與精靈讀它顯示。
 - **失敗時**：自動用剛做的 `pre-restore`／`pre-reset` 換回，維護模式解除後顯示失敗原因。
 - 指令版（`start.sh backup-restore`）保留：網站完全打不開時仍靠它。
+
+### 實作備註（R2）
+
+- 共用的狀態放在部署資料夾新的 `state/`（uid 999，700）：`backup` 服務可寫，backend 以唯讀掛載（`/var/lib/knowledge-hub/state`）。**更新到含 M7c 的版本時，要重新下載 `compose.yaml`**（backend 多了這個掛載）。
+- 維護模式下，所有請求回 503：API 回 `{"maintenance": true}`，頁面導到 `/maintenance/`（Django 產生，nginx 直接轉給 backend），前端收到 503 也會導過去；`/api/health` 與 `/api/maintenance` 不受影響。維護頁只顯示步驟，不顯示備份名稱、帳號或錯誤。
+- 資料庫用 `DROP DATABASE … WITH (FORCE)` 重建後匯入，和 `start.sh` 相同；換完會套用遷移、清掉所有登入、重新判斷首次設定（重設後會開啟並寫出新的設定碼），並把還原時資料庫裡「進行中」的備份工作整理好。
+- `documents/` 與 `documents/videos/` 是其他容器的掛載點，所以只搬移裡面的內容，不改名資料夾本身；舊內容先移到 `backups/site/.trash-<時間>/`，成功後刪除。
+- `backup` 服務在操作中途重新啟動時，啟動時會照維護旗標裡記下的步驟，用開頭做的備份換回（重設且沒有備份時，則把重設做完）。
+- 備份的 manifest 多記成員數、啟用中的管理員數、文件數（不含回收桶）；舊備份顯示「—」。
 
 ## 首次設定精靈：從備份還原
 

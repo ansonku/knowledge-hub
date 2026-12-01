@@ -54,6 +54,8 @@ services:
       LOCAL_HTML_PREVIEW: "false"
     volumes:
       - ./documents:/var/lib/knowledge-hub/documents
+      # M7c: the maintenance flag and the last restore or reset, written by the backup service.
+      - ./state:/var/lib/knowledge-hub/state:ro
     depends_on:
       db:
         condition: service_healthy
@@ -79,6 +81,7 @@ services:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
       DOCUMENT_STORAGE: /srv/deploy/documents
       BACKUP_ROOT: /srv/deploy/backups/site
+      STATE_DIR: /srv/deploy/state
       HUB_VERSION: ${HUB_VERSION:-main}
     volumes:
       - .:/srv/deploy

@@ -137,7 +137,7 @@ def close_setup(now=None):
 
 
 # ---- Middleware ----------------------------------------------------------------------------------
-OPEN_PATHS = ("/api/health", "/api/setup/", "/setup/", "/assets/", "/favicon")
+OPEN_PATHS = ("/api/health", "/api/setup/", "/setup/", "/assets/", "/favicon", "/api/maintenance", "/maintenance/")
 
 
 class SetupRequiredMiddleware:

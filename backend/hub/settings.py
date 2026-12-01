@@ -17,6 +17,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "backups.maintenance.MaintenanceMiddleware",  # M7c: while a restore or reset runs
     "documents.middleware.SameOriginApiMiddleware",
     "users.setup.SetupRequiredMiddleware",  # P24: first-run setup
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -157,6 +158,9 @@ UPLOAD_MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024
 BACKUP_ROOT = os.getenv("BACKUP_ROOT", "/srv/deploy/backups/site")
 # The commit the image was built from (CI passes it as a build argument), recorded in each backup.
 HUB_REVISION = os.getenv("HUB_REVISION", "")
+# M7c: files the backup service shares with the web app outside the database (backups.state). The web app mounts
+# it read-only.
+STATE_DIR = os.getenv("STATE_DIR", "/var/lib/knowledge-hub/state")
 # Videos embedded in Markdown (P10). nginx serves them from DOCUMENT_STORAGE/videos/ after Django checks access;
 VIDEO_ACCEL_PREFIX = "/_protected/videos/"
 

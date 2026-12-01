@@ -5,7 +5,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && groupadd --system --gid 2101 media && useradd --system --uid 999 --gid media hub \
-    && install -d -m 0700 -o hub /tmp/hub-mail /var/lib/knowledge-hub/documents /srv/deploy /srv/deploy/documents /srv/deploy/backups /srv/deploy/backups/site
+    && install -d -m 0700 -o hub /tmp/hub-mail /var/lib/knowledge-hub/documents /srv/deploy /srv/deploy/documents /srv/deploy/backups /srv/deploy/backups/site /srv/deploy/state /var/lib/knowledge-hub/state
 COPY . .
 # The commit this image was built from (CI passes it); every backup records it.
 ARG REVISION=""
