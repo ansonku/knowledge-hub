@@ -134,6 +134,17 @@ jobs:
           test "$(has_user)" = True
           echo nope | sudo ./start.sh backup-restore "$name" && exit 1 || true
           test "$(has_user)" = True
+          # M7c: reset empties the site and reopens the setup wizard; the pre-reset backup brings it back.
+          echo nope | sudo ./start.sh reset && exit 1 || true
+          test "$(has_user)" = True
+          echo hub.example.test | sudo ./start.sh reset | tee reset.txt
+          grep -q '設定碼：' reset.txt
+          test "$(has_user)" = False
+          curl -fsS http://127.0.0.1:18080/api/setup/ | grep -q '"required":true'
+          pre=$(grep -o '重設前的狀態：pre-reset-[0-9-]*' reset.txt | sed 's/.*：//')
+          test -n "$pre"
+          echo "$pre" | sudo ./start.sh backup-restore "$pre"
+          test "$(has_user)" = True
       - if: failure()
         run: cd "$RUNNER_TEMP/nas" && sudo docker compose logs --no-color
       - if: always()

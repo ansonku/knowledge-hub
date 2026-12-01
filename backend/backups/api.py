@@ -82,7 +82,7 @@ def overview():
             "scanned_at": state.scanned_at, "used_bytes": state.used_bytes, "disk_total_bytes": state.disk_total_bytes,
             "disk_free_bytes": state.disk_free_bytes, "worker_online": worker_online(state),
         },
-        "keep": {"full": KEEP["full"], "pre_restore": KEEP["pre-restore"]},
+        "keep": {"full": KEEP["full"], "pre_restore": KEEP["pre-restore"], "pre_reset": KEEP["pre-reset"]},
         "revision": settings.HUB_REVISION[:7],
     }
 

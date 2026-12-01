@@ -13,8 +13,8 @@ export type BackupJob = {
 
 export type Backup = {
   name: string
-  kind: 'full' | 'pre-restore'
-  source: 'admin' | 'command' | 'pre_restore'
+  kind: 'full' | 'pre-restore' | 'pre-reset'
+  source: 'admin' | 'command' | 'pre_restore' | 'pre_reset'
   actor: string
   created_at: string
   revision: string
@@ -32,11 +32,11 @@ export type BackupOverview = {
   last_job: BackupJob | null
   failures: BackupJob[]
   state: { scanned_at: string | null; used_bytes: number; disk_total_bytes: number | null; disk_free_bytes: number | null; worker_online: boolean }
-  keep: { full: number; pre_restore: number }
+  keep: { full: number; pre_restore: number; pre_reset: number }
   revision: string
 }
 
-export const sourceLabels: Record<Backup['source'], string> = { admin: '管理中心', command: '指令', pre_restore: '還原前自動' }
+export const sourceLabels: Record<Backup['source'], string> = { admin: '管理中心', command: '指令', pre_restore: '還原前自動', pre_reset: '重設前自動' }
 
 export const steps: { key: BackupJob['step']; label: string }[] = [
   { key: 'queued', label: '排隊中' },

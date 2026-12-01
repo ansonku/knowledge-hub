@@ -7,6 +7,7 @@ Layout under settings.BACKUP_ROOT:
         db.sql.gz                  pg_dump --no-owner
         documents/                 hard links to every file under DOCUMENT_STORAGE
     pre-restore-20261201-160233/   made by `start.sh backup-restore` before it restores
+    pre-reset-20261205-110402/     made by `start.sh reset` before it empties the site
     full-….part/                   a backup being made; removed if it fails
     .lock                          held while a backup is made, deleted or restored
 
@@ -40,9 +41,9 @@ from django.utils import timezone
 
 from .models import BackupRecord, BackupState, Source
 
-NAME = re.compile(r"^(full|pre-restore)-\d{8}-\d{6}$")
-KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore"}
-KEEP = {"full": 7, "pre-restore": 3}
+NAME = re.compile(r"^(full|pre-restore|pre-reset)-\d{8}-\d{6}$")
+KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore", Source.PRE_RESET: "pre-reset"}
+KEEP = {"full": 7, "pre-restore": 3, "pre-reset": 3}
 # Not part of a backup: uploads still being checked, and the first-run setup code.
 SKIPPED = {"staging", "setup-code.txt"}
 MANIFEST = "manifest.json"
@@ -117,10 +118,14 @@ def database_size():
         return cursor.fetchone()[0]
 
 
+def space():
+    """(free, need): a backup must leave UPLOAD_MIN_FREE_BYTES free. The dump is compressed and the snapshot is
+    links, so the database size is a generous estimate of what it takes."""
+    return shutil.disk_usage(root()).free, settings.UPLOAD_MIN_FREE_BYTES + database_size()
+
+
 def check_space():
-    free = shutil.disk_usage(root()).free
-    # The dump is compressed and the snapshot is links, so the database size is a generous estimate.
-    need = settings.UPLOAD_MIN_FREE_BYTES + database_size()
+    free, need = space()
     if free < need:
         raise BackupError(f"磁碟剩餘空間不足：剩 {human(free)}，備份至少需要 {human(need)}。")
 

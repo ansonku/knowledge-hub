@@ -12,6 +12,7 @@ class Source(models.TextChoices):
     ADMIN = "admin", "管理中心"
     COMMAND = "command", "指令"
     PRE_RESTORE = "pre_restore", "還原前自動"
+    PRE_RESET = "pre_reset", "重設前自動"
 
 
 class BackupJob(models.Model):
@@ -50,7 +51,7 @@ class BackupJob(models.Model):
 class BackupRecord(models.Model):
     """One backup found on disk (a copy of its manifest plus the space it would free)."""
     name = models.CharField(max_length=64, unique=True)
-    kind = models.CharField(max_length=16)  # "full" or "pre-restore"
+    kind = models.CharField(max_length=16)  # "full", "pre-restore" or "pre-reset"
     source = models.CharField(max_length=16)
     actor = models.CharField(max_length=150, blank=True)
     created_at = models.DateTimeField()

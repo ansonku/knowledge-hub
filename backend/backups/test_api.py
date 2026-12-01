@@ -41,7 +41,7 @@ class BackupApiTests(TestCase):
         data = self.client.get(URL).json()
         self.assertEqual([row["name"] for row in data["backups"]], [self.record.name])
         self.assertEqual(data["backups"][0]["revision"], "e0c02c9")
-        self.assertEqual(data["keep"], {"full": 7, "pre_restore": 3})
+        self.assertEqual(data["keep"], {"full": 7, "pre_restore": 3, "pre_reset": 3})
         self.assertTrue(data["state"]["worker_online"])
         self.assertIsNone(data["job"])
 

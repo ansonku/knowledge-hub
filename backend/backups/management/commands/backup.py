@@ -1,6 +1,7 @@
 """M7a: what start.sh runs inside the backup service (`docker compose exec backup python manage.py backup …`).
 
-    backup create [--source command|pre_restore]   make a backup now, printing each step
+    backup create [--source command|pre_restore|pre_reset]   make a backup now, printing each step
+    backup space                                    exit 4 when there is not room for a backup, saying how much
     backup list                                     every backup, newest first, and the space they take
     backup info NAME                                one backup, for start.sh to show before deleting or restoring
     backup delete NAME                              delete one backup (start.sh asks for confirmation first)
@@ -16,8 +17,9 @@ from backups import storage
 from backups.models import BackupJob, BackupRecord, BackupState, Source
 from backups.worker import execute
 
-SOURCES = {"command": Source.COMMAND, "pre_restore": Source.PRE_RESTORE}
+SOURCES = {"command": Source.COMMAND, "pre_restore": Source.PRE_RESTORE, "pre_reset": Source.PRE_RESET}
 NEWER = 3
+NO_ROOM = 4
 
 
 def when(value):
@@ -49,6 +51,7 @@ class Command(BaseCommand):
         # start.sh backup-restore: keep the backup about to be restored even if retention would drop it.
         create.add_argument("--protect", default="")
         actions.add_parser("list")
+        actions.add_parser("space")
         for name in ("info", "delete", "check"):
             actions.add_parser(name).add_argument("name")
 
@@ -96,6 +99,13 @@ class Command(BaseCommand):
         if state.disk_free_bytes is not None:
             line += f"，磁碟剩餘 {storage.human(state.disk_free_bytes)} / 共 {storage.human(state.disk_total_bytes)}"
         self.say(line)
+
+    def do_space(self, **_):
+        storage.root().mkdir(parents=True, exist_ok=True)
+        free, need = storage.space()
+        self.say(f"磁碟剩餘 {storage.human(free)}，備份至少需要 {storage.human(need)}")
+        if free < need:
+            raise CommandError("空間不夠備份。", returncode=NO_ROOM)
 
     def do_info(self, name, **_):
         storage.path_of(name)

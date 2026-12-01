@@ -85,6 +85,7 @@ const busy = computed(() => Boolean(job.value))
 const offline = computed(() => data.value ? !data.value.state.worker_online : false)
 const full = computed(() => data.value?.backups.filter(row => row.kind === 'full') ?? [])
 const preRestore = computed(() => data.value?.backups.filter(row => row.kind === 'pre-restore') ?? [])
+const preReset = computed(() => data.value?.backups.filter(row => row.kind === 'pre-reset') ?? [])
 const latest = computed(() => data.value?.backups[0])
 const diskShare = computed(() => {
   const state = data.value?.state
@@ -169,7 +170,7 @@ async function copyCommand() {
         </li>
         <li class="stat">
           <span class="stat-value">{{ full.length }} / {{ data.keep.full }}</span>
-          <span class="stat-label">份數，超過時自動刪除最舊的<template v-if="preRestore.length">；另有 {{ preRestore.length }} 份還原前備份</template></span>
+          <span class="stat-label">份數，超過時自動刪除最舊的<template v-if="preRestore.length">；另有 {{ preRestore.length }} 份還原前備份</template><template v-if="preReset.length">、{{ preReset.length }} 份重設前備份</template></span>
         </li>
         <li class="stat">
           <span class="stat-value">{{ bytes(data.state.used_bytes) }}</span>
