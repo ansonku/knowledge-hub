@@ -5,14 +5,14 @@ as a picture pasted in the editor, and the batch is added to the end of the docu
 import re
 from datetime import timedelta
 
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied, ValidationError as DjangoValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from documents import images, publication, services
-from documents.models import Category, Document
+from documents.models import Category, Document, SiteSettings
 
 from . import notify
 from .models import PendingPhoto, TelegramConfig
@@ -29,6 +29,13 @@ NEW_COLLECTION = "Telegram 上傳"
 CONFLICT_RETRIES = 2
 UNSUPPORTED = "目前只支援相片。影片和其他檔案請從網站上傳。"
 COMPRESSED = "以「相片」方式傳送的已被 Telegram 壓縮；要原圖請用「檔案」方式傳送。"
+# The same rules as frontend/src/gallery.ts: a block opens with `:::gallery [layout]` and closes with `:::`
+# (or runs to the end), neither indented four spaces or more, and nothing inside a code fence counts.
+OPEN = re.compile(r"^:::[ \t]*gallery(?:[ \t]+(\S+))?[ \t]*$", re.IGNORECASE)
+CLOSE = re.compile(r"^:::[ \t]*$")
+FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+PICTURE = re.compile(r"^!\[[^\]]*\]\([^)\s]*\)$")
+LAYOUTS = [(value, label) for value, label in Document.GalleryLayout.choices if value]
 
 
 def albums(query=""):
@@ -37,6 +44,14 @@ def albums(query=""):
     if query:
         found = found.filter(title__icontains=query)
     return found.order_by("-updated_at")
+
+
+def find(document_id):
+    """The document a button names; None for anything that is not one (buttons come from Telegram)."""
+    try:
+        return Document.objects.filter(pk=document_id).first()
+    except (ValueError, DjangoValidationError):
+        return None
 
 
 def usable(document):
@@ -79,7 +94,7 @@ def show_albums(link, query=""):
 
 
 def choose(link, document_id):
-    document = usable(Document.objects.filter(pk=document_id).first())
+    document = usable(find(document_id))
     if document is None:
         return notify.queue(link, "reply", "這本相簿已經不存在", "用 /album 重新選擇。")
     link.current_album = document
@@ -123,6 +138,14 @@ def collection():
     return existing or Category.objects.create(name=NEW_COLLECTION)
 
 
+def layout_keyboard(document):
+    default = dict(Document.GalleryLayout.choices).get(SiteSettings.current().gallery_layout, "齊邊")
+    rows = [[{"text": f"跟隨系統預設（目前：{default}）", "callback_data": f"layout:{document.pk}:default"}]]
+    buttons = [{"text": label, "callback_data": f"layout:{document.pk}:{value}"} for value, label in LAYOUTS]
+    rows += [buttons[:3], buttons[3:]]
+    return {"inline_keyboard": rows}
+
+
 def create_album(link, title):
     title = " ".join(title.split())[:120]
     if not title:
@@ -135,8 +158,25 @@ def create_album(link, title):
         return notify.queue(link, "reply", "無法建立相簿", reason(failure))
     link.current_album = document
     link.save(update_fields=["current_album"])
-    return notify.queue(link, "reply", "已建立相簿", f"〈{document.title}〉在「{document.category.name}」。之後的相片會放進這本。",
-                        url=f"/app/docs/{document.pk}/", link_text="開啟相簿")
+    return notify.queue(link, "reply", "已建立相簿",
+                        f"〈{document.title}〉在「{document.category.name}」，之後的相片會放進這本。\n要用哪種版面？不選就跟隨系統預設。",
+                        url=f"/app/docs/{document.pk}/", link_text="開啟相簿", markup=layout_keyboard(document))
+
+
+def set_layout(link, document_id, key):
+    """A layout picked under 已建立相簿: the document's setting and, if the block exists already, its first line."""
+    value = "" if key == "default" else key
+    document = usable(find(document_id))
+    if document is None or value not in dict(Document.GalleryLayout.choices):
+        return notify.queue(link, "reply", "這本相簿已經不存在", "用 /album 重新選擇。")
+    try:
+        with transaction.atomic():
+            services.change_document(link.user, document.pk, {"gallery_layout": value})
+            save_text(link.user, document, lambda text: relabel(text, value), "Telegram：相簿版面")
+    except (APIException, DjangoPermissionDenied) as failure:
+        return notify.queue(link, "reply", "無法設定版面", reason(failure))
+    label = dict(Document.GalleryLayout.choices)[value]
+    return notify.queue(link, "reply", "已設定版面", f"〈{document.title}〉：{label}。之後可以在網站的文件資訊裡修改。")
 
 
 # ---- receiving ----------------------------------------------------------------------------------------
@@ -247,22 +287,88 @@ def add_group(client, link, items):
     return notify.queue(link, "reply", title, "\n".join(lines), url=f"/app/docs/{album.pk}/" if added else "", link_text="開啟相簿")
 
 
-def append(user, album, added):
-    """One new version with the pictures at the end. Someone saving at the same moment: read again and retry."""
-    lines = "\n".join(f"![{caption}](/api/images/{image.pk}/)" for image, caption, _ in added)
+def indent(line):
+    return len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip(" "))
+
+
+def last_block(lines):
+    """(opening line, closing line or None) of the document's last gallery block, or None."""
+    found, fence, index = None, "", 0
+    while index < len(lines):
+        line = lines[index]
+        marker = FENCE.match(line)
+        if marker and (not fence or marker.group(1)[0] == fence[0]):
+            fence = "" if fence else marker.group(1)
+            index += 1
+            continue
+        if fence or indent(line) >= 4 or not OPEN.match(line.strip()):
+            index += 1
+            continue
+        close = next((later for later in range(index + 1, len(lines))
+                      if indent(lines[later]) < 4 and CLOSE.match(lines[later].strip())), None)
+        found = (index, close)
+        index = close + 1 if close is not None else len(lines)
+    return found
+
+
+def opening(layout):
+    return f":::gallery {layout}" if layout else ":::gallery"
+
+
+def add_pictures(text, pictures, layout=""):
+    """The pictures at the end of the last gallery block; a new block at the end when there is none.
+
+    One block per album: every upload goes into the same one."""
+    lines = text.rstrip("\n").split("\n") if text.strip() else []
+    block = last_block(lines)
+    if block is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += [opening(layout), *pictures, ":::"]
+        return "\n".join(lines) + "\n"
+    start, close = block
+    at = close if close is not None else len(lines)
+    previous = lines[at - 1].strip() if at - 1 > start else ""
+    # Pictures only make a gallery as a paragraph of their own: keep them off a line of text.
+    new = ["", *pictures] if previous and not PICTURE.match(previous) else list(pictures)
+    lines[at:at] = new
+    if close is None:
+        lines.append(":::")
+    return "\n".join(lines) + "\n"
+
+
+def relabel(text, layout):
+    """The last block's first line naming `layout`, or the text unchanged when there is no block yet."""
+    lines = text.rstrip("\n").split("\n")
+    block = last_block(lines)
+    if block is None or lines[block[0]].strip() == opening(layout):
+        return None
+    lines[block[0]] = opening(layout)
+    return "\n".join(lines) + "\n"
+
+
+def save_text(user, album, change, note):
+    """A new version made by change(current text) (None: nothing to save). Retried when someone saved meanwhile."""
     for attempt in range(CONFLICT_RETRIES + 1):
         document = Document.objects.get(pk=album.pk)
         current = document.versions.defer("search_text").get(pk=document.current_version_id)
-        text = publication.version_body(current).rstrip("\n")
-        content = f"{text}\n\n{lines}\n" if text else f"{lines}\n"
+        content = change(publication.version_body(current))
+        if content is None:
+            return None
         upload = SimpleUploadedFile(current.filename, content.encode())
         try:
-            return services.add_upload(user, {"file": upload, "base_version": current.pk, "force": True,
-                                              "note": f"Telegram 上傳 {len(added)} 張"}, album.pk)
+            return services.add_upload(user, {"file": upload, "base_version": current.pk, "force": True, "note": note}, album.pk)
         except services.VersionConflict:
             if attempt == CONFLICT_RETRIES:
                 raise
     return None
+
+
+def append(user, album, added):
+    """One new version with the pictures added to the album's gallery block."""
+    pictures = [f"![{caption}](/api/images/{image.pk}/)" for image, caption, _ in added]
+    layout = Document.objects.get(pk=album.pk).gallery_layout
+    return save_text(user, album, lambda text: add_pictures(text, pictures, layout), f"Telegram 上傳 {len(added)} 張")
 
 
 def prune(now=None):

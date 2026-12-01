@@ -146,6 +146,28 @@ class UploadTests(TestCase):
         self.deliver(press(3, "album:new"), text(4, "人像"))
         self.assertEqual(Document.objects.get(title="人像").category, chosen)
 
+    def test_new_album_asks_the_layout(self):
+        self.deliver(press(1, "album:new"), text(2, "社團"))
+        created = Document.objects.get(title="社團")
+        markup = Outbox.objects.filter(event="reply").last().markup
+        data = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
+        self.assertEqual(data[0], f"layout:{created.pk}:default")
+        self.assertIn(f"layout:{created.pk}:masonry", data)
+        self.client.files["a"] = jpeg()
+        self.deliver(photo(3, "a"))
+        self.deliver(press(4, f"layout:{created.pk}:masonry"))
+        created.refresh_from_db()
+        self.assertEqual(created.gallery_layout, "masonry")
+        self.assertIn(":::gallery masonry\n", self.body(created))
+        self.assertIn("已設定版面", self.last_reply())
+        # Chosen before any photo: the block is written with it.
+        self.deliver(press(5, "album:new"), text(6, "旅行"))
+        trip = Document.objects.get(title="旅行")
+        self.deliver(press(7, f"layout:{trip.pk}:carousel"), photo(8, "a"))
+        self.assertIn(":::gallery carousel\n![", self.body(trip))
+        self.deliver(press(9, "layout:not-a-uuid:grid"), press(10, f"layout:{trip.pk}:bogus"))
+        self.assertIn("已經不存在", self.last_reply())
+
     def test_the_question_expires_and_commands_cancel_it(self):
         self.deliver(press(1, "album:new"))
         TelegramLink.objects.filter(pk=self.link.pk).update(awaiting_until=timezone.now() - timedelta(seconds=1))
@@ -170,12 +192,20 @@ class UploadTests(TestCase):
         body = self.body()
         self.assertEqual(body.count("](/api/images/"), 3)
         self.assertIn("![清水寺 夕陽 第一天](/api/images/", body)
-        self.assertEqual(self.client.downloaded, ["a", "b", "c"])  # the largest size, not the thumbnail
-        self.assertIn("已加入 3 張到〈2026 日本旅行〉", self.last_reply())
+        self.assertEqual(body.count(":::gallery"), 1)
+        # A second upload goes into the same block.
+        self.client.files["d"] = jpeg((1, 2, 3))
+        self.deliver(photo(4, "d"))
+        body = self.body()
+        self.assertEqual((body.count(":::gallery"), body.count("](/api/images/")), (1, 4))
+        self.assertTrue(body.rstrip().endswith(":::"))
+        self.assertEqual(self.client.downloaded, ["a", "b", "c", "d"])  # the largest size, not the thumbnail
+        self.assertTrue(any("已加入 3 張到〈2026 日本旅行〉" in sent for _, sent in self.client.sent))
         self.assertIn("壓縮", self.last_reply())
         self.assertEqual(PendingPhoto.objects.count(), 0)
         version = Document.objects.get(pk=self.album.pk).versions.get(pk=Document.objects.get(pk=self.album.pk).current_version_id)
-        self.assertEqual((version.note, version.created_by), ("Telegram 上傳 3 張", self.admin))
+        self.assertIn(version.note, ("Telegram 上傳 1 張",))
+        self.assertEqual(version.created_by, self.admin)
 
     def test_files_keep_the_original_and_skip_the_compression_note(self):
         self.choose_album()
@@ -259,3 +289,36 @@ class UploadTests(TestCase):
         PendingPhoto.objects.create(link=self.link, group="g", file_id="x", message_id=1)
         PendingPhoto.objects.update(received_at=timezone.now() - timedelta(hours=2))
         self.assertEqual(uploads.prune(), 1)
+
+
+class BlockTests(TestCase):
+    P = ["![a](/api/images/1/)", "![b](/api/images/2/)"]
+
+    def test_new_block_at_the_end(self):
+        self.assertEqual(uploads.add_pictures("# 標題\n", self.P), "# 標題\n\n:::gallery\n![a](/api/images/1/)\n![b](/api/images/2/)\n:::\n")
+        self.assertTrue(uploads.add_pictures("# 標題", self.P, "masonry").count(":::gallery masonry"))
+
+    def test_into_the_last_block_before_text_after_it(self):
+        text = ":::gallery\n![x](/api/images/0/)\n:::\n\n:::gallery grid\n![y](/api/images/9/)\n:::\n\n後記\n"
+        result = uploads.add_pictures(text, self.P)
+        self.assertEqual(result.count(":::gallery"), 2)
+        self.assertIn("![y](/api/images/9/)\n![a](/api/images/1/)\n![b](/api/images/2/)\n:::\n\n後記", result)
+
+    def test_text_inside_the_block_stays_a_separate_paragraph(self):
+        result = uploads.add_pictures(":::gallery\n![y](/api/images/9/)\n\n說明文字\n:::\n", self.P)
+        self.assertIn("說明文字\n\n![a](/api/images/1/)", result)
+
+    def test_unclosed_block_and_code_fences(self):
+        self.assertEqual(uploads.add_pictures(":::gallery\n![y](/api/images/9/)", self.P),
+                         ":::gallery\n![y](/api/images/9/)\n![a](/api/images/1/)\n![b](/api/images/2/)\n:::\n")
+        fenced = "```\n:::gallery\n:::\n```\n"
+        self.assertEqual(uploads.add_pictures(fenced, self.P).count(":::gallery\n![a]"), 1)
+        self.assertTrue(uploads.add_pictures(fenced, self.P).startswith(fenced))
+        indented = "    :::gallery\n"
+        self.assertEqual(uploads.last_block(indented.split("\n")), None)
+
+    def test_relabel(self):
+        self.assertIsNone(uploads.relabel("# 沒有區塊\n", "grid"))
+        self.assertEqual(uploads.relabel(":::gallery\n:::\n", "grid"), ":::gallery grid\n:::\n")
+        self.assertIsNone(uploads.relabel(":::gallery grid\n:::\n", "grid"))
+        self.assertEqual(uploads.relabel(":::gallery grid\n:::\n", ""), ":::gallery\n:::\n")

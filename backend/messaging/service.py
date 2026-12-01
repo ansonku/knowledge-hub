@@ -262,6 +262,9 @@ class Messenger:
             uploads.wait_for(link, "album_name")
         elif data.startswith("album:"):
             uploads.choose(link, data.removeprefix("album:"))
+        elif data.startswith("layout:"):
+            document_id, _, key = data.removeprefix("layout:").partition(":")
+            uploads.set_layout(link, document_id, key)
 
     def stranger(self, sender, now=None):
         """Count it, answer once a day, store nothing it sent."""
