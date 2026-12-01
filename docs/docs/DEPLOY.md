@@ -81,7 +81,7 @@ sudo ./start.sh
 
 `compose.yaml` 和 `start.sh` 本身很少變動；有變動時 PR 說明會註明，重新下載（〈首次安裝〉步驟 2）即可。
 
-**更新到含 Telegram 通知的版本（C1）時**：`compose.yaml` 多了 `messenger` 服務，backend 多了 `TELEGRAM_BOT_TOKEN`，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。之後照〈Telegram 通知〉設定。
+**更新到含 Telegram 通知的版本（C1、C3）時**：`compose.yaml` 多了 `messenger` 服務（掛載 `documents/`），backend 多了 `TELEGRAM_BOT_TOKEN`，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。之後照〈Telegram 通知〉設定。
 
 **更新到含重設與網頁還原的版本（M7c）時**：`compose.yaml` 的 backend 多了 `state/` 的唯讀掛載、`start.sh` 多了 `reset` 並會建立 `state/`，所以這一次也要先重新下載兩個檔案，再執行 `sudo ./start.sh`。
 
@@ -334,12 +334,24 @@ token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_EN
 
 建議在 Telegram 開啟兩步驟驗證（設定 › 隱私與安全）。Telegram 帳號被盜時，在網站按「解除綁定」即可，不必登入 Telegram。
 
+### 用 Telegram 上傳相片到相簿
+
+已綁定的管理員傳相片給 bot，相片會加到相簿（呈現方式是「相簿」的 Markdown 文件）最後面，存成一個新版本。
+
+- **選相簿**：在 Telegram 傳 `/album`，點一本相簿；`/album 關鍵字` 用標題搜尋；按「新相簿…」再回覆名稱，會建立一本新相簿並切換過去。還沒選過時，用「系統 › 通知」設定的**預設相簿**。
+- **傳相片**：一次傳多張會合併成一個版本，bot 只回覆一次，附上相簿的連結。相片的說明文字會成為那張圖片的說明。
+- **畫質**：以「相片」方式傳送會被 Telegram 壓縮；要原圖請用「檔案」方式傳送（手機上選「檔案」，再選圖片）。
+- **限制**：只收相片（PNG、JPEG、GIF、WebP），影片請從網站上傳；每張 20 MB（Telegram 的限制），也套用網站的圖片上限與儲存空間；每人每天 200 張。
+- **管理中心**：「系統 › 通知」的「用 Telegram 上傳相片」可以關閉上傳、設定預設相簿，以及「新相簿…」建立在哪個集合（預設在第一次使用時自動建立「Telegram 上傳」集合）。
+- messenger 服務會寫入 `documents/`（和 backend 相同的使用者與權限），所以這個版本的 `compose.yaml` 多了這個掛載。
+
 ### 疑難排解
 
 - **「messenger 服務沒有回應」**：`sudo docker compose ps` 確認 `messenger` 有在執行；`sudo docker compose logs --tail 50 messenger` 看原因。重新執行 `sudo ./start.sh` 會重新啟動它。
 - **「Telegram 不接受這個 token」**：token 可能已被 `/revoke`，或複製不完整；在 BotFather 用 `/token` 取得目前的 token 再填一次。
 - **訊息一直是「重試中」**：NAS 連不到 Telegram。失敗會在 1、5、30 分鐘、2 小時、6 小時後重試，之後標為失敗。
 - **陌生人找到 bot**：只會收到一次「這個 bot 不對外開放」，傳的相片和文字都不會被下載或保存；管理中心只顯示則數。
+- **相片傳了沒反應**：bot 會在最後一張之後約 3 秒才處理（等同一組的其他相片）；超過一分鐘仍沒有回覆，看 messenger 的日誌。回覆「還沒有選相簿」時先用 `/album` 選一本。
 
 ## 上線驗收
 
@@ -353,6 +365,7 @@ token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_EN
 - 在管理中心按「立即備份」完成一份，`sudo ./start.sh backup-list` 看得到它；稽核紀錄有「建立備份」。
 - 匯出與匯入：`sudo ./start.sh backup-export <名稱> <NAS 上另一個資料夾>` 產生 tar 與 `.sha256`，`sha256sum -c` 通過；管理中心的「指令」對話框有還原與匯出兩組指令。（不要在正式站匯入或還原。）
 - Telegram 通知：建立正式用的 bot、在「系統 › 通知」填 token、綁定、送出測試通知並在手機上收到；用另一個 Telegram 帳號傳訊息給 bot，只得到一次「這個 bot 不對外開放」。
+- Telegram 上傳：用 `/album` 選或建立一本相簿，傳一張相片，確認相簿多了一個版本與這張圖片。
 - M7c：備份清單有「還原」按鈕、頁面最下方有「危險操作」；打開還原與重設對話框，確認要求名稱與重新驗證身分（不要在正式站送出）。`/maintenance/` 在沒有維護時會轉回首頁。
 
 ## 注意
