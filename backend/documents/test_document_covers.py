@@ -66,14 +66,14 @@ class DocumentCoverTests(ImageFixture):
         self.set_cover(cover["id"])
         self.publish(self.edit("# 文件\n\n一般文章的內容。\n"))
         card = next(row for row in self.as_user().get("/api/public/articles/").json()["results"] if str(row["document_id"]) == self.doc)
-        self.assertEqual(card["cover"], {"url": f"/api/images/{cover['id']}/thumb/", "count": None})
+        self.assertEqual(card["cover"], {"url": f"/api/images/{cover['id']}/thumb/", "count": None, "width": 800, "height": 500})
         self.assertIn("一般文章的內容", card["excerpt"])
         # An album keeps its picture count but shows the chosen cover instead of its first picture.
         first = self.uploaded(picture(size=(800, 500), color=(7, 7, 7)))
         Document.objects.filter(pk=self.doc).update(presentation=Document.Presentation.GALLERY)
         self.publish(self.edit(f":::gallery\n![a]({first['url']})\n:::\n"))
         card = next(row for row in self.as_user().get("/api/public/articles/").json()["results"] if str(row["document_id"]) == self.doc)
-        self.assertEqual(card["cover"], {"url": f"/api/images/{cover['id']}/thumb/", "count": 1})
+        self.assertEqual(card["cover"], {"url": f"/api/images/{cover['id']}/thumb/", "count": 1, "width": 800, "height": 500})
 
     def test_og_image_on_the_public_page(self):
         cover = self.uploaded(picture(size=(800, 500)))

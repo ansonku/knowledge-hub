@@ -61,6 +61,8 @@ class Document(models.Model):
     # P22: a picture of this document shown on cards (and as og:image when published). A document setting, not
     # part of any version. Cleared when the picture goes.
     cover_image = models.ForeignKey("DocumentImage", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # P29b: the part of the cover to show (cover_crop.py); null: automatic. Meaningless without a cover.
+    cover_crop = models.JSONField(null=True, blank=True)
     tags = models.ManyToManyField(Tag, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     current_version = models.ForeignKey("Version", null=True, on_delete=models.PROTECT, related_name="+")

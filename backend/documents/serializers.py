@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from .cover_crop import crop_url
 from .models import Category, Document, DocumentActivity, Tag, Version
 
 
@@ -74,7 +75,8 @@ class DocumentSerializer(serializers.ModelSerializer):
         if image is None:
             return None
         return {"id": str(image.pk), "url": f"/api/images/{image.pk}/", "thumb": f"/api/images/{image.pk}/thumb/",
-                "width": image.width, "height": image.height}
+                "width": image.width, "height": image.height, "crop": document.cover_crop,
+                "cropped": crop_url(image.pk, document.cover_crop) if document.cover_crop else None}
 
 
 class DocumentListSerializer(DocumentSerializer):
@@ -119,6 +121,12 @@ class BulkChange(serializers.Serializer):
         return data
 
 
+class CoverCrop(serializers.Serializer):
+    x = serializers.IntegerField(min_value=0)
+    y = serializers.IntegerField(min_value=0)
+    width = serializers.IntegerField(min_value=1)
+
+
 class DocumentMetadata(serializers.Serializer):
     title = serializers.CharField(max_length=240, required=False)
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all(), allow_null=True, required=False)
@@ -126,6 +134,7 @@ class DocumentMetadata(serializers.Serializer):
     presentation = serializers.ChoiceField(Document.Presentation.choices, required=False)
     gallery_layout = serializers.ChoiceField(Document.GalleryLayout.choices, required=False, allow_blank=True)
     cover_image = serializers.UUIDField(required=False, allow_null=True)
+    cover_crop = CoverCrop(required=False, allow_null=True)
 
 
 class VersionUpload(serializers.Serializer):

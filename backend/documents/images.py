@@ -32,6 +32,8 @@ from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
 from . import limits, quota, services, storage
+from .cover_crop import crop_height, crop_key
+from .covers import own_pictures
 from .image_sizes import sizes
 from .models import ArticlePublication, Document, DocumentImage, VersionImage
 
@@ -200,6 +202,7 @@ def collect_unused_images(*, dry_run=False):
         paths = [storage.root() / "images" / str(document) / f"{pk}.{fmt}" for pk, document, fmt, _ in victims]
         # P21a: their thumbnails go too.
         paths += [storage.root() / thumb_relative(document, pk) for pk, document, _, _ in victims]
+        paths += [path for pk, document, _, _ in victims for path in crop_files(document, pk)]
         transaction.on_commit(lambda: remove_files(paths))
     total = sum(row[3] for row in victims)
     logger.info("Removed %d unused images (%d bytes).", len(victims), total)
@@ -254,6 +257,16 @@ def document_image_sizes(request, document_id):
     """Every image of a document, including ones pasted but not saved yet (the split preview shows them)."""
     document = get_object_or_404(services.active_documents(), pk=document_id)
     return Response(sizes(DocumentImage.objects.filter(document=document)))
+
+
+@api_view(["GET"])
+@permission_classes([CanReadLibrary])
+def document_album_cover(request, document_id):
+    """P29b: the picture an album without a chosen cover shows on its card, so that its part can be chosen."""
+    document = get_object_or_404(services.active_documents(), pk=document_id)
+    text = Document.objects.filter(pk=document.pk).values_list("current_version__search_text", flat=True).first()
+    ids = own_pictures([(document.pk, text)])[document.pk]
+    return Response({"image": image_payload(DocumentImage.objects.get(pk=ids[0])) if ids else None})
 
 
 def image_payload(image):
@@ -313,6 +326,7 @@ def serve_image(request, image_id):
 
 # ---- P21a: thumbnails ------------------------------------------------------------------------------
 THUMB_WIDTH = 480
+COVER_WIDTH = 640  # a card on a high-density screen
 THUMB_QUALITY = 80
 
 
@@ -322,7 +336,24 @@ def thumb_relative(document_id, image_id):
 
 def make_thumbnail(image):
     """A 480 px wide WebP of an image (never enlarged; the first frame of an animation), written once."""
-    destination = storage.root() / thumb_relative(image.document_id, image.pk)
+    return write_webp(image, storage.root() / thumb_relative(image.document_id, image.pk), THUMB_WIDTH)
+
+
+def crop_files(document_id, image_id):
+    return list((storage.root() / f"images/{document_id}/thumbs").glob(f"{image_id}.cover-*.webp"))
+
+
+def cover_path(document_id, image_id, crop):
+    return storage.root() / f"images/{document_id}/thumbs/{image_id}.cover-{crop_key(crop)}.webp"
+
+
+def make_cover(image, crop):
+    """P29b: the chosen part of a cover, cut from the original so that it stays sharp."""
+    x, y, width = crop["x"], crop["y"], crop["width"]
+    return write_webp(image, cover_path(image.document_id, image.pk, crop), COVER_WIDTH, (x, y, x + width, y + crop_height(width)))
+
+
+def write_webp(image, destination, max_width, box=None):
     if destination.is_file():
         return destination
     folder = destination.parent
@@ -330,8 +361,10 @@ def make_thumbnail(image):
     with Image.open(storage.root() / image.path) as source:
         source.seek(0)
         frame = source.convert("RGBA" if source.mode in ("RGBA", "LA", "P") else "RGB")
-        if frame.width > THUMB_WIDTH:
-            frame = frame.resize((THUMB_WIDTH, max(1, round(frame.height * THUMB_WIDTH / frame.width))), Image.Resampling.LANCZOS)
+        if box:
+            frame = frame.crop(box)
+        if frame.width > max_width:
+            frame = frame.resize((max_width, max(1, round(frame.height * max_width / frame.width))), Image.Resampling.LANCZOS)
         buffer = io.BytesIO()
         frame.save(buffer, "WEBP", quality=THUMB_QUALITY, method=4)
     # Two readers asking at once both write a whole file; the rename makes either one the result.
@@ -351,15 +384,36 @@ def serve_thumbnail(request, image_id):
     image = DocumentImage.objects.select_related("document").filter(pk=image_id).first()
     if image is None or not can_read(request.user, image):
         raise Http404
+    return small_picture(image, lambda: make_thumbnail(image))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def serve_cover(request, image_id):
+    """P29b: the part its document shows. Only the saved part exists: the address cannot ask for another."""
+    image = DocumentImage.objects.select_related("document").filter(pk=image_id).first()
+    if image is None or not can_read(request.user, image):
+        raise Http404
+    document = image.document
+    if document.cover_image_id != image.pk or not document.cover_crop:
+        raise Http404
+    return small_picture(image, lambda: make_cover(image, document.cover_crop))
+
+
+def small_picture(image, make):
     try:
-        path, content_type = make_thumbnail(image), "image/webp"
+        path, content_type = make(), "image/webp"
     except FileNotFoundError:
         raise Http404 from None
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
         # A picture Pillow cannot shrink: send the original rather than nothing.
         logger.exception("Could not make a thumbnail for image %s.", image.pk)
         path, content_type = storage.root() / image.path, CONTENT_TYPES[image.format]
-    response = FileResponse(path.open("rb"), content_type=content_type)
+    try:
+        handle = path.open("rb")
+    except FileNotFoundError:  # removed since: the cover was just changed
+        raise Http404 from None
+    response = FileResponse(handle, content_type=content_type)
     response["Content-Disposition"] = 'inline; filename="thumbnail.webp"'
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "default-src 'none'; sandbox"

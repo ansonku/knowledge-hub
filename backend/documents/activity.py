@@ -44,6 +44,8 @@ def record_metadata(document, actor, before):
     if before["cover_image"] != document.cover_image_id:
         # P22: which picture is not meaningful in the feed; whether a cover was set, changed or removed is.
         changes["cover"] = {"from": bool(before["cover_image"]), "to": bool(document.cover_image_id)}
+    elif before["cover_crop"] != document.cover_crop:
+        changes["cover_crop"] = {"from": bool(before["cover_crop"]), "to": bool(document.cover_crop)}  # P29b
     tags = {tag.pk: tag.name for tag in document.tags.all()}
     added = sorted(name for pk, name in tags.items() if pk not in before["tags"])
     removed = sorted(name for pk, name in before["tags"].items() if pk not in tags)
@@ -62,4 +64,5 @@ def metadata_snapshot(document):
         "presentation": document.presentation,
         "gallery_layout": document.gallery_layout,
         "cover_image": document.cover_image_id,
+        "cover_crop": document.cover_crop,
     }

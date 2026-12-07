@@ -27,7 +27,11 @@ export type DocumentDetails = {
   presentation: 'article' | 'gallery'
   gallery_layout: string
   /** P22: the picture shown on cards and as og:image (one of the document's own pictures). */
-  cover_image: { id: string; url: string; thumb: string; width: number; height: number } | null
+  cover_image: {
+    id: string; url: string; thumb: string; width: number; height: number
+    /** P29b: the part cards show and its picture; null when automatic. */
+    crop: { x: number; y: number; width: number } | null; cropped: string | null
+  } | null
   preview_available?: boolean
   /** P27: an admin's choice for HTML documents, and whether the site runs interactive ones at all. */
   html_mode: 'static' | 'interactive'
