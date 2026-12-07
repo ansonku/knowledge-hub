@@ -8,7 +8,7 @@ Read `docs/PRD.md`, `docs/ARCHITECTURE.md`, and `docs/IMPLEMENTATION_PLAN.md` be
 - Never auto-match versions by filename. Preserve immutable historical files; restoration creates a new version.
 - Treat uploaded HTML as untrusted executable content. Do not render unsandboxed on the main site; preserve iframe and HTTP CSP sandbox. Do not assert same-origin preview is safe without the documented public deployment security gate.
 - Never log secrets, MFA seeds, recovery codes, raw OAuth tokens, session cookies, or activation tokens. Keep credentials out of repository.
-- Never invent NAS paths or assume cloudflared is in Docker; verify actual UGOS Pro environment before deployment.
+- Never invent NAS paths or assume cloudflared is in Docker; verify actual NAS environment before deployment.
 - Before each milestone, provide a brief plan. After changes, list files changed, migrations, test results, and outstanding risks.
 - If an architectural ambiguity affects security or data loss, stop and ask for a decision instead of guessing.
 

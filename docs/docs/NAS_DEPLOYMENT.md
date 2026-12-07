@@ -6,7 +6,7 @@
 
 ## 目標
 
-把知識中心部署到 NAS（UGOS Pro，Debian 12），透過主機上既有的 cloudflared，以 `https://hub.sharegram.cc` 對外服務。NAS 上只放一個 `compose.yaml`、一個 `.env` 和一個 `start.sh`：第一次執行 `start.sh` 就完成安裝，之後每次更新也只執行它。
+把知識中心部署到 NAS，透過主機上既有的 cloudflared，以 `https://hub.example.org` 對外服務。NAS 上只放一個 `compose.yaml`、一個 `.env` 和一個 `start.sh`：第一次執行 `start.sh` 就完成安裝，之後每次更新也只執行它。
 
 ## 做法：預先建好的映像檔
 
@@ -23,7 +23,7 @@
 
 ## NAS 目錄配置
 
-所有東西放在同一個資料夾，例如 UGOS Pro 慣用的 `/volume1/docker/<應用名稱>`。compose 檔裡的路徑都是相對於這個資料夾：
+所有東西放在同一個資料夾，例如 `/path/to/knowledge-hub`。compose 檔裡的路徑都是相對於這個資料夾：
 
 ```
 <資料夾>/
@@ -94,7 +94,7 @@
 這些由部署者自己完成，帳號密碼不經過開發機或 repo：
 
 - GitHub：第一次發布映像檔後，把兩個 GHCR 套件設為公開（套件預設是私人的）。
-- Cloudflare 後台：在 tunnel 新增 `hub.sharegram.cc → http://localhost:18080` 的路由。
+- Cloudflare 後台：在 tunnel 新增 `hub.example.org → http://localhost:18080` 的路由。
 - Google Cloud Console：加上正式的 OAuth redirect URI。
 - NAS 的 `.env`：填入 SMTP 與 Google OAuth 的帳號密碼。
 
