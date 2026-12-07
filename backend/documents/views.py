@@ -578,7 +578,8 @@ class TagViewSet(TaxonomyViewSet):
     serializer_class = TagSerializer
 
     def get_queryset(self):
-        return Tag.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        return counted.order_by(*Tag._meta.ordering)
 
     @action(detail=False, methods=["post"], permission_classes=[IsAdmin])
     def merge(self, request):

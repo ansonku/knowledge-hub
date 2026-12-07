@@ -53,6 +53,12 @@ class TagMergeTests(TransactionTestCase):
         self.assertEqual(counts, {"api": 2, "API 設計": 1, "介面": 0})
         self.assertEqual(self.client.get(f"/api/documents/{first}/").json()["tags"], [{"id": str(self.a.pk), "name": "api"}])
 
+    def test_tags_are_listed_by_name(self):
+        for name in ("zeta", "beta", "mu", "alpha", "kappa"):
+            Tag.objects.create(name=name)
+        listed = [row["name"] for row in self.client.get("/api/tags/").json()]
+        self.assertEqual(listed, list(Tag.objects.order_by("name", "id").values_list("name", flat=True)))
+
     def test_only_admins_can_merge(self):
         document = self.upload(b"one", self.a)
         for user in (None, self.viewer, self.editor):
