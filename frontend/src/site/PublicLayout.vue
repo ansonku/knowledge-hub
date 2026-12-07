@@ -122,12 +122,14 @@ watch(() => route.fullPath, () => { drawerOpen.value = false })
   min-height: 4rem; padding: 0 var(--ui-space-5); box-sizing: border-box; border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg-surface);
 }
-.brand { flex: none; display: flex; align-items: center; gap: .625rem; min-width: calc(var(--portal-nav) - var(--ui-space-5) - var(--ui-space-5)); color: var(--ui-text); text-decoration: none; }
-.brand-mark { display: grid; color: var(--ui-accent); }
+/* The search box takes the space that is left, at least 12rem; only then is a long site name cut short. (Letting both
+   shrink takes a fraction of a pixel from the name, which is enough for an ellipsis.) */
+.brand { flex: 0 1 auto; display: flex; align-items: center; gap: .625rem; min-width: calc(var(--portal-nav) - var(--ui-space-5) - var(--ui-space-5)); color: var(--ui-text); text-decoration: none; }
+.brand-mark { flex: none; display: grid; color: var(--ui-accent); }
 .portal-tag { flex: none; padding: 1px .5rem; border-radius: var(--ui-radius-pill); background: var(--ui-accent-soft); color: var(--ui-accent-on-soft); font-size: var(--ui-text-xs); font-weight: 600; }
-.brand-name { font-weight: 700; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-name { min-width: 0; font-weight: 700; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search {
-  flex: 1 1 20rem; max-width: 35rem; display: flex; align-items: center; gap: var(--ui-space-2); height: 2.5rem; padding: 0 var(--ui-space-3);
+  flex: 1000 0 12rem; min-width: 0; max-width: 35rem; display: flex; align-items: center; gap: var(--ui-space-2); height: 2.5rem; padding: 0 var(--ui-space-3);
   border: 1px solid var(--ui-border-strong); border-radius: .625rem; background: var(--ui-bg-subtle); color: var(--ui-text-muted); box-sizing: border-box;
 }
 .search:focus-within { border-color: var(--ui-accent); box-shadow: var(--ui-focus-ring); background: var(--ui-bg-surface); }
@@ -160,6 +162,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--ui-border-strong); border-radius
 .scrim { display: none; }
 
 @media (max-width: 1000px) {
+  .topbar { gap: var(--ui-space-3); padding: 0 var(--ui-space-4); }
   .menu { display: grid; }
   .brand { width: auto; min-width: 0; }
   .search kbd { display: none; }
@@ -170,13 +173,15 @@ kbd { padding: 1px 6px; border: 1px solid var(--ui-border-strong); border-radius
   .drawer-open .side { transform: none; visibility: visible; }
   .scrim { display: block; position: fixed; z-index: 40; inset: 0; background: rgb(16 24 40 / .4); }
 }
-@media (max-width: 640px) {
+/* Small tablets and phones: keep one action in the member portal's top bar. */
+@media (max-width: 860px) {
+  .member-link.secondary { display: none; }
+}
+@media (max-width: 700px) {
   .topbar { flex-wrap: wrap; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-3); }
   .search { order: 10; flex: 1 1 100%; max-width: none; }
   .brand-name { max-width: 10rem; }
   .member-link { padding: 0 .75rem; }
-  /* Phones: keep one action in the member portal's top bar. */
-  .member-link.secondary { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
 </style>
