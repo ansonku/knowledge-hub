@@ -64,9 +64,14 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 
 ## 更新
 
+先切換到安裝時的資料夾，再執行：
+
 ```
+cd <資料夾>
 sudo ./start.sh
 ```
+
+在別的資料夾執行時，`start.sh` 會停止並顯示網站的資料夾，不會變更任何東西（`status` 和 `stop` 不受限制）。要把網站搬到另一個資料夾，先在原本的資料夾執行 `sudo ./start.sh stop`，搬移整個資料夾（包含 `.env`）後再執行 `sudo ./start.sh`。
 
 每次執行的順序：
 
@@ -80,6 +85,8 @@ sudo ./start.sh
 可以在 Dockge 裡看這個 stack 的狀態和日誌，但更新請用 `start.sh`，因為 Dockge 的更新按鈕不會先匯出資料庫。
 
 `compose.yaml` 和 `start.sh` 本身很少變動；有變動時 PR 說明會註明，重新下載（〈首次安裝〉步驟 2）即可。
+
+**`start.sh` 加上資料夾檢查（2026-12-07）**：重新下載 `start.sh` 才會有這個檢查，`compose.yaml` 沒有變動。下載前先切換到安裝時的資料夾。
 
 **更新到含 Telegram 通知的版本（C1、C3）時**：`compose.yaml` 多了 `messenger` 服務（掛載 `documents/`），backend 多了 `TELEGRAM_BOT_TOKEN`，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。之後照〈Telegram 通知〉設定。
 

@@ -30,6 +30,25 @@ compose_version=$(docker compose version --short 2>/dev/null | sed 's/^v//') || 
     || die "docker compose $compose_version 太舊，需要 v$MIN_COMPOSE 以上"
 
 compose() { docker compose --project-directory "$here" -f "$here/compose.yaml" "$@"; }
+
+# The project name is fixed in compose.yaml, so running a copy of this script in another folder would take over the
+# running site's containers and start them on that folder's empty data. Stop before creating anything.
+# `status` and `stop` stay available everywhere: neither touches data, and stop is the way out after moving the folder.
+check_folder() {
+    local folders other
+    folders=$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-knowledge-hub}" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}') || die "無法查詢 Docker 容器，什麼都沒有變更"
+    while read -r other; do
+        [[ -z $other || $other == "$here" || $other -ef $here ]] && continue
+        echo "start.sh: Knowledge Hub 已經在另一個資料夾安裝，什麼都沒有變更。" >&2
+        echo "  目前的資料夾：$here" >&2
+        echo "  網站的資料夾：$other" >&2
+        echo "  更新或管理網站，請到那個資料夾執行：cd '$other' && sudo ./start.sh" >&2
+        echo "  如果是刻意把整個資料夾搬到這裡（postgres/、documents/、.env 都在），先執行 sudo ./start.sh stop，再執行一次。" >&2
+        exit 1
+    done <<<"$folders"
+}
+
 env_value() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1; }
 
 random_hex() {  # bytes
@@ -564,6 +583,11 @@ site_reset() {
     fi
     echo "    重設前的檔案保留在 $restore_kept/；確認不需要後可以刪除：sudo rm -rf $restore_kept"
 }
+
+case ${1:-start} in
+status | stop) ;;
+*) check_folder ;;
+esac
 
 case ${1:-start} in
 start) start ;;

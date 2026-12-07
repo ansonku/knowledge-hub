@@ -112,6 +112,14 @@ jobs:
           grep -q "^commit: *${GITHUB_SHA::12}$" status.txt
           sudo ./start.sh
           sudo sh -c 'ls backups/pre-deploy-*.sql.gz'
+          # A copy in another folder must not take over the running site, nor create anything.
+          wrong="$RUNNER_TEMP/wrong"
+          mkdir "$wrong"
+          cp compose.yaml start.sh "$wrong/"
+          (cd "$wrong" && sudo HUB_PUBLIC_ORIGIN=https://hub.example.test ./start.sh) 2> wrong.txt && exit 1 || true
+          grep -qF "網站的資料夾：$dir" wrong.txt
+          [ "$(ls -A "$wrong" | wc -l)" = 2 ]
+          curl -fsS http://127.0.0.1:18080/api/health
           # C1: the messenger runs without a token and reports in (it waits for one to be set).
           sudo docker compose ps --status running -q messenger | grep -q .
           sleep 20
