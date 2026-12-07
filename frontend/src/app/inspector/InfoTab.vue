@@ -11,6 +11,8 @@ import { useTaxonomy } from '../../stores/taxonomy'
 import type { DocumentDetails } from '../composables/useDocument'
 import { formatLabel, longDateTime } from '../types'
 import { GALLERY_LAYOUTS, LAYOUT_LABELS } from '../../gallery'
+import CoverDialog from './CoverDialog.vue'
+import { cropHeight, type CoverCrop } from './coverCrop'
 
 const props = defineProps<{ document: DocumentDetails; editable: boolean }>()
 const emit = defineEmits<{ updated: [document: Partial<DocumentDetails>] }>()
@@ -30,7 +32,7 @@ watch(() => props.document, document => {
   tags.value = document.tags.map(tag => tag.id)
 }, { immediate: true })
 
-async function patch(payload: { category?: string | null; tags?: string[]; presentation?: string; gallery_layout?: string; cover_image?: string | null }) {
+async function patch(payload: { category?: string | null; tags?: string[]; presentation?: string; gallery_layout?: string; cover_image?: string | null; cover_crop?: CoverCrop | null }) {
   saving.value = true
   try {
     const saved = await api<DocumentDetails>(`/api/documents/${props.document.id}/`, 'PATCH', payload)
@@ -39,10 +41,12 @@ async function patch(payload: { category?: string | null; tags?: string[]; prese
       presentation: saved.presentation, gallery_layout: saved.gallery_layout, cover_image: saved.cover_image,
     })
     toast.add({ severity: 'success', summary: '已更新文件資料', life: 2500 })
+    return true
   } catch (cause) {
     category.value = props.document.category
     tags.value = props.document.tags.map(tag => tag.id)
     toast.add({ severity: 'error', summary: '無法更新', detail: cause instanceof Error ? cause.message : '', life: 5000 })
+    return false
   } finally {
     saving.value = false
   }
@@ -158,6 +162,61 @@ async function uploadCover(file: File) {
   }
 }
 
+// ---- P29b: automatic, or the part the author chose ---------------------------------------------------
+const coverShown = computed(() => {
+  const cover = props.document.cover_image
+  if (!cover) return null
+  return cover.crop && cover.cropped
+    ? { src: cover.cropped, width: cover.crop.width, height: cropHeight(cover.crop.width) }
+    : { src: cover.thumb, width: cover.width, height: cover.height }
+})
+const coverMode = computed(() => props.document.cover_image?.crop ? 'custom' : 'auto')
+/** An album without a chosen cover shows its first picture; choosing a part of it makes it the cover. */
+const canAdjust = computed(() => Boolean(props.document.cover_image) || props.document.presentation === 'gallery')
+type Adjustable = { id: string; url: string; width: number; height: number; crop: CoverCrop | null }
+const adjusted = ref<Adjustable | null>(null)
+const adjusting = ref(false)
+const openingAdjust = ref(false)
+
+async function adjustCover() {
+  if (openingAdjust.value) return
+  const document = props.document.id
+  let image: Adjustable | null = props.document.cover_image
+  if (!image) {
+    openingAdjust.value = true
+    try {
+      const first = (await api<{ image: Omit<Adjustable, 'crop'> | null }>(`/api/documents/${document}/album-cover/`)).image
+      image = first && { ...first, crop: null }
+    } catch (cause) {
+      toast.add({ severity: 'error', summary: '無法調整封面', detail: cause instanceof Error ? cause.message : '', life: 5000 })
+      return
+    } finally {
+      openingAdjust.value = false
+    }
+    if (document !== props.document.id) return
+    if (!image) {
+      toast.add({ severity: 'warn', summary: '相簿還沒有圖片', detail: '請先加入圖片，或上傳一張封面。', life: 4000 })
+      return
+    }
+  }
+  adjusted.value = image
+  adjusting.value = true
+}
+// The choice shows what is saved: picking 自訂範圍 opens the dialog, and only 套用 changes it.
+function changeCoverMode(event: Event, value: 'auto' | 'custom') {
+  event.preventDefault()
+  if (value === coverMode.value) return
+  if (value === 'custom') void adjustCover()
+  else void patch({ cover_crop: null })
+}
+async function applyCover(crop: CoverCrop | null) {
+  if (!adjusted.value) return
+  // Automatic on an album without a chosen cover is what it already has: nothing to save.
+  if (!crop && !props.document.cover_image) adjusting.value = false
+  else if (await patch({ cover_image: adjusted.value.id, cover_crop: crop })) adjusting.value = false
+}
+watch(() => props.document.id, () => { adjusting.value = false })
+
 function sizeLabel(size?: number) {
   if (!size) return ''
   return size >= 1024 * 1024 ? `${(size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`
@@ -189,14 +248,12 @@ function sizeLabel(size?: number) {
         <div v-if="editable" class="cover-drop" :class="{ dragging, empty: !document.cover_image, busy: uploadingCover }" tabindex="0"
           role="group" :aria-label="`封面：${document.cover_image ? '已設定' : coverHint}按 Ctrl+V 貼上圖片，或把圖片拖到這裡。`"
           @paste="pasteCover" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropCover">
-          <CoverPicture v-if="document.cover_image" :src="document.cover_image.thumb" :width="document.cover_image.width" :height="document.cover_image.height"
-            alt="目前的封面" class="cover-preview" />
+          <CoverPicture v-if="coverShown" v-bind="coverShown" alt="目前的封面" class="cover-preview" />
           <span v-else class="muted cover-hint">{{ coverHint }}</span>
           <span class="drop-hint" aria-hidden="true">{{ uploadingCover ? '上傳中…' : dragging ? '放開以設為封面' : 'Ctrl+V 貼上或拖入圖片' }}</span>
         </div>
         <template v-else>
-          <CoverPicture v-if="document.cover_image" :src="document.cover_image.thumb" :width="document.cover_image.width" :height="document.cover_image.height"
-            alt="目前的封面" class="cover-preview" />
+          <CoverPicture v-if="coverShown" v-bind="coverShown" alt="目前的封面" class="cover-preview" />
           <span v-else class="muted cover-hint">{{ coverHint }}</span>
         </template>
         <div v-if="editable" class="cover-actions">
@@ -208,6 +265,17 @@ function sizeLabel(size?: number) {
           </button>
           <button v-if="document.cover_image" type="button" class="link-button danger" :disabled="saving" @click="chooseCover(null)">移除</button>
           <input ref="coverInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden @change="chooseFile">
+        </div>
+        <div v-if="editable && canAdjust" class="cover-modes" role="radiogroup" aria-label="封面的顯示方式">
+          <label :class="{ on: coverMode === 'auto' }">
+            <input type="radio" name="cover-mode" value="auto" :checked="coverMode === 'auto'" :disabled="saving" @click="changeCoverMode($event, 'auto')">
+            <span><strong>自動</strong><small>盡量顯示整張，空的地方用模糊背景</small></span>
+          </label>
+          <label :class="{ on: coverMode === 'custom' }">
+            <input type="radio" name="cover-mode" value="custom" :checked="coverMode === 'custom'" :disabled="saving || openingAdjust" @click="changeCoverMode($event, 'custom')">
+            <span><strong>自訂範圍</strong><small>自己選要顯示的區域，比例 4:3</small></span>
+          </label>
+          <button v-if="coverMode === 'custom'" type="button" class="link-button" :disabled="saving" @click="adjustCover">調整範圍…</button>
         </div>
         <div v-if="picking" class="cover-picker" role="group" aria-label="挑選封面">
           <p v-if="loadingPictures" class="muted">載入圖片中…</p>
@@ -253,7 +321,7 @@ function sizeLabel(size?: number) {
       <dt>更新時間</dt>
       <dd><time :datetime="document.updated_at">{{ longDateTime(document.updated_at) }}</time></dd>
     </dl>
-
+    <CoverDialog :visible="adjusting" :image="adjusted" :saving="saving" @close="adjusting = false" @apply="applyCover" />
   </div>
 </template>
 
@@ -285,6 +353,12 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .link-button { padding: 0; border: 0; background: none; color: var(--ui-accent); font: inherit; font-size: var(--ui-text-sm); font-weight: 600; cursor: pointer; }
 .link-button:disabled { opacity: .5; cursor: default; }
 .link-button.danger { color: var(--ui-danger); }
+.cover-modes { display: grid; gap: var(--ui-space-2); justify-items: start; }
+.cover-modes label { display: flex; gap: var(--ui-space-2); width: 100%; box-sizing: border-box; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); cursor: pointer; }
+.cover-modes label.on { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+.cover-modes input { flex: none; margin: .2rem 0 0; accent-color: var(--ui-accent); }
+.cover-modes label > span { display: grid; min-width: 0; font-size: var(--ui-text-sm); }
+.cover-modes small { color: var(--ui-text-secondary); font-size: var(--ui-text-xs); }
 .cover-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: var(--ui-space-2); }
 .cover-picker p { grid-column: 1 / -1; margin: 0; font-size: var(--ui-text-sm); }
 .cover-choice { padding: 0; aspect-ratio: 1; border: 2px solid transparent; border-radius: var(--ui-radius-sm); background: var(--ui-bg-muted); overflow: hidden; cursor: pointer; }

@@ -13,7 +13,7 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from users.models import User
 from users.permissions import ensure_admin_mfa, has_role
 
-from . import activity, limits, quota, search, storage
+from . import activity, cover_crop, limits, quota, search, storage
 from .models import ArticlePublication, Document, DocumentImage, DocumentTrashAudit, Tag, Version, VersionRestoreAudit
 from .publication import withdraw_publication
 
@@ -157,13 +157,27 @@ def change_document(actor, document_id, data=None):
             cover = data["cover_image"]
             if cover is not None and not DocumentImage.objects.filter(pk=cover, document=document).exists():
                 raise ValidationError({"cover_image": "封面只能使用這份文件的圖片。"})
+            if cover != document.cover_image_id:
+                document.cover_crop = None  # P29b: a part of one picture means nothing on another
             document.cover_image_id = cover
+        if "cover_crop" in data:
+            crop = data["cover_crop"]
+            if crop is not None:
+                image = DocumentImage.objects.filter(pk=document.cover_image_id).first()
+                if image is None:
+                    raise ValidationError({"cover_crop": "請先設定封面。"})
+                crop = cover_crop.checked(crop, image)
+            document.cover_crop = crop
+        if before["cover_crop"] and before["cover_image"] and (before["cover_image"], before["cover_crop"]) != (document.cover_image_id, document.cover_crop):
+            from . import images
+            stale = images.cover_path(document.pk, before["cover_image"], before["cover_crop"])
+            transaction.on_commit(lambda: images.remove_files([stale]))
         fields = [field for field in ("title", "category", "presentation", "gallery_layout") if field in data]
         for field in fields:
             setattr(document, field, data[field])
         if "tags" in data:
             document.tags.set(data["tags"])
-        document.save(update_fields=[*fields, *(["cover_image"] if "cover_image" in data else []), "updated_at"])
+        document.save(update_fields=[*fields, *(["cover_image", "cover_crop"] if {"cover_image", "cover_crop"} & data.keys() else []), "updated_at"])
         activity.record_metadata(document, actor, before)
     return document
 

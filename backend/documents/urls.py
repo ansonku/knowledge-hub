@@ -51,6 +51,8 @@ urlpatterns = [
     path("documents/<uuid:document_id>/images/", images.upload_image),
     path("images/<uuid:image_id>/", images.serve_image),
     path("images/<uuid:image_id>/thumb/", images.serve_thumbnail),
+    path("images/<uuid:image_id>/cover/", images.serve_cover),
+    path("documents/<uuid:document_id>/album-cover/", images.document_album_cover),
     path("documents/<uuid:document_id>/image-sizes/", images.document_image_sizes),
     path("documents/<uuid:document_id>/links/", links.document_links),
     path("documents/resolve/", links.resolve_links),
