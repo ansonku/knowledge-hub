@@ -12,6 +12,7 @@ const paths = {
   upload: 'M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
   download: 'M12 4v12M7 11l5 5 5-5M4 20h16',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   chevronDown: 'M6 9l6 6 6-6',
   chevronUp: 'M6 15l6-6 6 6',
@@ -66,7 +67,7 @@ withDefaults(defineProps<{ name: IconName; size?: number; filled?: boolean }>(),
 
 <template>
   <svg :width="size" :height="size" viewBox="0 0 24 24" :fill="filled ? 'currentColor' : 'none'" stroke="currentColor"
-    :stroke-width="name === 'more' ? 3 : 1.9" stroke-linecap="round" stroke-linejoin="round"
+    :stroke-width="name === 'more' || name === 'grip' ? 3 : 1.9" stroke-linecap="round" stroke-linejoin="round"
     aria-hidden="true" focusable="false" class="ui-icon">
     <path :d="paths[name]" />
   </svg>

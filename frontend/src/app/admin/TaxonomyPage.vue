@@ -13,6 +13,7 @@ import { useSession } from '../../stores/session'
 import { useTaxonomy, type CategoryNode } from '../../stores/taxonomy'
 import { useWorkspace } from '../../stores/workspace'
 import UiIcon from '../components/UiIcon.vue'
+import CollectionTree from './CollectionTree.vue'
 import type { TagItem } from '../types'
 import { useSite } from '../../stores/site'
 import { collectionEditor, editCollection, newCollection } from '../collectionEditor'
@@ -26,7 +27,6 @@ const workspace = useWorkspace()
 const confirm = useConfirm()
 const toast = useToast()
 
-const markOf = (name: string) => Array.from(name)[0]?.toUpperCase() ?? '?'
 const failure = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback
 async function refresh() {
   await taxonomy.load()
@@ -201,31 +201,8 @@ watch(() => route.query.new, value => {
           </div>
           <Button size="small" @click="openCollection()"><UiIcon name="plus" :size="15" /><span>新增集合</span></Button>
         </div>
-        <ul v-if="taxonomy.tree.length" class="tree">
-          <li v-for="node in taxonomy.tree" :key="node.id" class="node" :class="{ fresh: fresh === node.id }" :data-collection="node.id"
-            :style="{ '--depth': node.depth }">
-            <span class="ui-col-mark mark" :class="`ui-col-${node.color || 'gray'}`" aria-hidden="true">{{ markOf(node.name) }}</span>
-            <div class="node-text">
-              <RouterLink :to="{ name: 'app-collection', params: { id: node.id } }" class="node-name">{{ node.name }}</RouterLink>
-              <span v-if="node.description" class="node-desc">{{ node.description }}</span>
-            </div>
-            <span class="count" :title="`直接收錄 ${node.document_count ?? 0} 份，含子集合共 ${taxonomy.totalOf(node.id)} 份`">
-              {{ taxonomy.totalOf(node.id) }} 份
-            </span>
-            <div class="row-actions">
-              <button type="button" class="icon-button" :aria-label="`在「${node.name}」下新增子集合`" title="新增子集合" @click="openCollection(undefined, node.id)">
-                <UiIcon name="plus" :size="16" />
-              </button>
-              <button type="button" class="icon-button" :aria-label="`編輯「${node.name}」`" title="編輯" @click="openCollection(node)">
-                <UiIcon name="edit" :size="16" />
-              </button>
-              <button type="button" class="icon-button danger" :aria-label="`刪除「${node.name}」`"
-                :title="deleteBlocker(node) || '刪除'" :disabled="Boolean(deleteBlocker(node))" @click="removeCollection(node)">
-                <UiIcon name="trash" :size="16" />
-              </button>
-            </div>
-          </li>
-        </ul>
+        <CollectionTree v-if="taxonomy.tree.length" :fresh="fresh" :delete-blocker="deleteBlocker"
+          @create="parent => openCollection(undefined, parent)" @edit="openCollection" @remove="removeCollection" />
         <p v-else class="empty">還沒有集合。</p>
       </section>
 
@@ -320,17 +297,8 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .card-head .p-button { gap: var(--ui-space-1); }
 h2 { margin: 0; font-size: 1rem; }
 .card-sub { margin: 2px 0 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
-.tree, .tags { list-style: none; margin: 0; padding: var(--ui-space-2) 0; }
-.node.fresh { animation: fresh-row 2.6s ease-out; }
-@keyframes fresh-row { from, 40% { background: var(--ui-accent-soft); } to { background: transparent; } }
-@media (prefers-reduced-motion: reduce) { .node.fresh { animation: none; background: var(--ui-accent-soft); } }
-.node { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-2) calc(var(--ui-space-5) + var(--depth) * 1.5rem); }
-.node:hover, .tag-row:hover { background: var(--ui-bg-subtle); }
-.mark { width: 1.75rem; height: 1.75rem; font-size: .8125rem; }
-.node-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.node-name { color: var(--ui-text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.node-name:hover { color: var(--ui-accent); text-decoration: underline; }
-.node-desc { color: var(--ui-text-muted); font-size: var(--ui-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags { list-style: none; margin: 0; padding: var(--ui-space-2) 0; }
+.tag-row:hover { background: var(--ui-bg-subtle); }
 .count { flex: none; color: var(--ui-text-muted); font-size: var(--ui-text-sm); white-space: nowrap; }
 .count.link { color: var(--ui-accent); text-decoration: none; }
 .count.link:hover { text-decoration: underline; }
@@ -368,8 +336,6 @@ h2 { margin: 0; font-size: 1rem; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  .node { padding-left: calc(var(--ui-space-4) + var(--depth) * 1rem); padding-right: var(--ui-space-2); }
-  .node-desc { display: none; }
   .tag-row { padding-left: var(--ui-space-4); padding-right: var(--ui-space-2); }
 }
 </style>

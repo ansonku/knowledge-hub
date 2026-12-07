@@ -22,6 +22,34 @@ export const useTaxonomy = defineStore('taxonomy', () => {
     loaded.value = true
   }
 
+  // P28: one move at a time, in the order they were made; only the last answer replaces what is on screen.
+  let moves: Promise<unknown> = Promise.resolve()
+  let waiting = 0
+  /** Put a collection under `parent`, in front of `before` (null: last). Shown at once; if refused, reloaded and thrown. */
+  function move(id: string, parent: string | null, before: string | null) {
+    const moved = byId(id)
+    if (moved) {
+      const rest = categories.value.filter(category => category.id !== id)
+      const index = before ? rest.findIndex(category => category.id === before) : -1
+      rest.splice(index < 0 ? rest.length : index, 0, { ...moved, parent })
+      categories.value = rest
+    }
+    waiting += 1
+    const request = moves.then(async () => {
+      try {
+        const next = await api<Category[]>(`/api/categories/${id}/move/`, 'POST', { parent, before })
+        if (waiting === 1) categories.value = next
+      } catch (cause) {
+        await load().catch(() => undefined)
+        throw cause
+      } finally {
+        waiting -= 1
+      }
+    })
+    moves = request.catch(() => undefined)
+    return request
+  }
+
   /** Depth-first, sorted as the API returns them within each parent. */
   const tree = computed<CategoryNode[]>(() => {
     const nodes: CategoryNode[] = []
@@ -69,5 +97,5 @@ export const useTaxonomy = defineStore('taxonomy', () => {
 
   const pathLabel = (id: string | null | undefined) => pathOf(id).map(item => item.name).join(' / ') || '未分類'
 
-  return { categories, tags, loaded, load, tree, categoryOptions, byId, pathOf, pathLabel, totalOf }
+  return { categories, tags, loaded, load, move, tree, categoryOptions, byId, pathOf, pathLabel, totalOf }
 })
