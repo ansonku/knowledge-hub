@@ -96,16 +96,17 @@ def overview(user):
 
 
 def category_paths():
-    rows = {row.pk: row for row in Category.objects.all()}
+    """Every collection with its full path, in the order of the sidebar."""
+    children = {}
+    for row in Category.objects.all():
+        children.setdefault(row.parent_id, []).append(row)
 
-    def path(row):
-        names, seen = [], set()
-        while row is not None and row.pk not in seen:
-            seen.add(row.pk)
-            names.append(row.name)
-            row = rows.get(row.parent_id)
-        return " › ".join(reversed(names))
-    return sorted(({"id": str(pk), "name": path(row)} for pk, row in rows.items()), key=lambda item: item["name"])
+    def walk(parent, prefix):
+        for row in children.get(parent, []):
+            name = f"{prefix}{row.name}"
+            yield {"id": str(row.pk), "name": name}
+            yield from walk(row.pk, f"{name} › ")
+    return list(walk(None, ""))
 
 
 def uploads_data():

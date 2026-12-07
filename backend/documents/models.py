@@ -15,12 +15,25 @@ class Category(models.Model):
     color = models.CharField(max_length=8, blank=True, choices=[
         (name, name) for name in ("blue", "teal", "green", "amber", "orange", "red", "purple", "gray")
     ])
+    # P28: the order among its siblings, the same for everybody and for the public site.
+    position = models.PositiveIntegerField(default=0, editable=False)
 
     class Meta:
-        ordering = ["name", "id"]
+        ordering = ["position", "name", "id"]
         constraints = [
             models.UniqueConstraint(Lower("name"), "parent", nulls_distinct=False, name="unique_category_sibling"),
         ]
+
+    @classmethod
+    def next_position(cls, parent):
+        last = cls.objects.filter(parent=parent).aggregate(last=models.Max("position"))["last"]
+        return 0 if last is None else last + 1
+
+    def save(self, *args, **kwargs):
+        # A new collection goes last, wherever it is made (the API, the Telegram bot).
+        if self._state.adding and not self.position:
+            self.position = self.next_position(self.parent)
+        super().save(*args, **kwargs)
 
 
 # Order used when a collection is created without choosing a colour (gray stays a deliberate choice).
