@@ -33,7 +33,7 @@ class CoverTests(ImageFixture):
         rows = self.as_user().get("/api/public/articles/").json()["results"]
         card = self.card(rows, self.doc)
         # Another document's picture is not this album's own; the draft's first picture is not public.
-        self.assertEqual(card["cover"], {"url": f"/api/images/{self.second['id']}/thumb/", "count": 1})
+        self.assertEqual(card["cover"], {"url": f"/api/images/{self.second['id']}/thumb/", "count": 1, "width": 800, "height": 500})
         self.assertEqual(card["excerpt"], "相簿 · 1 張圖片")
         nav = self.card(self.as_user().get("/api/public/nav/").json()["articles"], self.doc)
         self.assertEqual(nav["cover"]["url"], card["cover"]["url"])
@@ -41,7 +41,7 @@ class CoverTests(ImageFixture):
     def test_portal_uses_the_current_version(self):
         self.edit(self.album_body(self.first, self.second, self.first))
         card = self.card(self.as_user(self.viewer).get("/api/read/articles/").json()["results"], self.doc)
-        self.assertEqual(card["cover"], {"url": f"/api/images/{self.first['id']}/thumb/", "count": 2})
+        self.assertEqual(card["cover"], {"url": f"/api/images/{self.first['id']}/thumb/", "count": 2, "width": 800, "height": 500})
         nav = self.card(self.as_user(self.viewer).get("/api/read/nav/").json()["articles"], self.doc)
         self.assertEqual(nav["cover"]["count"], 2)
 

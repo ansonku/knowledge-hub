@@ -3,6 +3,7 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
+import CoverPicture from '../../CoverPicture.vue'
 import { api, upload } from '../../api'
 import { overLimit } from '../../fileLimits'
 import { useSession } from '../../stores/session'
@@ -188,12 +189,14 @@ function sizeLabel(size?: number) {
         <div v-if="editable" class="cover-drop" :class="{ dragging, empty: !document.cover_image, busy: uploadingCover }" tabindex="0"
           role="group" :aria-label="`封面：${document.cover_image ? '已設定' : coverHint}按 Ctrl+V 貼上圖片，或把圖片拖到這裡。`"
           @paste="pasteCover" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropCover">
-          <img v-if="document.cover_image" :src="document.cover_image.thumb" alt="目前的封面" class="cover-preview">
+          <CoverPicture v-if="document.cover_image" :src="document.cover_image.thumb" :width="document.cover_image.width" :height="document.cover_image.height"
+            alt="目前的封面" class="cover-preview" />
           <span v-else class="muted cover-hint">{{ coverHint }}</span>
           <span class="drop-hint" aria-hidden="true">{{ uploadingCover ? '上傳中…' : dragging ? '放開以設為封面' : 'Ctrl+V 貼上或拖入圖片' }}</span>
         </div>
         <template v-else>
-          <img v-if="document.cover_image" :src="document.cover_image.thumb" alt="目前的封面" class="cover-preview">
+          <CoverPicture v-if="document.cover_image" :src="document.cover_image.thumb" :width="document.cover_image.width" :height="document.cover_image.height"
+            alt="目前的封面" class="cover-preview" />
           <span v-else class="muted cover-hint">{{ coverHint }}</span>
         </template>
         <div v-if="editable" class="cover-actions">
@@ -266,7 +269,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .html-mode small { font-size: var(--ui-text-xs); }
 .fields dt.top { align-self: start; padding-top: var(--ui-space-1); }
 .cover-field { display: grid; gap: var(--ui-space-2); }
-.cover-preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border); }
+.cover-preview { border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border); }
 .cover-hint { font-size: var(--ui-text-sm); }
 .cover-drop { position: relative; display: grid; border-radius: var(--ui-radius-md); outline: none; cursor: default; }
 .cover-drop.empty { min-height: 4.5rem; padding: var(--ui-space-3); border: 1px dashed var(--ui-border-strong, var(--ui-border)); align-content: center; }

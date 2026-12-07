@@ -23,8 +23,9 @@ def own_pictures(texts):
 
 
 def covers(document_ids, *, public):
-    """{document id: {"url", "count"}}: a chosen cover (P22) for any document, otherwise an album's first picture.
-    `count` is the album's number of pictures, and None for other documents; an album without pictures has url None."""
+    """{document id: {"url", "count", "width", "height"}}: a chosen cover (P22) for any document, otherwise an album's first picture.
+    `count` is the album's number of pictures, and None for other documents; an album without pictures has url None
+    and no size. The size is the original's: the page decides from its shape how the cover fills the card (P29)."""
     rows = list(Document.objects.filter(pk__in=list(document_ids)).values_list("pk", "presentation", "format", "cover_image_id"))
     albums = [pk for pk, presentation, fmt, _ in rows
               if presentation == Document.Presentation.GALLERY and fmt == Document.Format.MARKDOWN]
@@ -39,11 +40,16 @@ def covers(document_ids, *, public):
                 text=Left(Coalesce("current_version__search_text", Value("", output_field=TextField())), TEXT_LIMIT),
             ).values_list("pk", "text")
         pictures = own_pictures(texts)
+    shown = {pk: chosen.get(pk) or UUID(pictures[pk][0]) for pk in {*albums, *chosen} if pk in chosen or pictures.get(pk)}
+    sizes = {pk: (width, height) for pk, width, height in
+             DocumentImage.objects.filter(pk__in=shown.values()).values_list("pk", "width", "height")} if shown else {}
     found = {}
     for pk in {*albums, *chosen}:
-        first = chosen.get(pk) or (pictures.get(pk) or [None])[0]
-        found[pk] = {"url": f"/api/images/{first}/thumb/" if first else None,
+        image = shown.get(pk)
+        found[pk] = {"url": f"/api/images/{image}/thumb/" if image else None,
                      "count": len(pictures.get(pk, [])) if pk in albums else None}
+        if image in sizes:
+            found[pk]["width"], found[pk]["height"] = sizes[image]
     return found
 
 

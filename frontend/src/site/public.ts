@@ -10,7 +10,8 @@ export type PublicCollection = { id: string; name: string; color: CollectionColo
 export type PublicNode = PublicCollection & { parent: string | null; depth: number; article_count: number; total_count: number }
 /** `date` is the publication date on the public site and the last update in the member portal. */
 /** P21b: an article's cover (a thumbnail; url is null for an album without pictures). P22: count is null unless an album. */
-export type AlbumCover = { url: string | null; count: number | null }
+// P29: width and height are the original picture's; a cover without a picture (url null) has none.
+export type AlbumCover = { url: string | null; count: number | null; width?: number; height?: number }
 export type PublicNavArticle = { document_id: string; title: string; collection_id: string | null; date: string; cover?: AlbumCover }
 export type PublicNav = { collections: PublicNode[]; articles: PublicNavArticle[] }
 export type PublicCard = {

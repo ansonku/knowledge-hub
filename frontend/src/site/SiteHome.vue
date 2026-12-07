@@ -371,7 +371,6 @@ h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .featured-star { color: #d99a00; }
 .featured-more { display: inline-flex; align-items: center; gap: var(--ui-space-1); margin-top: auto; color: var(--ui-accent); font-size: var(--ui-text-sm); font-weight: 600; }
 .popular { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 14rem), calc((100% - 4 * var(--ui-space-3)) / 5)), 1fr)); gap: var(--ui-space-3); }
-.popular-item :deep(.album-thumb) { align-self: center; }
 .popular-item { display: flex; align-items: flex-start; gap: var(--ui-space-3); height: 100%; box-sizing: border-box; padding: var(--ui-space-4); border: 1px solid var(--ui-border); border-radius: .875rem; background: var(--ui-bg-surface); color: var(--ui-text); text-decoration: none; }
 .popular-item:hover { border-color: var(--ui-border-strong); box-shadow: var(--ui-shadow-sm); }
 .popular-item:hover .popular-title { color: var(--ui-accent); }
@@ -385,7 +384,7 @@ h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .card .card-cover { margin: -1.25rem -1.375rem .25rem; max-width: none; align-self: stretch; }  /* wider than the padded box */
 /* Decision 39 (option 4): a card without a cover gets a plain band in its collection's colour, the same
    height as a cover, so a row of cards lines up without empty space. No text inside. */
-.card-band { display: block; flex: none; aspect-ratio: 16 / 9;
+.card-band { display: block; flex: none; aspect-ratio: 4 / 3;
   background: linear-gradient(135deg, var(--col-bg, var(--ui-col-gray-bg)) 0%, color-mix(in srgb, var(--col-fg, var(--ui-col-gray-fg)) 22%, var(--col-bg, var(--ui-col-gray-bg))) 100%); }
 .card { overflow: hidden; }
 .card { display: flex; flex-direction: column; gap: .625rem; padding: 1.25rem 1.375rem; border: 1px solid var(--ui-border); border-radius: .875rem; background: var(--ui-bg-surface); color: var(--ui-text); text-decoration: none; transition: border-color .15s, box-shadow .15s; }
