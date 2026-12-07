@@ -7,7 +7,7 @@
 Status: approved baseline, 2026-11-21. This document records product decisions; implementation is not yet complete.
 
 ## Goal
-A multi-user, NAS-hosted knowledge library for AI-generated HTML and Markdown technical articles, accessible at `https://hub.sharegram.cc`, with immutable document history and comfortable reading. Visitors can read selected published articles from the home page without signing in.
+A multi-user, NAS-hosted knowledge library for AI-generated HTML and Markdown technical articles, accessible at `https://hub.example.org`, with immutable document history and comfortable reading. Visitors can read selected published articles from the home page without signing in.
 
 ## Users and permissions
 - Admin: read/search/download, create/upload, edit/version, manage categories/tags, preview/compare/restore, trash, permanently delete, publish or withdraw articles, manage users/roles.
@@ -52,7 +52,7 @@ A multi-user, NAS-hosted knowledge library for AI-generated HTML and Markdown te
 - Search across title, category, tags, and extracted document text. PostgreSQL full-text initially; test Chinese tokenization and improve if insufficient.
 
 ## HTML preview — approved MVP with mandatory security gate
-- Same host (`hub.sharegram.cc`) but strictly sandboxed iframe with `allow-scripts` only; NEVER `allow-same-origin` together with scripts.
+- Same host (`hub.example.org`) but strictly sandboxed iframe with `allow-scripts` only; NEVER `allow-same-origin` together with scripts.
 - Default compatibility mode allows HTTPS external resources, subject to security policy; do not imply it prevents third-party data exfiltration.
 - Every executable preview response must itself include restrictive CSP `sandbox allow-scripts` so direct navigation does not escape sandbox, and appropriate `frame-ancestors`, navigation/form/object/base restrictions. Preview cannot receive or expose Django session, CSRF tokens, or reusable credentials in markup, URLs, or JavaScript.
 - Preview retrieval must authorize the requested document/version, use short-lived purpose-scoped access, and must not grant uploaded JS access to authenticated APIs. Prevent unsafe direct/raw file URLs and unrestricted inline rendering on main origin.
@@ -60,9 +60,9 @@ A multi-user, NAS-hosted knowledge library for AI-generated HTML and Markdown te
 - If isolation cannot be verified, disable executable preview for public deployment or migrate to a separate site (different registrable domain). A same-origin path alone is NOT an isolation boundary.
 
 ## Deployment and hardening (M7)
-- NAS: UGREEN DXP6800 Pro / UGOS Pro. Docker Compose: Nginx, Django, PostgreSQL; isolated preview handling as required.
+- NAS: x86_64. Docker Compose: Nginx, Django, PostgreSQL; isolated preview handling as required.
 - Nginx serves built Vue SPA and proxies API; host loopback bind proposed `127.0.0.1:18080:80` after port check.
-- Existing cloudflared runs on NAS host; add `hub.sharegram.cc` -> `http://localhost:18080`. Do not deploy another cloudflared container. No public database/backend port.
+- Existing cloudflared runs on NAS host; add `hub.example.org` -> `http://localhost:18080`. Do not deploy another cloudflared container. No public database/backend port.
 - Persist document files and PostgreSQL on verified NAS bind mounts. Back up both, retain generations, perform restoration drills. HTTPS via Cloudflare Tunnel; secure cookies, CSRF, throttling, headers, logging.
 
 ## Provisional operational defaults

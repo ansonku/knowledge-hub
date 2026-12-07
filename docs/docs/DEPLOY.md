@@ -4,7 +4,7 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 
 需要：Docker、Docker Compose v2.24.4 以上、`curl`，以及 `sudo`。
 
-本文件不寫任何實際主機的位址或路徑。下面的 `<資料夾>` 換成你在 NAS 上選的資料夾，例如 UGOS Pro 的 `/volume1/docker/<應用名稱>`。
+本文件不寫任何實際主機的位址或路徑。下面的 `<資料夾>` 換成你在 NAS 上選的資料夾，例如 `/path/to/knowledge-hub`。
 
 ## 資料夾內容
 

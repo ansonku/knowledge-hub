@@ -1,12 +1,12 @@
 # AI Knowledge Hub — 最終 MVP 產品與技術規格書 v2.1
 
-> 狀態：已確認的 MVP 開發基準｜日期：2026-11-23｜本機開發：Ubuntu 26.04 LTS｜正式部署：UGREEN DXP6800 Pro / UGOS Pro
+> 狀態：已確認的 MVP 開發基準｜日期：2026-11-23｜本機開發：Ubuntu 26.04 LTS｜正式部署：NAS（x86_64，Docker Compose）
 >
 > 此文件是開發規格，不代表系統已實作。未列為「已確認」的參數採建議預設值，正式對外上線前須完成安全與部署驗收。
 
 ## 1. 產品目標與範圍
 
-打造多人共用的 AI 技術知識庫，集中管理 AI 產生的 HTML/Markdown 技術文章（例如 OpenBMC、AST2700、LTPI、FPGA、OP-TEE）。提供分類、標籤、全文搜尋、互動 HTML 閱讀、Markdown 編輯、不可變版本歷史、差異比較與還原。管理員可發布選定文章，讓訪客從首頁閱讀。正式站點 `https://hub.sharegram.cc`，透過 NAS 上既有 Cloudflare Tunnel 對外提供服務。
+打造多人共用的 AI 技術知識庫，集中管理 AI 產生的 HTML/Markdown 技術文章（例如 OpenBMC、AST2700、LTPI、FPGA、OP-TEE）。提供分類、標籤、全文搜尋、互動 HTML 閱讀、Markdown 編輯、不可變版本歷史、差異比較與還原。管理員可發布選定文章，讓訪客從首頁閱讀。正式站點 `https://hub.example.org`，透過 NAS 上既有 Cloudflare Tunnel 對外提供服務。
 
 **MVP 不包含**：公開註冊、逐篇指定使用者或群組權限、即時多人共同編輯、內建 HTML 原始碼編輯器、AI 自動生成文章、原生手機 App、進階全文搜尋引擎。
 
@@ -27,8 +27,8 @@
 ### 2.1 系統拓樸
 
 ```text
-Ubuntu 26.04（開發）                     UGREEN NAS（正式）
-Browser -> localhost:18080               Browser -> https://hub.sharegram.cc
+Ubuntu 26.04（開發）                     NAS（正式）
+Browser -> localhost:18080               Browser -> https://hub.example.org
            |                                           |
 Docker Compose: Nginx                    Cloudflare Tunnel（NAS 主機既有）
   |-- Vue SPA                                         |
@@ -132,7 +132,7 @@ Markdown：View / Edit / Split；Monaco、GFM、Mermaid、KaTeX、語法高亮�
 
 ## 6. HTML Sandbox 與外部資源（已確認方向，對外上線有安全閘門）
 
-**已選方案**：同網域 `hub.sharegram.cc` 的嚴格 sandbox iframe；**預設相容模式**，允許 HTTPS 外部圖片、CSS、字型、JS/CDN 等資源。正式對外前必須安全驗收；若不通過，必須關閉可執行預覽或改用**不同 registrable domain** 的獨立預覽站點。
+**已選方案**：同網域 `hub.example.org` 的嚴格 sandbox iframe；**預設相容模式**，允許 HTTPS 外部圖片、CSS、字型、JS/CDN 等資源。正式對外前必須安全驗收；若不通過，必須關閉可執行預覽或改用**不同 registrable domain** 的獨立預覽站點。
 
 ### 6.1 不可妥協的隔離規則
 
@@ -216,8 +216,8 @@ codex --version
 
 ## 11. 正式部署與備份（方向已確認，實際參數待驗證）
 
-- NAS：UGREEN DXP6800 Pro、UGOS Pro；Docker Compose 啟動 Nginx、Django、PostgreSQL 與必要的預覽處理元件。
-- `hub.sharegram.cc` -> NAS 主機既有 Cloudflare Tunnel -> `http://localhost:18080`；不重建 cloudflared。Cloudflare Tunnel 不等於 Cloudflare Access，登入由 Django 負責。
+- NAS：x86_64；Docker Compose 啟動 Nginx、Django、PostgreSQL 與必要的預覽處理元件。
+- `hub.example.org` -> NAS 主機既有 Cloudflare Tunnel -> `http://localhost:18080`；不重建 cloudflared。Cloudflare Tunnel 不等於 Cloudflare Access，登入由 Django 負責。
 - HTTPS、Secure/HttpOnly/SameSite Cookie、CSRF、可信代理/Host、HSTS（正式確認後）、登入限速、敏感事件 Audit Log。
 - 文件與 PostgreSQL 分別持久化及備份；資料庫備份需一致性快照或 pg_dump，文件與 DB 需可對應恢復；定期實測還原。
 - 正式 NAS Bind Mount 目錄、UID/GID、權限、磁碟空間、18080 埠、SMTP 寄達率、Google OAuth callback 皆須驗證。

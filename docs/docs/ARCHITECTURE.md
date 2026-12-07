@@ -3,7 +3,7 @@
 ## Components
 ```text
 Browser (Vue 3 + TS + Vite + PrimeVue + Pinia + Vue Router)
-  | HTTPS hub.sharegram.cc (Cloudflare Tunnel, existing host cloudflared)
+  | HTTPS hub.example.org (Cloudflare Tunnel, existing host cloudflared)
 NAS loopback :18080 -> Docker Nginx
   |-- /             Django: signed in -> /app/, visitors -> /articles/
   |-- /app/         Vue SPA, member workspace
@@ -124,8 +124,8 @@ Running HTML documents on the public site is allowed only through two admin swit
 - Apply RBAC to every API endpoint, file download, version history, preview and restore.
 
 ## Production readiness (M7)
-- Verify actual UGOS Pro mount paths, UID/GID, permissions, disk free space, localhost port, cloudflared route, backup/restore and email deliverability.
-- Configure Google OAuth authorized redirect URI from actual allauth route, e.g. `https://hub.sharegram.cc/accounts/google/login/callback/` after routing validation.
+- Verify actual NAS mount paths, UID/GID, permissions, disk free space, localhost port, cloudflared route, backup/restore and email deliverability.
+- Configure Google OAuth authorized redirect URI from actual allauth route, e.g. `https://hub.example.org/accounts/google/login/callback/` after routing validation.
 
 
 ## Ubuntu 26.04 development environment
