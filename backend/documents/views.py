@@ -29,6 +29,7 @@ from .publication import version_body
 from .serializers import (
     ActivitySerializer,
     BulkChange,
+    CategoryMove,
     CategorySerializer,
     DeleteVersion,
     DocumentListSerializer,
@@ -512,21 +513,64 @@ class CategoryViewSet(TaxonomyViewSet):
     serializer_class = CategorySerializer
 
     def get_queryset(self):
-        return Category.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        # Django leaves out Meta.ordering once a query is grouped, so the order is spelled out.
+        counted = Category.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        return counted.order_by(*Category._meta.ordering)
+
+    @staticmethod
+    def lock():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ["knowledge-hub:categories"])
+
+    @staticmethod
+    def check_parent(category, parent):
+        if parent and parent.pk in ids_in_subtree(category.pk):
+            raise serializers.ValidationError({"parent": "不能將集合移到自己或自己的子集合底下。"})
 
     @transaction.atomic
     def save_object(self, serializer):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ["knowledge-hub:categories"])
+        self.lock()
         if not serializer.instance and not serializer.validated_data.get("color"):
             serializer.validated_data["color"] = next_collection_color()
         if serializer.instance:
             category = get_object_or_404(Category, pk=serializer.instance.pk)
             parent = serializer.validated_data.get("parent", category.parent)
-            if parent and parent.pk in ids_in_subtree(category.pk):
-                raise serializers.ValidationError({"parent": "不能將分類移至自身或子分類下。"})
+            self.check_parent(category, parent)
+            if parent != category.parent:
+                serializer.validated_data["position"] = Category.next_position(parent)
             serializer.instance = category
         super().save_object(serializer)
+
+    @action(detail=True, methods=["post"])
+    def move(self, request, pk=None):
+        """P28: put a collection (with everything in it) somewhere else. Answers with all collections in their new order.
+
+        The place is named by the collection that follows, not by a number, so it stays right when somebody else
+        adds or removes collections meanwhile."""
+        payload = CategoryMove(data=request.data)
+        payload.is_valid(raise_exception=True)
+        parent, before = payload.validated_data["parent"], payload.validated_data["before"]
+        try:
+            with transaction.atomic():
+                self.lock()
+                category = get_object_or_404(Category, pk=self.get_object().pk)
+                self.check_parent(category, parent)
+                siblings = list(Category.objects.filter(parent=parent).exclude(pk=category.pk))
+                index = len(siblings)
+                if before is not None:
+                    index = next((i for i, row in enumerate(siblings) if row.pk == before), None)
+                    if index is None:
+                        raise serializers.ValidationError({"before": "集合的順序已經被改過，請重新整理後再試一次。"})
+                siblings.insert(index, category)
+                category.parent = parent
+                for position, row in enumerate(siblings):
+                    if row is category or row.position != position:
+                        row.position = position
+                        row.save(update_fields=["parent", "position"] if row is category else ["position"])
+        except IntegrityError:
+            where = f"「{parent.name}」裡" if parent else "最上層"
+            raise serializers.ValidationError({"parent": f"{where}已經有同名的集合，或集合已經變更。"}) from None
+        return Response(self.get_serializer(self.get_queryset(), many=True).data)
 
 
 class TagViewSet(TaxonomyViewSet):
@@ -534,7 +578,8 @@ class TagViewSet(TaxonomyViewSet):
     serializer_class = TagSerializer
 
     def get_queryset(self):
-        return Tag.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        return counted.order_by(*Tag._meta.ordering)
 
     @action(detail=False, methods=["post"], permission_classes=[IsAdmin])
     def merge(self, request):

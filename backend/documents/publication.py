@@ -163,7 +163,7 @@ def presented(query):
 
 
 def category_index():
-    """All collections as {id: (name, colour, parent_id)}; the table is small."""
+    """All collections as {id: (name, colour, parent_id)}, siblings in their order; the table is small."""
     return {pk: (name, color, parent) for pk, name, color, parent in Category.objects.values_list("pk", "name", "color", "parent_id")}
 
 
@@ -189,7 +189,7 @@ def subtree_ids(category_id, index):
 
 
 def public_tree(index):
-    """Collections holding published articles plus their ancestors, depth first by name."""
+    """Collections holding published articles plus their ancestors, depth first in their order."""
     direct = dict(
         published_articles().filter(document__category__isnull=False)
         .values_list("document__category_id").annotate(count=Count("pk"))
@@ -198,7 +198,7 @@ def public_tree(index):
 
 
 def collection_tree(direct, index):
-    """Collections with articles ({id: count}) plus their ancestors, depth first by name.
+    """Collections with articles ({id: count}) plus their ancestors, depth first in their order.
 
     Each node: id, name, color, parent, depth, article_count (its own) and total_count (its subtree).
     """
@@ -206,13 +206,13 @@ def collection_tree(direct, index):
     for category_id in direct:
         visible.update(node["id"] for node in path_of(category_id, index))
     children = {}
-    for pk in visible:
+    for pk in (key for key in index if key in visible):
         children.setdefault(index[pk][2], []).append(pk)
     nodes = []
 
     def walk(parent, depth):
         total = 0
-        for pk in sorted(children.get(parent, []), key=lambda key: (index[key][0].lower(), str(key))):
+        for pk in children.get(parent, []):
             node = {"id": pk, "name": index[pk][0], "color": index[pk][1], "parent": parent,
                     "depth": depth, "article_count": direct.get(pk, 0)}
             nodes.append(node)

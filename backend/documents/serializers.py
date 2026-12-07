@@ -15,6 +15,12 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ["id", "name", "parent", "description", "color", "document_count"]
 
 
+class CategoryMove(serializers.Serializer):
+    """Where a collection goes: under `parent` (null: the top level), in front of `before` (null: last)."""
+    parent = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all(), allow_null=True)
+    before = serializers.UUIDField(allow_null=True)
+
+
 class TagLabelSerializer(serializers.ModelSerializer):
     """Tags as they appear on a document: no usage counts."""
     class Meta:
