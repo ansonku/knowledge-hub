@@ -319,6 +319,7 @@ const statusText = (row: Overview['recent'][number]) => row.status === 'pending'
           <div>
             <h2 id="events-h">要通知的事件</h2>
             <p class="note">套用到所有已綁定的管理員。同一個問題只在發生時和恢復時各通知一次。</p>
+            <p class="note">「自己做的也通知我」關閉時，你自己公開文章、新增文件等「內容」與「成員」類的操作不會通知你。</p>
           </div>
           <label class="switch-line" for="include-own">
             <ToggleSwitch :model-value="data.include_own" input-id="include-own" :disabled="saving" @update:model-value="value => saveEvents({}, value)" />
