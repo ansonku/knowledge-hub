@@ -355,6 +355,11 @@ class DocumentImage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Pasting the same picture again refreshes this; the 24-hour grace before an unused image is removed counts from it.
     uploaded_at = models.DateTimeField(default=timezone.now)
+    # When the photo was taken, read from EXIF before the upload drops it (documents.photo_dates). The clock time
+    # where it was taken, stored as if it were UTC, so a photo taken at 05:42 groups under that day wherever it was;
+    # taken_offset is that place's offset from UTC in minutes when the camera recorded it. Empty when unknown.
+    taken_at = models.DateTimeField(null=True, blank=True)
+    taken_offset = models.SmallIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["document", "sha256"], name="unique_document_image")]

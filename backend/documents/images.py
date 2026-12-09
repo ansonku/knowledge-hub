@@ -4,7 +4,8 @@ Every image belongs to one document and is readable exactly when that document i
 members can read images of documents that are not in the trash, and visitors can read
 the images that the document's published version refers to. Uploads are decoded and
 re-encoded with Pillow, which drops EXIF (GPS position and the like) and anything that
-is not image data. SVG is never accepted because it can carry scripts.
+is not image data; only when the photo was taken is read first (photo_dates). SVG is never accepted because it can
+carry scripts.
 """
 import hashlib
 import io
@@ -31,7 +32,7 @@ from rest_framework.throttling import UserRateThrottle
 from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
-from . import limits, quota, services, storage
+from . import limits, photo_dates, quota, services, storage
 from .cover_crop import crop_height, crop_key, placed, site_ratio
 from .covers import own_pictures
 from .image_sizes import sizes
@@ -85,7 +86,7 @@ def read_limited(upload):
 
 
 def reencode(data):
-    """Decode and re-encode the image. Returns (bytes, format, width, height)."""
+    """Decode and re-encode the image. Returns (bytes, format, width, height, (taken_at, taken_offset))."""
     name, pillow = sniff(data[:16])
     try:
         with Image.open(io.BytesIO(data), formats=[pillow]) as source:
@@ -93,6 +94,7 @@ def reencode(data):
             frames = getattr(source, "n_frames", 1)
             if width * height > MAX_PIXELS or frames > MAX_FRAMES or width * height * frames > MAX_PIXELS * 4:
                 raise ValidationError({"file": "圖片尺寸過大（上限 4000 萬像素）。"})
+            taken = photo_dates.taken(source)
             output = io.BytesIO()
             if frames > 1 and name in ("gif", "webp"):
                 save_animation(source, output, pillow)
@@ -105,7 +107,7 @@ def reencode(data):
     encoded = output.getvalue()
     with Image.open(io.BytesIO(encoded)) as check:
         width, height = check.size
-    return encoded, name, width, height
+    return encoded, name, width, height, taken
 
 
 def save_still(image, output, name, pillow, icc_profile):
@@ -154,18 +156,23 @@ def add_image(actor, document_id, upload):
     document = get_object_or_404(services.active_documents(), pk=document_id)
     # P22: HTML documents take pictures too, only to use as their cover (their content never refers to them).
     quota.check_space(upload.size)  # P23
-    encoded, name, width, height = reencode(read_limited(upload))
+    encoded, name, width, height, (taken_at, taken_offset) = reencode(read_limited(upload))
     digest = hashlib.sha256(encoded).hexdigest()
     with transaction.atomic():
         # Shared with version saves; the cleanup takes it exclusively, so it never removes an image being reused.
         lock_storage(shared=True)
         existing = DocumentImage.objects.filter(document=document, sha256=digest).first()
         if existing:
-            # Pasting it again restarts the grace period.
-            DocumentImage.objects.filter(pk=existing.pk).update(uploaded_at=timezone.now())
+            # Pasting it again restarts the grace period. The stored bytes carry no EXIF, so the same picture may come
+            # again with the date the first upload lacked.
+            changes = {"uploaded_at": timezone.now()}
+            if existing.taken_at is None and taken_at is not None:
+                changes.update(taken_at=taken_at, taken_offset=taken_offset)
+            DocumentImage.objects.filter(pk=existing.pk).update(**changes)
             return existing, False
         image = DocumentImage(
             document=document, sha256=digest, format=name, width=width, height=height, size=len(encoded), created_by=actor,
+            taken_at=taken_at, taken_offset=taken_offset,
         )
         # The file is in place before the row exists, so a row never points at a missing file.
         write_file(image, encoded)
