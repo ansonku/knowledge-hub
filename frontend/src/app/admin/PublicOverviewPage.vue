@@ -178,7 +178,7 @@ function moveFeatured(index: number, step: -1 | 1) {
             </li>
           </ol>
           <p v-else class="note">還沒有精選文章。在下方表格點星號加入，最多 {{ featuredMax }} 篇。</p>
-          <p class="note">依順序顯示在公開首頁「熱門文章」之後；熱門排行會略過精選文章。文章下架或移入回收桶時會自動移出。</p>
+          <p class="note">依順序顯示在公開站與閱讀入口首頁的最上方；熱門排行會略過精選文章。文章下架或移入回收桶時會自動移出。</p>
         </section>
         </div>
       </div>
