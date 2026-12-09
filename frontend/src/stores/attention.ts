@@ -15,6 +15,8 @@ export const useAttention = defineStore('attention', () => {
   const backupWarnings = ref(0)
   // C1.4: the messenger stopped answering, or the Telegram token cannot be used.
   const messengerWarnings = ref(0)
+  // F3: the faces service stopped, or the ai service cannot be reached or has no model.
+  const aiWarnings = ref(0)
   let loadedAt = 0
   let pending: Promise<void> | undefined
 
@@ -32,6 +34,7 @@ export const useAttention = defineStore('attention', () => {
             systemWarnings.value = report.warnings.filter(note => note.level !== 'info').length
             backupWarnings.value = report.warnings.filter(note => note.key.startsWith('backup_')).length
             messengerWarnings.value = report.warnings.filter(note => note.key.startsWith('messenger_')).length
+            aiWarnings.value = report.warnings.filter(note => note.key === 'faces_stopped' || note.key.startsWith('ai_')).length
           })
           .catch(() => undefined)
         : Promise.resolve()
@@ -47,8 +50,9 @@ export const useAttention = defineStore('attention', () => {
     if (page === 'app-system' && systemWarnings.value) return 'dot'
     if (page === 'app-maintenance' && backupWarnings.value) return 'dot'
     if (page === 'app-notifications' && messengerWarnings.value) return 'dot'
+    if (page === 'app-ai' && aiWarnings.value) return 'dot'
     return undefined
   }
   const any = computed(() => brokenDocuments.value > 0 || systemWarnings.value > 0)
-  return { brokenDocuments, systemWarnings, backupWarnings, messengerWarnings, load, markOf, any }
+  return { brokenDocuments, systemWarnings, backupWarnings, messengerWarnings, aiWarnings, load, markOf, any }
 })

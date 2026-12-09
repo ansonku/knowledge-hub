@@ -152,6 +152,8 @@ class FaceJob(models.Model):
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
     # [{"face": id, "score": 0.61}, …], most similar first.
     result = models.JSONField(default=list, blank=True)
+    # 至少相似: lower than the threshold for suggestions, to look further. Empty: the threshold.
+    threshold = models.FloatField(null=True, blank=True)
     error = models.TextField(blank=True)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

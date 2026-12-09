@@ -54,6 +54,8 @@ const router = createRouter({
         { path: 'collections/:id/', name: 'app-collection', component: () => import('./app/LibraryPage.vue') },
         { path: 'docs/:id/', name: 'app-document', component: () => import('./app/DocumentPage.vue') },
         { path: 'docs/:id/compare/', name: 'app-compare', component: () => import('./app/ComparePage.vue') },
+        { path: 'people/', name: 'app-people', component: () => import('./app/people/PeoplePage.vue') },
+        { path: 'people/:id/', name: 'app-person', component: () => import('./app/people/PersonPage.vue') },
         { path: 'settings/', name: 'app-settings', component: () => import('./app/SettingsPage.vue') },
         // P19 (E2＋): every management page sits in the same frame with the two-row menu.
         {

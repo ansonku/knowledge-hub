@@ -12,6 +12,7 @@ import { useSite } from '../stores/site'
 import { newCollection } from './collectionEditor'
 import { groupOf, groupsFor, lastAdminPage } from './admin/adminNav'
 import { useAttention } from '../stores/attention'
+import { useFaces } from '../stores/faces'
 
 const site = useSite()
 const emit = defineEmits<{ search: []; navigate: [] }>()
@@ -22,6 +23,8 @@ const workspace = useWorkspace()
 const theme = useTheme()
 const route = useRoute()
 const router = useRouter()
+const faces = useFaces()
+watch(() => session.isAdmin, () => { void faces.load() }, { immediate: true })
 
 type NavItem = { name: string; label: string; icon: IconName; to: RouteLocationRaw; badge?: string; tone?: 'warn' }
 const primary = computed<NavItem[]>(() => [
@@ -29,6 +32,11 @@ const primary = computed<NavItem[]>(() => [
   { name: 'app-library', label: '全部文件', icon: 'files', to: { name: 'app-library' } },
   { name: 'app-recent', label: '最近閱讀', icon: 'clock', to: { name: 'app-recent' } },
   { name: 'app-favorites', label: '收藏', icon: 'star', to: { name: 'app-favorites' } },
+  // F5: 人物, admins only, once face recognition was turned on.
+  ...(faces.visible ? [{
+    name: 'app-people', label: '人物', icon: 'face' as const, to: { name: 'app-people' },
+    badge: faces.pending ? String(faces.pending) : undefined,
+  }] : []),
 ])
 const secondary = computed<NavItem[]>(() => [
   {
@@ -40,7 +48,7 @@ const secondary = computed<NavItem[]>(() => [
     badge: workspace.trash ? String(workspace.trash) : undefined,
   }] : []),
 ])
-const isActive = (name: string) => route.name === name
+const isActive = (name: string) => route.name === name || (name === 'app-people' && route.name === 'app-person')
 
 // Collapsed category ids; everything starts expanded so the tree is discoverable.
 const collapsed = ref(new Set<string>())
@@ -110,6 +118,7 @@ const markOf = (name: string) => Array.from(name)[0]?.toUpperCase() ?? '?'
       <RouterLink v-for="item in primary" :key="item.name" :to="item.to" class="item" :class="{ active: isActive(item.name) }"
         :aria-current="isActive(item.name) ? 'page' : undefined" @click="emit('navigate')">
         <UiIcon :name="item.icon" :size="17" /><span class="label">{{ item.label }}</span>
+        <span v-if="item.badge" class="badge" :class="item.tone" :aria-label="`${item.badge} 張待確認`">{{ item.badge }}</span>
       </RouterLink>
       <!-- Up here so they need no scrolling past the collections. -->
       <a href="/read/" class="item">

@@ -195,7 +195,7 @@ def delete_all(actor):
     audit("face_data_deleted", actor, actor, **counts)
 
 
-def request_similar(actor, person):
+def request_similar(actor, person, threshold=None):
     """Ask the faces service for this person's other faces; the admin page polls the job."""
-    return FaceJob.objects.create(person=person, requested_by=actor)
+    return FaceJob.objects.create(person=person, requested_by=actor, threshold=threshold)
 

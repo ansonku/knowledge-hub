@@ -255,7 +255,7 @@ class FaceService:
     # ---- jobs -------------------------------------------------------------------------------------------
     def jobs(self, settings):
         for job in FaceJob.objects.filter(status=FaceJob.Status.PENDING).order_by("pk")[:10]:
-            found = self.index.similar(job.person_id, settings.threshold)
+            found = self.index.similar(job.person_id, job.threshold if job.threshold is not None else settings.threshold)
             job.result = [{"face": face, "score": score} for face, score in found]
             job.status, job.finished_at = FaceJob.Status.DONE, timezone.now()
             job.save(update_fields=["result", "status", "finished_at"])
