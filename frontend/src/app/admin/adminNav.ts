@@ -19,6 +19,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { name: 'app-site-settings', label: '網站設定', icon: 'globe', admin: true },
     { name: 'app-maintenance', label: '維護與備份', icon: 'history', admin: true },
     { name: 'app-notifications', label: '通知', icon: 'bell', admin: true },
+    { name: 'app-ai', label: 'AI', icon: 'face', admin: true },
     { name: 'app-about', label: '關於', icon: 'info', admin: true },
   ] },
 ]

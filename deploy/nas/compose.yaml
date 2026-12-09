@@ -118,6 +118,38 @@ services:
       backend:
         condition: service_healthy
 
+  # AI service (docs/docs/AI_SERVICE_PLAN.md): computes only, no ports, no database, no documents. It downloads
+  # its models into the ai_models volume when an admin turns face recognition on, and unloads them when idle.
+  ai:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-ai:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: ${AI_MEMORY_LIMIT:-1536m}
+    environment:
+      AI_IDLE_SECONDS: ${AI_IDLE_SECONDS:-600}
+    volumes:
+      - ai_models:/models
+
+  # The faces service: sends pictures waiting to the ai service, stores faces and suggests who they are. Same
+  # image as backend; it reads documents/ only.
+  faces:
+    image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-backend:${HUB_VERSION:-main}
+    restart: unless-stopped
+    logging: *logging
+    command: ["python", "manage.py", "faces"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env}
+    volumes:
+      - ./documents:/var/lib/knowledge-hub/documents:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
   nginx:
     image: ${HUB_REGISTRY:-ghcr.io/ansonku}/knowledge-hub-nginx:${HUB_VERSION:-main}
     restart: unless-stopped
@@ -134,6 +166,10 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+# Models the ai service downloads; not backed up (downloaded again when needed).
+volumes:
+  ai_models:
 
 # A fixed subnet, so nginx knows which gateway cloudflared's requests come through.
 # It must not overlap another Docker network on the NAS.

@@ -92,6 +92,33 @@ services:
       backend:
         condition: service_healthy
 
+  # AI service (docs/docs/AI_SERVICE_PLAN.md): computes only, no ports, no database, no documents. Models are
+  # downloaded into ai_models when an admin turns face recognition on; they are unloaded when idle.
+  ai:
+    build: ./ai
+    mem_limit: 1536m
+    environment:
+      AI_IDLE_SECONDS: ${AI_IDLE_SECONDS:-600}
+    volumes:
+      - ai_models:/models
+
+  # The faces service (docs/docs/AI_SERVICE_PLAN.md). Same image as backend; it reads documents/ only.
+  faces:
+    build: ./backend
+    command: ["python", "manage.py", "faces"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:${HUB_PORT:-18080}}
+    volumes:
+      - document_data:/var/lib/knowledge-hub/documents:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
   nginx:
     build:
       context: .
@@ -115,3 +142,4 @@ volumes:
   document_data:
   backup_data:
   state_data:
+  ai_models:

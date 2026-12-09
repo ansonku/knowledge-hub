@@ -36,9 +36,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash security/html-run/run.sh
 
+  # The ai service's own tests (its models are not in the repository; tests that need them are skipped).
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t km-ai ai
+      - run: docker run --rm km-ai python -m unittest discover -v
+
   # M7: after the checks pass on main, publish the images the NAS pulls (deploy/nas/compose.yaml).
   publish:
-    needs: [stack, html-gate]
+    needs: [stack, html-gate, ai]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,6 +63,9 @@ jobs:
           - image: knowledge-hub-nginx
             context: .
             file: nginx/Dockerfile
+          - image: knowledge-hub-ai
+            context: ai
+            file: ai/Dockerfile
     steps:
       - uses: actions/checkout@v4
       - id: names
@@ -125,6 +137,11 @@ jobs:
           sleep 20
           sudo docker compose exec -T backend python manage.py shell -c \
             "from messaging.models import MessengerState as M; s = M.current(); assert s.seen_at and s.bot_status == 'missing', s"
+          # The ai and faces services run; face recognition stays off until an admin turns it on.
+          sudo docker compose ps --status running -q ai | grep -q .
+          sudo docker compose exec -T ai python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+          sudo docker compose exec -T backend python manage.py shell -c \
+            "from faces.models import FaceServiceState as F; s = F.current(); assert s.seen_at and s.ai_state == 'disabled', s"
           # M7a: a backup through the backup service, as a hard-link snapshot, listed afterwards.
           sudo ./start.sh backup | tee backup.txt
           grep -q '^完成：full-' backup.txt

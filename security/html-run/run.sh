@@ -22,13 +22,16 @@ cleanup() {
     # The data folders belong to container users; remove them from a container.
     docker run --rm -v "$work:/work" alpine:3 sh -c 'rm -rf /work/* /work/.env' >/dev/null 2>&1
     rmdir "$work" 2>/dev/null
-    docker image rm ghcr.io/ansonku/knowledge-hub-backend:gate ghcr.io/ansonku/knowledge-hub-nginx:gate >/dev/null 2>&1
+    docker image rm ghcr.io/ansonku/knowledge-hub-backend:gate ghcr.io/ansonku/knowledge-hub-nginx:gate \
+        ghcr.io/ansonku/knowledge-hub-ai:gate >/dev/null 2>&1
 }
 trap cleanup EXIT
 
 echo "==> building images"
 docker build -q -t ghcr.io/ansonku/knowledge-hub-backend:gate "$repo/backend" >/dev/null
 docker build -q -t ghcr.io/ansonku/knowledge-hub-nginx:gate -f "$repo/nginx/Dockerfile" "$repo" >/dev/null
+# The NAS compose runs the ai service too (it stays idle: face recognition is off in this copy).
+docker build -q -t ghcr.io/ansonku/knowledge-hub-ai:gate "$repo/ai" >/dev/null
 
 echo "==> starting the throwaway site"
 cp "$repo/deploy/nas/compose.yaml" "$work/"

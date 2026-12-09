@@ -15,6 +15,7 @@ INSTALLED_APPS = [
     "documents",
     "backups",
     "messaging",
+    "faces",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -161,6 +162,8 @@ UPLOAD_MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024
 BACKUP_ROOT = os.getenv("BACKUP_ROOT", "/srv/deploy/backups/site")
 # The commit the image was built from (CI passes it as a build argument), recorded in each backup.
 HUB_REVISION = os.getenv("HUB_REVISION", "")
+# The ai service (docs/docs/AI_SERVICE_PLAN.md), reachable on the compose network only.
+AI_URL = os.getenv("AI_URL", "http://ai:8000").rstrip("/")
 # M7c: files the backup service shares with the web app outside the database (backups.state). The web app mounts
 # it read-only.
 STATE_DIR = os.getenv("STATE_DIR", "/var/lib/knowledge-hub/state")

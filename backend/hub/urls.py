@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from backups import api as backups_api
+from faces import api as faces_api, people_api
 from messaging import api as messaging_api
 from backups import setup_restore
 from backups.maintenance import maintenance_page, maintenance_status
@@ -32,6 +33,21 @@ urlpatterns = [
     path("api/admin/getting-started/", onboarding.getting_started, name="getting_started"),
     path("api/admin/system/maintenance/", run_maintenance, name="run_maintenance"),
     path("api/admin/backups/", backups_api.backups, name="backups"),
+    path("api/admin/faces/", faces_api.faces_settings, name="faces_settings"),
+    path("api/admin/faces/download/", faces_api.download, name="faces_download"),
+    path("api/admin/faces/reprocess/", faces_api.reprocess, name="faces_reprocess"),
+    path("api/faces/status/", people_api.status, name="faces_status"),
+    path("api/faces/people/", people_api.people, name="faces_people"),
+    path("api/faces/people/<int:person_id>/", people_api.person, name="faces_person"),
+    path("api/faces/people/<int:person_id>/merge/", people_api.merge, name="faces_person_merge"),
+    path("api/faces/people/<int:person_id>/photos/", people_api.person_photos, name="faces_person_photos"),
+    path("api/faces/people/<int:person_id>/faces/", people_api.person_faces, name="faces_person_faces"),
+    path("api/faces/people/<int:person_id>/similar/", people_api.similar, name="faces_person_similar"),
+    path("api/faces/jobs/<int:job_id>/", people_api.job, name="faces_job"),
+    path("api/faces/unnamed/", people_api.unnamed, name="faces_unnamed"),
+    path("api/faces/together/", people_api.together, name="faces_together"),
+    path("api/faces/faces/", people_api.face_action, name="faces_action"),
+    path("api/faces/faces/<int:face_id>/crop/", people_api.face_crop, name="faces_crop"),
     path("api/admin/messaging/", messaging_api.messaging, name="messaging"),
     path("api/admin/messaging/token/", messaging_api.token, name="messaging_token"),
     path("api/admin/messaging/link/", messaging_api.link, name="messaging_link"),

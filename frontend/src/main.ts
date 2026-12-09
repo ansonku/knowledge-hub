@@ -54,6 +54,8 @@ const router = createRouter({
         { path: 'collections/:id/', name: 'app-collection', component: () => import('./app/LibraryPage.vue') },
         { path: 'docs/:id/', name: 'app-document', component: () => import('./app/DocumentPage.vue') },
         { path: 'docs/:id/compare/', name: 'app-compare', component: () => import('./app/ComparePage.vue') },
+        { path: 'people/', name: 'app-people', component: () => import('./app/people/PeoplePage.vue') },
+        { path: 'people/:id/', name: 'app-person', component: () => import('./app/people/PersonPage.vue') },
         { path: 'settings/', name: 'app-settings', component: () => import('./app/SettingsPage.vue') },
         // P19 (E2＋): every management page sits in the same frame with the two-row menu.
         {
@@ -66,6 +68,7 @@ const router = createRouter({
             { path: 'system/', name: 'app-system', component: () => import('./app/admin/SystemPage.vue') },
             { path: 'site/', name: 'app-site-settings', component: () => import('./app/admin/SiteSettingsPage.vue') },
             { path: 'maintenance/', name: 'app-maintenance', component: () => import('./app/admin/MaintenancePage.vue') },
+            { path: 'ai/', name: 'app-ai', component: () => import('./app/admin/AiPage.vue') },
             { path: 'notifications/', name: 'app-notifications', component: () => import('./app/admin/NotificationsPage.vue') },
             { path: 'about/', name: 'app-about', component: () => import('./app/admin/AboutPage.vue') },
             { path: 'audit/', name: 'app-audit', component: () => import('./app/admin/AuditPage.vue') },
