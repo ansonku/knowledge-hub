@@ -146,7 +146,8 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
             <h2 id="featured-title">精選文章</h2>
             <span class="block-note">管理員推薦的入門與重點文章</span>
           </div>
-          <div class="cards featured">
+          <!-- The same grid as the latest articles, so both rows of cards are the same size. -->
+          <div class="cards">
             <HomeCard v-for="card in featured" :key="card.document_id" :card="card" :member="member" featured
               :to="{ name: names.articleRoute, params: { id: card.document_id } }" />
           </div>
@@ -260,7 +261,6 @@ h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .chip:hover { border-color: var(--ui-border-strong); color: var(--ui-text); }
 .chip-mark { width: 1.125rem; height: 1.125rem; border-radius: 50%; font-size: .625rem; }
 .chip-count { color: var(--ui-text-muted); }
-.cards.featured { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: var(--ui-space-4); }
 .cards.stale { opacity: .6; }
 .list-head { display: grid; gap: var(--ui-space-2); padding-bottom: var(--ui-space-2); }

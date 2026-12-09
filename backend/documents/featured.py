@@ -1,7 +1,7 @@
 """P6b: featured articles on the public home (decision 17).
 
-Admins pick up to four published articles and their order. The public home lists them after
-"popular", and the popular ranking skips them (decision 18). Withdrawing or trashing an article
+Admins pick up to six published articles and their order (two rows of three, like the latest articles).
+Both home pages list them first, and the popular ranking skips them (decision 18). Withdrawing or trashing an article
 removes it (publication.withdraw_publication); republishing does not bring it back.
 """
 from django.db import transaction
@@ -19,7 +19,7 @@ from .models import FeaturedArticle, SiteSettings
 from .covers import add_covers
 from .publication import article_card, category_index, path_of, presented, published_articles
 
-MAX_FEATURED = 4
+MAX_FEATURED = 6
 
 
 def featured_ids():

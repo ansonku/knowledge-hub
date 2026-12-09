@@ -10,7 +10,7 @@ URL = "/api/admin/featured/"
 
 
 class FeaturedTests(PopularityFixture):
-    """P6b: Admins pin up to four published articles; popular skips them."""
+    """P6b: Admins pin up to six published articles; popular skips them."""
 
     def put(self, ids, client=None):
         return (client or self.client).put(URL, {"documents": [str(pk) for pk in ids]}, content_type="application/json")
@@ -25,9 +25,9 @@ class FeaturedTests(PopularityFixture):
         self.assertFalse(FeaturedArticle.objects.exists())
 
     def test_order_limits_and_public_list(self):
-        a, b, c, d, e = (self.article(name) for name in "ABCDE")
+        a, b, c, d, e, f, g = (self.article(name) for name in "ABCDEFG")
         private = self.article("Private", publish=False)
-        self.assertEqual(self.put([a, b, c, d, e]).status_code, 400)
+        self.assertEqual(self.put([a, b, c, d, e, f, g]).status_code, 400)  # seven: one too many
         self.assertEqual(self.put([a, a]).status_code, 400)
         self.assertEqual(self.put([a, private]).status_code, 400)
         self.assertFalse(FeaturedArticle.objects.exists())
