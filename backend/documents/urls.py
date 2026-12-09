@@ -12,6 +12,7 @@ urlpatterns = [
     path("site/", views.site_settings),
     path("site/notice/", views.site_notice),
     path("site/gallery/", views.site_gallery),
+    path("site/cover/", views.site_cover),
     path("admin/storage/", quota.storage_settings),
     path("public/collections/", publication.public_collections),
     path("public/nav/", publication.public_nav),

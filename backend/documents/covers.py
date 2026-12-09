@@ -8,7 +8,9 @@ from uuid import UUID
 from django.db.models import TextField, Value
 from django.db.models.functions import Coalesce, Left
 
-from .cover_crop import crop_height, crop_url
+from types import SimpleNamespace
+
+from .cover_crop import crop_height, crop_url, placed, site_ratio
 from .models import ArticlePublication, Document, DocumentImage
 
 TEXT_LIMIT = 200_000
@@ -46,12 +48,14 @@ def covers(document_ids, *, public):
     sizes = {pk: (width, height) for pk, width, height in
              DocumentImage.objects.filter(pk__in=shown.values()).values_list("pk", "width", "height")} if shown else {}
     found = {}
+    ratio = site_ratio() if crops else None
     for pk in {*albums, *chosen}:
         image = shown.get(pk)
         found[pk] = {"url": f"/api/images/{image}/thumb/" if image else None,
                      "count": len(pictures.get(pk, [])) if pk in albums else None}
-        if crop := crops.get(pk):  # P29b: the part the author chose, already in the card's shape
-            found[pk] |= {"url": crop_url(image, crop), "width": crop["width"], "height": crop_height(crop["width"])}
+        if (crop := crops.get(pk)) and image in sizes:  # P29b: the part the author chose, already in the card's shape
+            rect = placed(crop, SimpleNamespace(width=sizes[image][0], height=sizes[image][1]), ratio)
+            found[pk] |= {"url": crop_url(image, rect, ratio), "width": rect["width"], "height": crop_height(rect["width"], ratio)}
         elif image in sizes:
             found[pk]["width"], found[pk]["height"] = sizes[image]
     return found

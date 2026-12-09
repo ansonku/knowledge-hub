@@ -13,6 +13,7 @@ import UiIcon from '../components/UiIcon.vue'
 import SecurityCard from './SecurityCard.vue'
 import { SPEED_FACTORS, useSite, type GallerySettings, type NoticeLevel, type NoticeSettings } from '../../stores/site'
 import { GALLERY_LAYOUTS, LAYOUT_LABELS } from '../../gallery'
+import { COVER_RATIOS, coverFit, coverRatio, type CoverRatio } from '../../coverFit'
 
 const site = useSite()
 const session = useSession()
@@ -140,7 +141,44 @@ function resetGallery() {
   galleryError.value = ''
 }
 // Preview: sample pictures drawn here, opened with the settings on the form (saved or not).
-const samples = ref<{ src: string; alt: string }[]>([])
+// ---- Card covers: one shape for every card on the public site and the reading portal --------------------------
+const RATIO_NOTES: Record<CoverRatio, string> = { '4:3': '較方正，直式照片兩側留白最少', '3:2': '稍扁，和多數相機照片相同', '16:10': '最扁，橫式圖片最好看' }
+const coverForm = ref<CoverRatio>(coverRatio.value)
+const coverTouched = ref(false)
+watch(coverRatio, value => { if (!coverTouched.value) coverForm.value = value })
+const coverDirty = computed(() => coverForm.value !== coverRatio.value)
+const coverSaving = ref(false)
+const coverError = ref('')
+function pickCover(value: CoverRatio) {
+  coverForm.value = value
+  coverTouched.value = true
+}
+async function saveCover() {
+  if (coverSaving.value) return
+  coverSaving.value = true
+  coverError.value = ''
+  try {
+    await site.saveCoverRatio(coverForm.value)
+    coverTouched.value = false
+    toast.add({ severity: 'success', summary: `卡片封面已改成 ${coverForm.value}`, life: 2500 })
+  } catch (cause) {
+    coverError.value = cause instanceof Error && cause.message ? cause.message : '無法儲存設定。'
+  } finally {
+    coverSaving.value = false
+  }
+}
+function resetCover() {
+  coverTouched.value = false
+  coverForm.value = coverRatio.value
+  coverError.value = ''
+}
+/** The sample pictures in the chosen shape, filled or shown whole as the cards would (coverFit). */
+const coverPreview = computed(() => {
+  const [across, down] = coverForm.value.split(':').map(Number)
+  return samples.value.map(sample => ({ ...sample, fit: coverFit(sample.width, sample.height, across / down), aspect: `${across} / ${down}` }))
+})
+
+const samples = ref<{ src: string; alt: string; width: number; height: number }[]>([])
 function drawSamples() {
   const shapes: [number, number, number, string][] = [[1600, 1000, 215, '範例 1'], [900, 1300, 25, '範例 2'], [1800, 900, 150, '範例 3'], [1200, 1200, 275, '範例 4']]
   samples.value = shapes.map(([width, height, hue, label]) => {
@@ -156,7 +194,7 @@ function drawSamples() {
       context.font = `600 ${Math.round(Math.min(width, height) / 7)}px sans-serif`
       context.fillText(label, width * .08, height * .9)
     }
-    return { src: canvas.toDataURL('image/jpeg', .85), alt: label }
+    return { src: canvas.toDataURL('image/jpeg', .85), alt: label, width, height }
   })
 }
 const sampleStrip = ref<HTMLElement>()
@@ -174,7 +212,8 @@ async function previewLightbox(index: number) {
 
 // ---- P19 (E2＋): unsaved changes ask before leaving ----------------------------------------------
 const confirm = useConfirm()
-const unsaved = computed(() => (siteTouched.value && siteDirty.value) || (noticeTouched.value && noticeDirty.value) || (galleryTouched.value && galleryDirty.value))
+const unsaved = computed(() => (siteTouched.value && siteDirty.value) || (noticeTouched.value && noticeDirty.value) || (galleryTouched.value && galleryDirty.value)
+  || (coverTouched.value && coverDirty.value))
 onBeforeRouteLeave(() => {
   if (!unsaved.value) return true
   return new Promise<boolean>(resolve => {
@@ -207,7 +246,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>網站設定</h1>
-        <p class="subtitle" aria-live="polite">站名與介紹、公告橫幅、相簿與燈箱、帳號安全。會影響工作區、閱讀入口與公開站。</p>
+        <p class="subtitle" aria-live="polite">站名與介紹、公告橫幅、相簿與燈箱、卡片封面、帳號安全。會影響工作區、閱讀入口與公開站。</p>
       </div>
     </header>
 
@@ -341,9 +380,46 @@ onMounted(() => {
             </div>
           </form>
         </section>
+        <section id="cover" class="card" aria-labelledby="cover-title">
+          <h2 id="cover-title">卡片封面</h2>
+          <form class="site-form" @submit.prevent="saveCover">
+            <fieldset class="field levels">
+              <legend>封面比例</legend>
+              <div class="level-buttons">
+                <button v-for="ratio in COVER_RATIOS" :key="ratio" type="button" class="level" :class="{ on: coverForm === ratio }"
+                  :aria-pressed="coverForm === ratio" @click="pickCover(ratio)">{{ ratio }}</button>
+              </div>
+              <p class="note">{{ RATIO_NOTES[coverForm] }}。</p>
+            </fieldset>
+            <div class="field">
+              <span class="field-label">預覽 <span class="optional">橫式、直式、寬幅、正方形的圖片在卡片上的樣子</span></span>
+              <div class="cover-samples">
+                <span v-for="sample in coverPreview" :key="sample.alt" class="cover-sample" :class="`fit-${sample.fit}`" :style="{ aspectRatio: sample.aspect }">
+                  <img v-if="sample.fit !== 'fill'" class="cover-sample-blur" :src="sample.src" alt="" aria-hidden="true">
+                  <img class="cover-sample-main" :src="sample.src" :alt="sample.alt">
+                </span>
+              </div>
+            </div>
+            <p class="note">套用到公開站與閱讀入口的所有文章卡片，以及工作區「資訊」分頁的封面預覽。和卡片比例差太多的圖片會顯示整張，旁邊用模糊的同一張圖填滿。作者選過「自訂範圍」的封面，會以原本範圍的中心換成新比例，不用重新設定。</p>
+            <Message v-if="coverError" severity="error" size="small">{{ coverError }}</Message>
+            <div class="form-actions">
+              <Button type="submit" label="儲存" size="small" :loading="coverSaving" :disabled="!coverDirty" />
+              <Button type="button" label="還原" size="small" text severity="secondary" :disabled="!coverDirty || coverSaving" @click="resetCover" />
+            </div>
+          </form>
+        </section>
         <SecurityCard />
     </div>
   </div>
 </template>
 
 <style scoped src="./systemPages.css"></style>
+<style scoped>
+.cover-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ui-space-2); }
+.cover-sample { position: relative; display: block; overflow: hidden; border: 1px solid var(--ui-border); border-radius: .5rem; background: var(--ui-bg-muted); }
+.cover-sample img { position: absolute; display: block; max-width: none; }
+.fit-fill .cover-sample-main { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fit-tall .cover-sample-main, .fit-wide .cover-sample-main { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cover-sample-blur { inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(8px) brightness(.85); }
+@media (max-width: 520px) { .cover-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>

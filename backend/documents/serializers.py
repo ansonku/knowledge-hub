@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .cover_crop import crop_url
+from .cover_crop import crop_url, placed, site_ratio
 from .models import Category, Document, DocumentActivity, Tag, Version
 
 
@@ -74,9 +74,12 @@ class DocumentSerializer(serializers.ModelSerializer):
         image = document.cover_image
         if image is None:
             return None
+        # P29b: the chosen part as a rectangle in the site's current card shape.
+        ratio = site_ratio()
+        rect = placed(document.cover_crop, image, ratio) if document.cover_crop else None
         return {"id": str(image.pk), "url": f"/api/images/{image.pk}/", "thumb": f"/api/images/{image.pk}/thumb/",
-                "width": image.width, "height": image.height, "crop": document.cover_crop,
-                "cropped": crop_url(image.pk, document.cover_crop) if document.cover_crop else None}
+                "width": image.width, "height": image.height, "crop": rect,
+                "cropped": crop_url(image.pk, rect, ratio) if rect else None}
 
 
 class DocumentListSerializer(DocumentSerializer):

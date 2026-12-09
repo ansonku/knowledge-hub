@@ -66,7 +66,7 @@ class FeaturedTests(PopularityFixture):
             ArticleViewDaily.objects.create(document_id=pk, day=today - timedelta(days=1), count=50 - rank)
         self.put([ids[0]])
         popular = [card["title"] for card in self.visitor.get("/api/public/popular/").json()["results"]]
-        self.assertEqual(popular, ["Two", "Three", "Four", "Five"])
+        self.assertEqual(popular, ["Two", "Three", "Four"])  # three at most
         overview = self.client.get("/api/admin/public-overview/").json()
         self.assertEqual(overview["featured"], [ids[0]])
         self.assertEqual([row["featured"] for row in overview["articles"]], [True, False, False, False, False])

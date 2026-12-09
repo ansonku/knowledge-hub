@@ -1,5 +1,7 @@
-// P29b: the 4:3 part of a cover that cards show, in pixels of the original (the server has the same rules in
-// cover_crop.py). No page in here: the dialog turns pointers and keys into these calls.
+// P29b: the part of a cover that cards show, in the site's card shape, in pixels of the original (the server has
+// the same rules in cover_crop.py). No page in here: the dialog turns pointers and keys into these calls.
+import { coverShape } from '../../coverFit'
+
 export type CoverCrop = { x: number; y: number; width: number }
 export type Size = { width: number; height: number }
 export type Corner = { x: -1 | 1; y: -1 | 1 }
@@ -7,8 +9,10 @@ export type Corner = { x: -1 | 1; y: -1 | 1 }
 const SERVER_MIN = 320
 const MAX_ZOOM = 4
 
-export const cropHeight = (width: number) => Math.max(1, Math.floor(width * 3 / 4))
-export const largestWidth = (image: Size) => Math.min(image.width, Math.max(1, Math.floor(image.height * 4 / 3)))
+/** Height per width of the card shape (3/4 for 4:3). */
+const tall = () => coverShape.value.down / coverShape.value.across
+export const cropHeight = (width: number) => Math.max(1, Math.floor(width * coverShape.value.down / coverShape.value.across))
+export const largestWidth = (image: Size) => Math.min(image.width, Math.max(1, Math.floor(image.height * coverShape.value.across / coverShape.value.down)))
 /** Small enough to pick out a face, large enough to stay sharp on a card and to grab on a phone. */
 export function smallestWidth(image: Size) {
   const largest = largestWidth(image)
@@ -43,8 +47,8 @@ export function resized(from: CoverCrop, corner: Corner, dx: number, dy: number,
   const bottom = from.y + cropHeight(from.width)
   const roomX = corner.x > 0 ? image.width - from.x : right
   const roomY = corner.y > 0 ? image.height - from.y : bottom
-  const wanted = from.width + (dx * corner.x + dy * corner.y * 4 / 3) / 2
-  const width = Math.round(between(Math.min(wanted, roomX, Math.floor(roomY * 4 / 3)), smallestWidth(image), largestWidth(image)))
+  const wanted = from.width + (dx * corner.x + dy * corner.y / tall()) / 2
+  const width = Math.round(between(Math.min(wanted, roomX, Math.floor(roomY / tall())), smallestWidth(image), largestWidth(image)))
   return fitted({ width, x: corner.x > 0 ? from.x : right - width, y: corner.y > 0 ? from.y : bottom - cropHeight(width) }, image)
 }
 
@@ -55,5 +59,5 @@ export function zoomOf(crop: CoverCrop, image: Size) {
 }
 export function zoomed(from: CoverCrop, zoom: number, image: Size) {
   const width = largestWidth(image) - zoom / 100 * (largestWidth(image) - smallestWidth(image))
-  return fitted({ width, x: from.x + (from.width - width) / 2, y: from.y + (from.width - width) * 3 / 8 }, image)
+  return fitted({ width, x: from.x + (from.width - width) / 2, y: from.y + (from.width - width) * tall() / 2 }, image)
 }

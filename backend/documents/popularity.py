@@ -26,7 +26,7 @@ from .publication import article_card, category_index, path_of, presented, publi
 WINDOW_DAYS = 30
 OVERVIEW_DAYS = (7, 30)
 SPARK_DAYS = 15
-POPULAR_LIMIT = 5
+POPULAR_LIMIT = 3  # three large cards on the home page
 POPULAR_MINIMUM = 3  # show the section only once this many articles have views
 
 

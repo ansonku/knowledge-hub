@@ -13,6 +13,7 @@ import { formatLabel, longDateTime } from '../types'
 import { GALLERY_LAYOUTS, LAYOUT_LABELS } from '../../gallery'
 import CoverDialog from './CoverDialog.vue'
 import { cropHeight, type CoverCrop } from './coverCrop'
+import { coverRatio } from '../../coverFit'
 
 const props = defineProps<{ document: DocumentDetails; editable: boolean }>()
 const emit = defineEmits<{ updated: [document: Partial<DocumentDetails>] }>()
@@ -273,7 +274,7 @@ function sizeLabel(size?: number) {
           </label>
           <label :class="{ on: coverMode === 'custom' }">
             <input type="radio" name="cover-mode" value="custom" :checked="coverMode === 'custom'" :disabled="saving || openingAdjust" @click="changeCoverMode($event, 'custom')">
-            <span><strong>自訂範圍</strong><small>自己選要顯示的區域，比例 4:3</small></span>
+            <span><strong>自訂範圍</strong><small>自己選要顯示的區域，比例 {{ coverRatio }}</small></span>
           </label>
           <button v-if="coverMode === 'custom'" type="button" class="link-button" :disabled="saving" @click="adjustCover">調整範圍…</button>
         </div>

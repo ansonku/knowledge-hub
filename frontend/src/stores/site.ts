@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api'
+import { setCoverRatio, type CoverRatio } from '../coverFit'
 
 export type NoticeLevel = 'info' | 'warning' | 'urgent'
 /** The announcement currently shown (P6c); `id` changes whenever an Admin edits it. */
@@ -24,6 +25,8 @@ export const STANDARD_GALLERY: GallerySettings = { effect: 'center', speed: 'nor
 export const SPEED_FACTORS: Record<GallerySettings['speed'], number> = { fast: 0.75, normal: 1, slow: 1.25 }
 export type SiteSettings = {
   name: string; tagline: string; notice?: SiteNotice | null; notice_settings?: NoticeSettings; gallery?: GallerySettings
+  /** Shape of every card cover (coverFit.ts). */
+  cover_ratio?: CoverRatio
 }
 
 const DEFAULT_NAME = 'Knowledge Hub'
@@ -53,6 +56,7 @@ export const useSite = defineStore('site', () => {
     notice.value = settings.notice ?? null
     noticeSettings.value = settings.notice_settings
     if (settings.gallery) gallery.value = settings.gallery
+    setCoverRatio(settings.cover_ratio)
     loaded.value = true
   }
 
@@ -76,6 +80,10 @@ export const useSite = defineStore('site', () => {
     apply(await api<SiteSettings>('/api/site/gallery/', 'PUT', settings))
   }
 
+  async function saveCoverRatio(ratio: CoverRatio) {
+    apply(await api<SiteSettings>('/api/site/cover/', 'PUT', { ratio }))
+  }
+
   /** Reload, e.g. after signing in, so Admins receive the stored announcement settings. */
   function refresh() {
     pending = undefined
@@ -92,6 +100,6 @@ export const useSite = defineStore('site', () => {
 
   void load()
   return {
-    name, tagline, notice, noticeSettings, gallery, lightboxLook, loaded, load, refresh, save, saveNotice, saveGallery, setTitle,
+    name, tagline, notice, noticeSettings, gallery, lightboxLook, loaded, load, refresh, save, saveNotice, saveGallery, saveCoverRatio, setTitle,
   }
 })
