@@ -180,7 +180,7 @@ start() {
     dump_database
     if [[ ${KM_NO_PULL:-} != 1 ]]; then
         say "下載映像檔（HUB_VERSION=$version）"
-        compose pull || die "下載映像檔失敗，目前的服務沒有變動。請確認 HUB_VERSION=$version 存在（main 或 sha-<commit>），以及 GitHub 上的兩個 GHCR 套件已設為公開（registry 回應 denied 通常是這兩個原因）。"
+        compose pull || die "下載映像檔失敗，目前的服務沒有變動。請確認 HUB_VERSION=$version 存在（main 或 sha-<commit>），以及 GitHub 上的 GHCR 套件（backend、nginx、ai）都已設為公開（registry 回應 denied 通常是這兩個原因）。"
     fi
     say "啟動"
     release_backup_lock

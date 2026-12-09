@@ -1,6 +1,6 @@
 # AI 服務計畫：人臉辨識
 
-狀態（2026-12-09）：F1 ai 服務已完成（見〈F1 實作備註〉），其他還沒開始。拍攝日期已先做（PR #44）。分兩批上線：F1–F3（背景開始處理既有的照片），再 F4–F5。
+狀態（2026-12-09）：F1 ai 服務、F2 資料與 faces 服務已完成（見〈F1 實作備註〉〈F2 實作備註〉），其他還沒開始。拍攝日期已先做（PR #44）。分兩批上線：F1–F3（背景開始處理既有的照片），再 F4–F5。
 
 ## 目標
 
@@ -170,6 +170,16 @@ Mockup：https://claude.ai/artifact/DnqtNVUp7iVm9KjFF1m4rq
 - 開發機（arm64）實測：閒置約 56 MB、載入模型後約 450 MB；每張照片約 0.2 秒。同一張臉翻轉、縮小、變暗後相似度 0.71–0.99，兩個不同的人 0.03。
 - 開發用的 `compose.yaml` 已加上 `ai`（記憶體上限 1.5 GB、`ai_models` volume）；NAS 的 `compose.yaml` 等 F2 加上 `faces` 服務時一起改。CI 新增 `ai` job 跑它的測試，main 通過後發布 `knowledge-hub-ai`。
 - 需要真模型的測試（`AI_TEST_MODELS`、`AI_TEST_PEOPLE`）不在 CI 跑。
+
+### F2 實作備註
+
+- `backend/faces/`：資料表如〈資料表〉，另有 `FaceServiceState`（faces 服務回報的狀態）與 `FaceJob`（找出其他照片）。不用 signal 排入待處理：沒有 `ImageFaceState` 的圖片就是在等，faces 服務依上傳時間由新到舊取。
+- 自動比對的門檻：偵測分數 ≥ 0.6、臉寬 ≥ 最小臉寬（以存放的圖片計算）、清晰度 ≥ 25、側轉 ≤ 45°（`faces/service.py`）。之後依實際照片調整。
+- 重新處理一張圖片時，新的框和舊的框重疊 ≥ 0.5（IoU）就沿用舊的那一列與它的標記；沒有對上、也沒人命名的舊臉刪除，命名過的保留。
+- 刪除人臉（包括圖片被刪除時連帶刪除）由 `post_delete` 記入 `FaceChange`；其他變動由 `faces/operations.py` 自己記錄。faces 服務讀過且超過一天的變動才清掉；發現漏讀時整個重新載入。
+- 管理員的操作（命名、確認、排除、移出、忽略、改名、隱藏、換大頭照、合併、刪除人物、全部刪除）在 `faces/operations.py`，API 在 F3–F5。全部刪除會一併關閉人臉辨識。
+- NAS 的 `compose.yaml` 加上 `ai`（`ai_models` volume、記憶體上限 `AI_MEMORY_LIMIT`，預設 1536m）與 `faces`（唯讀掛載 `documents/`）。GHCR 多了 `knowledge-hub-ai` 套件，第一次發布後要設成公開。
+- 開發站實測：78 張圖片、59 張臉、沒有失敗，每張平均約 0.22 秒；ai 服務約 416 MB、faces 服務約 109 MB。
 
 ## 驗證
 

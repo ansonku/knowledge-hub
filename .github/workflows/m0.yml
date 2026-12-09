@@ -137,6 +137,11 @@ jobs:
           sleep 20
           sudo docker compose exec -T backend python manage.py shell -c \
             "from messaging.models import MessengerState as M; s = M.current(); assert s.seen_at and s.bot_status == 'missing', s"
+          # The ai and faces services run; face recognition stays off until an admin turns it on.
+          sudo docker compose ps --status running -q ai | grep -q .
+          sudo docker compose exec -T ai python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+          sudo docker compose exec -T backend python manage.py shell -c \
+            "from faces.models import FaceServiceState as F; s = F.current(); assert s.seen_at and s.ai_state == 'disabled', s"
           # M7a: a backup through the backup service, as a hard-link snapshot, listed afterwards.
           sudo ./start.sh backup | tee backup.txt
           grep -q '^完成：full-' backup.txt
