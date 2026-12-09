@@ -92,6 +92,16 @@ services:
       backend:
         condition: service_healthy
 
+  # AI service (docs/docs/AI_SERVICE_PLAN.md): computes only, no ports, no database, no documents. Models are
+  # downloaded into ai_models when an admin turns face recognition on; they are unloaded when idle.
+  ai:
+    build: ./ai
+    mem_limit: 1536m
+    environment:
+      AI_IDLE_SECONDS: ${AI_IDLE_SECONDS:-600}
+    volumes:
+      - ai_models:/models
+
   nginx:
     build:
       context: .
@@ -115,3 +125,4 @@ volumes:
   document_data:
   backup_data:
   state_data:
+  ai_models:

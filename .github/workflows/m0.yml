@@ -36,9 +36,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash security/html-run/run.sh
 
+  # The ai service's own tests (its models are not in the repository; tests that need them are skipped).
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t km-ai ai
+      - run: docker run --rm km-ai python -m unittest discover -v
+
   # M7: after the checks pass on main, publish the images the NAS pulls (deploy/nas/compose.yaml).
   publish:
-    needs: [stack, html-gate]
+    needs: [stack, html-gate, ai]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,6 +63,9 @@ jobs:
           - image: knowledge-hub-nginx
             context: .
             file: nginx/Dockerfile
+          - image: knowledge-hub-ai
+            context: ai
+            file: ai/Dockerfile
     steps:
       - uses: actions/checkout@v4
       - id: names

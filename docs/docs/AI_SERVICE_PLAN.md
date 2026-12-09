@@ -1,6 +1,6 @@
 # AI 服務計畫：人臉辨識
 
-狀態（2026-12-09）：計畫與 mockup，還沒開始實作。拍攝日期已先做（PR #44）。
+狀態（2026-12-09）：F1 ai 服務已完成（見〈F1 實作備註〉），其他還沒開始。拍攝日期已先做（PR #44）。分兩批上線：F1–F3（背景開始處理既有的照片），再 F4–F5。
 
 ## 目標
 
@@ -162,6 +162,14 @@ Mockup：https://claude.ai/artifact/DnqtNVUp7iVm9KjFF1m4rq
 | F4 燈箱的人臉 | 人臉框與右側面板、確認、排除、命名、補框；Playwright |
 | F5 人物頁 | 人物總覽、某個人的照片、待確認、合併、隱藏、一起出現；Playwright |
 | F6 文件與上線 | DEPLOY.md（重新下載 compose.yaml、開啟與授權、記憶體）、PROGRESS.md；開發站用真的模型試；NAS 上線後看處理速度與記憶體 |
+
+### F1 實作備註
+
+- `ai/`：Python 標準函式庫的 HTTP 伺服器＋ ONNX Runtime、OpenCV、numpy，不用 `insightface` 套件（它要編譯、依賴多）；前後處理照 InsightFace 的 MIT 程式碼自己寫（SCRFD 解碼、NMS、Umeyama 相似變換）。
+- 模型套件的網址與 SHA-256（壓縮檔與取出的兩個檔）寫在 `ai/app/catalog.py`；請求只能指定套件名稱，不能指定網址。只取出 `det_10g.onnx` 與 `w600k_r50.onnx`。
+- 開發機（arm64）實測：閒置約 56 MB、載入模型後約 450 MB；每張照片約 0.2 秒。同一張臉翻轉、縮小、變暗後相似度 0.71–0.99，兩個不同的人 0.03。
+- 開發用的 `compose.yaml` 已加上 `ai`（記憶體上限 1.5 GB、`ai_models` volume）；NAS 的 `compose.yaml` 等 F2 加上 `faces` 服務時一起改。CI 新增 `ai` job 跑它的測試，main 通過後發布 `knowledge-hub-ai`。
+- 需要真模型的測試（`AI_TEST_MODELS`、`AI_TEST_PEOPLE`）不在 CI 跑。
 
 ## 驗證
 
