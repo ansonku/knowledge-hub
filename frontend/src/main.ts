@@ -66,6 +66,7 @@ const router = createRouter({
             { path: 'system/', name: 'app-system', component: () => import('./app/admin/SystemPage.vue') },
             { path: 'site/', name: 'app-site-settings', component: () => import('./app/admin/SiteSettingsPage.vue') },
             { path: 'maintenance/', name: 'app-maintenance', component: () => import('./app/admin/MaintenancePage.vue') },
+            { path: 'ai/', name: 'app-ai', component: () => import('./app/admin/AiPage.vue') },
             { path: 'notifications/', name: 'app-notifications', component: () => import('./app/admin/NotificationsPage.vue') },
             { path: 'about/', name: 'app-about', component: () => import('./app/admin/AboutPage.vue') },
             { path: 'audit/', name: 'app-audit', component: () => import('./app/admin/AuditPage.vue') },

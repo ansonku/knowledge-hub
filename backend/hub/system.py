@@ -101,6 +101,16 @@ def warnings(report):
     elif messaging.get("bot_problem") == "invalid":
         notes.append({"level": "warning", "key": "messenger_token",
                       "text": "Telegram 不接受目前的 Bot token，通知已停用。請到「通知」更換。"})
+    faces = report.get("faces") or {}
+    if faces.get("faces_stopped"):
+        notes.append({"level": "warning", "key": "faces_stopped",
+                      "text": "faces 服務超過兩分鐘沒有回應，新的照片暫時不會辨識人臉。請在主機上執行 sudo ./start.sh。"})
+    if faces.get("ai_problem") == "unreachable":
+        notes.append({"level": "warning", "key": "ai_unreachable",
+                      "text": "連不到 ai 服務，人臉辨識暫停。請在主機上執行 sudo ./start.sh。"})
+    elif faces.get("ai_problem") == "model_missing":
+        notes.append({"level": "warning", "key": "ai_model_missing",
+                      "text": "人臉辨識已開啟，但 ai 服務還沒有模型。請到「AI」重新下載。"})
     if members["active_admins"] < 2:
         notes.append({"level": "info", "key": "single_admin",
                       "text": "目前只有一位使用中的 Admin。停用帳號、重設雙因素驗證等操作需要另一位 Admin 才能對這位 Admin 執行。"})
@@ -179,5 +189,7 @@ def system_status(request):
     report["backup"] = backup_health()
     from messaging.api import health as messaging_health
     report["messaging"] = messaging_health()
+    from faces.api import health as faces_health
+    report["faces"] = faces_health()
     report["warnings"] = warnings(report)
     return Response(report)
