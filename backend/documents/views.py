@@ -19,7 +19,7 @@ from users.lifecycle import audit
 from users.models import User
 from users.permissions import CanReadLibrary, IsAdmin, acts_as_admin
 
-from . import activity, htmlrun, limits, search, services, storage, trash
+from . import activity, cover_crop, htmlrun, images, limits, search, services, storage, trash
 from .models import (
     AUTO_COLLECTION_COLORS, ArticlePublication, Category, Document, DocumentActivity, DocumentView, Favorite, SiteSettings, Tag,
     Version,
@@ -606,7 +606,8 @@ def gallery_payload(site):
 
 def site_payload(site, request=None):
     # The gallery settings are public: the public site's lightbox and galleries follow them too.
-    payload = {"name": site.name, "tagline": site.tagline, "notice": site.active_notice(), "gallery": gallery_payload(site)}
+    payload = {"name": site.name, "tagline": site.tagline, "notice": site.active_notice(), "gallery": gallery_payload(site),
+               "cover_ratio": site.cover_ratio}
     # A yes/no check: IsAdmin raises for an admin held back by the two-factor requirement (P25).
     if request is not None and acts_as_admin(request.user):
         # The editor needs the stored announcement even when it is off or outside its window.
@@ -691,6 +692,29 @@ def site_gallery(request):
             site.updated_by = request.user
             site.save()
             audit("site_gallery_updated", request.user, actor=request.user, gallery=changes)
+    return Response(site_payload(site, request))
+
+
+class CoverRatioInput(serializers.Serializer):
+    ratio = serializers.ChoiceField(list(cover_crop.RATIOS))
+
+
+@never_cache
+@api_view(["PUT"])
+@permission_classes([IsAdmin])
+def site_cover(request):
+    """Admins choose the shape of card covers. Chosen parts keep their centre and width (cover_crop.py)."""
+    payload = CoverRatioInput(data=request.data)
+    payload.is_valid(raise_exception=True)
+    ratio = payload.validated_data["ratio"]
+    with transaction.atomic():
+        site, _ = SiteSettings.objects.select_for_update().get_or_create(pk=1)
+        if site.cover_ratio != ratio:
+            before, site.cover_ratio, site.updated_by = site.cover_ratio, ratio, request.user
+            site.save()
+            audit("site_cover_ratio_updated", request.user, actor=request.user, cover_ratio={"from": before, "to": ratio})
+            # Parts cut in the old shape are never asked for again; new ones are made on the first request.
+            transaction.on_commit(images.remove_cover_files)
     return Response(site_payload(site, request))
 
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// P29b: choose how the cover shows on cards — automatic, or a 4:3 part picked by dragging. Only the position is
+// P29b: choose how the cover shows on cards — automatic, or a part in the site's card shape picked by dragging. Only the position is
 // saved; the original picture stays whole.
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import { computed, ref, watch } from 'vue'
 import CoverPicture from '../../CoverPicture.vue'
-import { coverFit } from '../../coverFit'
+import { coverAspect, coverFit, coverRatio } from '../../coverFit'
 import { cropHeight, fitted, largestWidth, moved, resized, smallestWidth, startingCrop, zoomed, zoomOf, type Corner, type CoverCrop } from './coverCrop'
 
 const props = defineProps<{
@@ -59,7 +59,7 @@ const squareView = computed(() => {
   return placed({ x: crop.value.x + (crop.value.width - side) / 2, y: crop.value.y, width: side, height: side })
 })
 const help = computed(() => {
-  if (mode.value === 'custom') return '拖曳白框移動位置，拉四個角調整大小。比例固定 4:3。'
+  if (mode.value === 'custom') return `拖曳白框移動位置，拉四個角調整大小。比例固定 ${coverRatio.value}，和網站設定的卡片封面相同。`
   const fit = coverFit(props.image?.width, props.image?.height)
   if (fit === 'fill') return '圖片和卡片的比例接近，直接填滿，只裁掉少許邊緣。'
   return `顯示整張圖片，${fit === 'tall' ? '左右' : '上下'}用同一張圖片的模糊版填滿。`
@@ -136,7 +136,7 @@ function close() {
         </div>
         <p class="help">{{ help }}</p>
         <h3>卡片預覽</h3>
-        <div class="card-view">
+        <div class="card-view" :style="{ aspectRatio: coverAspect }">
           <CoverPicture v-if="mode === 'auto'" :src="thumb" :width="image.width" :height="image.height" />
           <img v-else :src="image.url" alt="" :style="cardView">
         </div>
@@ -179,7 +179,7 @@ function close() {
 .modes label:has(input:focus-visible) { box-shadow: var(--ui-focus-ring); }
 .help { min-height: 3.2em; margin: 0; color: var(--ui-text-secondary); font-size: var(--ui-text-sm); line-height: 1.6; }
 h3 { margin: 0; font-size: var(--ui-text-sm); }
-.card-view { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--ui-border); border-radius: .875rem; }
+.card-view { position: relative; overflow: hidden; border: 1px solid var(--ui-border); border-radius: .875rem; }
 .card-view > img, .square-view > img { position: absolute; max-width: none; }
 .small { display: flex; align-items: center; gap: var(--ui-space-3); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); }
 .square-view { position: relative; flex: none; width: 3rem; height: 3rem; overflow: hidden; border-radius: .5rem; background: var(--ui-bg-muted); }

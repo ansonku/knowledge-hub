@@ -278,6 +278,8 @@ class SiteSettings(models.Model):
     lightbox_reduced_motion = models.BooleanField(default=True)
     # P20: seconds between pictures when the lightbox plays them as a slideshow.
     lightbox_interval = models.PositiveSmallIntegerField(default=5, choices=[(3, "3 秒"), (5, "5 秒"), (8, "8 秒"), (12, "12 秒")])
+    # Shape of every card cover on the public site and the reading portal (cover_crop.RATIOS).
+    cover_ratio = models.CharField(max_length=5, default="4:3", choices=[("4:3", "4:3"), ("3:2", "3:2"), ("16:10", "16:10")])
     # P23: overall storage limit in bytes (database, every version, images, videos); null means no limit.
     storage_limit = models.PositiveBigIntegerField(null=True, blank=True)
     # P23c: per-file limits in MB, set by admins within documents.limits.RANGES; null means the default.

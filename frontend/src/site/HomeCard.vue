@@ -3,6 +3,7 @@
 // Featured cards are tinted and carry a star instead of the date; popular cards carry their rank on the cover.
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { coverAspect } from '../coverFit'
 import UiIcon from '../app/components/UiIcon.vue'
 import HighlightText from '../HighlightText.vue'
 import AlbumThumb from './AlbumThumb.vue'
@@ -18,7 +19,7 @@ const isPublic = computed(() => props.card.public ?? true)
   <RouterLink :to="to" class="card" :class="{ featured }" :style="collectionStyle(card.collection)">
     <span class="card-top">
       <AlbumThumb v-if="card.cover?.url" :cover="card.cover" variant="wide" />
-      <span v-else class="card-band" aria-hidden="true" />
+      <span v-else class="card-band" :style="{ aspectRatio: coverAspect }" aria-hidden="true" />
       <span v-if="rank" class="rank" :aria-label="`第 ${rank} 名`">{{ rank }}</span>
     </span>
     <span class="card-meta">
@@ -44,8 +45,8 @@ const isPublic = computed(() => props.card.public ?? true)
 .card.featured { background: var(--ui-accent-soft); border-color: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-border)); }
 /* The cover runs to the card's edges above the padded text. */
 .card-top { position: relative; display: block; margin: 0 -1.375rem .375rem; }
-/* Decision 39: a card without a cover gets a plain 4:3 band in its collection's colour, so a row of cards lines up. */
-.card-band { display: block; aspect-ratio: 4 / 3;
+/* Decision 39: a card without a cover gets a plain band in the cover's shape and its collection's colour, so a row of cards lines up. */
+.card-band { display: block;
   background: linear-gradient(135deg, var(--col-bg, var(--ui-col-gray-bg)) 0%, color-mix(in srgb, var(--col-fg, var(--ui-col-gray-fg)) 22%, var(--col-bg, var(--ui-col-gray-bg))) 100%); }
 .rank { position: absolute; left: .875rem; top: .875rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--ui-bg-surface); color: var(--ui-text); font-size: 1.0625rem; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); color: var(--ui-text-muted); font-size: var(--ui-text-xs); }

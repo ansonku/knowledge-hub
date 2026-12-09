@@ -166,12 +166,12 @@ def change_document(actor, document_id, data=None):
                 image = DocumentImage.objects.filter(pk=document.cover_image_id).first()
                 if image is None:
                     raise ValidationError({"cover_crop": "請先設定封面。"})
-                crop = cover_crop.checked(crop, image)
+                crop = cover_crop.checked(crop, image, cover_crop.site_ratio())
             document.cover_crop = crop
         if before["cover_crop"] and before["cover_image"] and (before["cover_image"], before["cover_crop"]) != (document.cover_image_id, document.cover_crop):
             from . import images
-            stale = images.cover_path(document.pk, before["cover_image"], before["cover_crop"])
-            transaction.on_commit(lambda: images.remove_files([stale]))
+            stale = images.crop_files(document.pk, before["cover_image"])  # every shape of the old part
+            transaction.on_commit(lambda: images.remove_files(stale))
         fields = [field for field in ("title", "category", "presentation", "gallery_layout") if field in data]
         for field in fields:
             setattr(document, field, data[field])

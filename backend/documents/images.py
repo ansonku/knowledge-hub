@@ -32,7 +32,7 @@ from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
 from . import limits, quota, services, storage
-from .cover_crop import crop_height, crop_key
+from .cover_crop import crop_height, crop_key, placed, site_ratio
 from .covers import own_pictures
 from .image_sizes import sizes
 from .models import ArticlePublication, Document, DocumentImage, VersionImage
@@ -339,18 +339,25 @@ def make_thumbnail(image):
     return write_webp(image, storage.root() / thumb_relative(image.document_id, image.pk), THUMB_WIDTH)
 
 
+def remove_cover_files():
+    """Every cut-out part, after the card shape changed."""
+    remove_files(list((storage.root() / "images").glob("*/thumbs/*.cover-*.webp")))
+
+
 def crop_files(document_id, image_id):
     return list((storage.root() / f"images/{document_id}/thumbs").glob(f"{image_id}.cover-*.webp"))
 
 
-def cover_path(document_id, image_id, crop):
-    return storage.root() / f"images/{document_id}/thumbs/{image_id}.cover-{crop_key(crop)}.webp"
+def cover_path(document_id, image_id, rect, ratio):
+    return storage.root() / f"images/{document_id}/thumbs/{image_id}.cover-{crop_key(rect, ratio)}.webp"
 
 
 def make_cover(image, crop):
-    """P29b: the chosen part of a cover, cut from the original so that it stays sharp."""
-    x, y, width = crop["x"], crop["y"], crop["width"]
-    return write_webp(image, cover_path(image.document_id, image.pk, crop), COVER_WIDTH, (x, y, x + width, y + crop_height(width)))
+    """P29b: the chosen part of a cover in the site's card shape, cut from the original so that it stays sharp."""
+    ratio = site_ratio()
+    rect = placed(crop, image, ratio)
+    x, y, width = rect["x"], rect["y"], rect["width"]
+    return write_webp(image, cover_path(image.document_id, image.pk, rect, ratio), COVER_WIDTH, (x, y, x + width, y + crop_height(width, ratio)))
 
 
 def write_webp(image, destination, max_width, box=None):
