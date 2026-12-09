@@ -1,6 +1,7 @@
 import io
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,26 @@ def jpeg_with_gps():
     exif[0x0112] = 6  # Orientation: rotate 90° clockwise to display
     buffer = io.BytesIO()
     image.save(buffer, "JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+def photo(fmt="JPEG", original=None, offset=None, digitized=None, gps=True, color=(10, 120, 200)):
+    """A photo whose EXIF says when it was taken (DateTimeOriginal, OffsetTimeOriginal, DateTimeDigitized)."""
+    exif = Image.Exif()
+    exif[0x010F] = "PhoneMaker"
+    if gps:
+        exif[0x8825] = {2: (25.0, 2.0, 0.0), 4: (121.0, 33.0, 0.0)}
+    details = {}
+    if original is not None:
+        details[0x9003] = original
+    if offset is not None:
+        details[0x9011] = offset
+    if digitized is not None:
+        details[0x9004] = digitized
+    if details:
+        exif[0x8769] = details
+    buffer = io.BytesIO()
+    Image.new("RGB", (6, 4), color).save(buffer, fmt, exif=exif)
     return buffer.getvalue()
 
 
@@ -158,6 +179,54 @@ class ImageTests(ImageFixture):
         with Image.open(io.BytesIO(stored)) as image:
             self.assertEqual(len(image.getexif()), 0)
         self.assertNotIn(b"PhoneMaker", stored)
+
+    def taken(self, data):
+        image = DocumentImage.objects.get(pk=self.uploaded(data)["id"])
+        return image.taken_at, image.taken_offset
+
+    def test_the_date_a_photo_was_taken_is_kept_and_nothing_else(self):
+        body = self.uploaded(photo(original="2025:12:03 05:42:10", offset="+08:00"))
+        image = DocumentImage.objects.get(pk=body["id"])
+        # The clock time where it was taken, stored as if UTC, and the offset the camera wrote.
+        self.assertEqual(image.taken_at, datetime(2025, 12, 3, 5, 42, 10, tzinfo=dt_timezone.utc))
+        self.assertEqual(image.taken_offset, 480)
+        stored = (self.storage / image.path).read_bytes()
+        with Image.open(io.BytesIO(stored)) as picture_file:
+            self.assertEqual(len(picture_file.getexif()), 0)
+        self.assertNotIn(b"PhoneMaker", stored)
+        self.assertNotIn(b"2025:12:03", stored)
+        # Not part of what the API returns for now.
+        self.assertNotIn("taken_at", body)
+
+    def test_photo_dates_without_offset_negative_offset_and_digitized_fallback(self):
+        self.assertEqual(self.taken(photo(original="2024:07:01 18:00:00", color=(1, 2, 3))),
+                         (datetime(2024, 7, 1, 18, 0, tzinfo=dt_timezone.utc), None))
+        self.assertEqual(self.taken(photo(original="2024:07:02 08:30:00", offset="-05:30", color=(4, 5, 6)))[1], -330)
+        self.assertEqual(self.taken(photo(digitized="2023:01:02 03:04:05", color=(7, 8, 9)))[0],
+                         datetime(2023, 1, 2, 3, 4, 5, tzinfo=dt_timezone.utc))
+        self.assertEqual(self.taken(photo("WEBP", original="2022:05:06 07:08:09", color=(9, 9, 9)))[0],
+                         datetime(2022, 5, 6, 7, 8, 9, tzinfo=dt_timezone.utc))
+
+    def test_missing_broken_or_unbelievable_dates_are_left_empty(self):
+        future = (timezone.now() + timedelta(days=3)).strftime("%Y:%m:%d %H:%M:%S")
+        cases = [picture("PNG"), picture("JPEG"), animated_gif(), photo(gps=False, color=(20, 20, 20)),
+                 photo(original="0000:00:00 00:00:00", color=(21, 21, 21)), photo(original="garbage", color=(22, 22, 22)),
+                 photo(original="2024:02:30 10:00:00", color=(23, 23, 23)), photo(original="1899:12:31 23:59:59", color=(24, 24, 24)),
+                 photo(original=future, color=(25, 25, 25))]
+        for data in cases:
+            self.assertEqual(self.taken(data), (None, None))
+        # A bad offset only loses the offset.
+        self.assertEqual(self.taken(photo(original="2024:03:04 05:06:07", offset="+25:00", color=(26, 26, 26)))[1], None)
+
+    def test_uploading_the_same_picture_again_fills_in_a_missing_date(self):
+        first = self.uploaded(photo(color=(30, 30, 30)))
+        again = self.uploaded(photo(original="2021:09:10 11:12:13", offset="+09:00", color=(30, 30, 30)))
+        self.assertEqual(first["id"], again["id"])
+        image = DocumentImage.objects.get(pk=first["id"])
+        self.assertEqual((image.taken_at.year, image.taken_offset), (2021, 540))
+        # A date already known is not replaced.
+        self.uploaded(photo(original="2020:01:01 00:00:00", color=(30, 30, 30)))
+        self.assertEqual(DocumentImage.objects.get(pk=first["id"]).taken_at.year, 2021)
 
     def test_animation_is_kept(self):
         body = self.uploaded(animated_gif())
