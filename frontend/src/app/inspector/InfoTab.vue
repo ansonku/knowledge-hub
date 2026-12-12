@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import { useToast } from 'primevue/usetoast'
@@ -15,8 +17,13 @@ import CoverDialog from './CoverDialog.vue'
 import { cropHeight, type CoverCrop } from './coverCrop'
 import { coverRatio } from '../../coverFit'
 
-const props = defineProps<{ document: DocumentDetails; editable: boolean }>()
-const emit = defineEmits<{ updated: [document: Partial<DocumentDetails>] }>()
+const props = defineProps<{
+  document: DocumentDetails
+  editable: boolean
+  /** The title the public page shows: admins only (undefined when unknown, null when not published). */
+  publishedTitle?: string | null
+}>()
+const emit = defineEmits<{ updated: [document: Partial<DocumentDetails>]; publish: [] }>()
 
 const taxonomy = useTaxonomy()
 const toast = useToast()
@@ -24,26 +31,29 @@ const session = useSession()
 const presentations = [{ value: 'article', label: '文章' }, { value: 'gallery', label: '相簿' }]
 const htmlModes = [{ value: 'static', label: '靜態版' }, { value: 'interactive', label: '互動版' }]
 const layouts = [{ value: '', label: '跟隨系統預設' }, ...GALLERY_LAYOUTS.map(value => ({ value, label: LAYOUT_LABELS[value] }))]
+const title = ref('')
 const category = ref<string | null>(null)
 const tags = ref<string[]>([])
 const saving = ref(false)
 
 watch(() => props.document, document => {
+  title.value = document.title
   category.value = document.category
   tags.value = document.tags.map(tag => tag.id)
 }, { immediate: true })
 
-async function patch(payload: { category?: string | null; tags?: string[]; presentation?: string; gallery_layout?: string; cover_image?: string | null; cover_crop?: CoverCrop | null }) {
+async function patch(payload: { title?: string; category?: string | null; tags?: string[]; presentation?: string; gallery_layout?: string; cover_image?: string | null; cover_crop?: CoverCrop | null }) {
   saving.value = true
   try {
     const saved = await api<DocumentDetails>(`/api/documents/${props.document.id}/`, 'PATCH', payload)
     emit('updated', {
-      category: saved.category, category_name: saved.category_name, tags: saved.tags, updated_at: saved.updated_at,
+      title: saved.title, category: saved.category, category_name: saved.category_name, tags: saved.tags, updated_at: saved.updated_at,
       presentation: saved.presentation, gallery_layout: saved.gallery_layout, cover_image: saved.cover_image,
     })
     toast.add({ severity: 'success', summary: '已更新文件資料', life: 2500 })
     return true
   } catch (cause) {
+    title.value = props.document.title
     category.value = props.document.category
     tags.value = props.document.tags.map(tag => tag.id)
     toast.add({ severity: 'error', summary: '無法更新', detail: cause instanceof Error ? cause.message : '', life: 5000 })
@@ -52,6 +62,29 @@ async function patch(payload: { category?: string | null; tags?: string[]; prese
     saving.value = false
   }
 }
+
+// ---- The title: saved on Enter or when the field loses focus; not a new version --------------------------
+const renamed = ref(false)  // editors cannot see the published title: hint only after a change made here
+const hintDismissed = ref('')
+
+async function commitTitle() {
+  const next = title.value.trim()
+  if (!next) { title.value = props.document.title; return }
+  if (next === props.document.title || saving.value) { title.value = next; return }
+  if (await patch({ title: next })) renamed.value = true
+}
+function revertTitle(event: KeyboardEvent) {
+  title.value = props.document.title
+  ;(event.target as HTMLInputElement).blur()
+}
+// The public page keeps the title it was published with until an admin publishes again.
+const titleBehind = computed(() => {
+  if (hintDismissed.value === props.document.title) return false
+  if (props.publishedTitle !== undefined) return !!props.publishedTitle && props.publishedTitle !== props.document.title
+  return renamed.value && !!props.document.is_public
+})
+const canPublish = computed(() => session.isAdmin)
+watch(() => props.document.id, () => { renamed.value = false; hintDismissed.value = '' })
 
 function changeCategory(value: string | null) {
   category.value = value
@@ -227,6 +260,22 @@ function sizeLabel(size?: number) {
 <template>
   <div class="info">
     <dl class="fields">
+      <dt :class="{ top: titleBehind }"><label for="info-title">標題</label></dt>
+      <dd class="title-field">
+        <InputText v-if="editable" id="info-title" v-model="title" maxlength="240" size="small" fluid :disabled="saving"
+          aria-describedby="info-title-help" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+          @keydown.esc.prevent="revertTitle" @blur="commitTitle" />
+        <span v-else>{{ document.title }}</span>
+        <span v-if="editable" id="info-title-help" class="ui-visually-hidden">按 Enter 或離開欄位就儲存，不會產生新版本；Esc 取消。</span>
+        <div v-if="titleBehind" class="title-behind" role="status">
+          <p v-if="publishedTitle">公開站仍顯示舊標題「{{ publishedTitle }}」，要重新發布後才會換成新標題。</p>
+          <p v-else>公開站仍顯示發布時的標題，要由管理員重新發布後才會更新。</p>
+          <div class="title-behind-actions">
+            <Button v-if="canPublish" label="重新發布…" size="small" @click="emit('publish')" />
+            <Button label="稍後" size="small" severity="secondary" text @click="hintDismissed = document.title" />
+          </div>
+        </div>
+      </dd>
       <dt><label for="info-category">集合</label></dt>
       <dd>
         <Select v-if="editable" input-id="info-category" :model-value="category" :options="taxonomy.categoryOptions"
@@ -338,6 +387,11 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .html-mode small { font-size: var(--ui-text-xs); }
 .fields dt.top { align-self: start; padding-top: var(--ui-space-1); }
 .cover-field { display: grid; gap: var(--ui-space-2); }
+.title-field { display: grid; gap: var(--ui-space-2); }
+.title-behind { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-md);
+  background: var(--ui-lagging-bg); border: 1px solid var(--ui-lagging-border); color: var(--ui-lagging-text); font-size: var(--ui-text-sm); }
+.title-behind p { margin: 0; line-height: 1.55; }
+.title-behind-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
 .cover-preview { border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border); }
 .cover-hint { font-size: var(--ui-text-sm); }
 .cover-drop { position: relative; display: grid; border-radius: var(--ui-radius-md); outline: none; cursor: default; }
