@@ -288,6 +288,15 @@ class AccountTests(TestCase):
             },
         )
 
+    def test_totp_issuer_is_the_site_name(self):
+        from allauth.mfa.adapter import get_adapter
+        from documents.models import SiteSettings
+
+        self.assertIn("issuer=Knowledge%20Hub", get_adapter().build_totp_url(self.viewer, "JBSWY3DPEHPK3PXP"))
+        SiteSettings.objects.update_or_create(pk=1, defaults={"name": "家裡 NAS: 知識庫"})
+        url = get_adapter().build_totp_url(self.viewer, "JBSWY3DPEHPK3PXP")
+        self.assertIn("issuer=Knowledge%20Hub%20-%20%E5%AE%B6%E8%A3%A1%20NAS%20%E7%9F%A5%E8%AD%98%E5%BA%AB", url)
+
     def test_totp_enrollment_recovery_replay_and_revocation(self):
         old_session = Client()
         self.login(self.viewer, old_session)

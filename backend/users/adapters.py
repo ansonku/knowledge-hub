@@ -96,6 +96,15 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 
 
 class MFAAdapter(DefaultMFAAdapter):
+    def get_totp_issuer(self):
+        """"Knowledge Hub - <site name>", so authenticator apps can tell several hubs apart."""
+        from documents.models import SiteSettings  # documents imports users; keep this one-way at import time
+
+        name = " ".join(SiteSettings.current().name.replace(":", " ").split())  # ":" splits issuer from label
+        if not name or name == SiteSettings.DEFAULT_NAME:
+            return SiteSettings.DEFAULT_NAME
+        return f"{SiteSettings.DEFAULT_NAME} - {name}"
+
     def encrypt(self, text):
         return mfa_cipher().encrypt(text.encode()).decode()
 
