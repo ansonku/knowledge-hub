@@ -59,7 +59,9 @@ class CoverTests(ImageFixture):
         self.publish(self.edit(self.album_body(self.first)))
         self.publish(self.current(self.plain), self.plain)
         self.publish(self.current(html), html)
-        ids = lambda response: {row["document_id"] for row in response.json()["results"]}
+        def ids(response):
+            return {row["document_id"] for row in response.json()["results"]}
+
         for url, client in (("/api/public/articles/", self.as_user()), ("/api/read/articles/", self.as_user(self.viewer))):
             self.assertEqual(ids(client.get(url, {"kind": "album"})), {str(self.doc)}, url)
             self.assertTrue({str(self.plain), str(html)} <= ids(client.get(url, {"kind": "article"})), url)
@@ -68,7 +70,9 @@ class CoverTests(ImageFixture):
 
     def test_auto_wording_follows_what_is_published(self):
         from .models import ArticlePublication, SiteSettings
-        shown = lambda: self.as_user().get("/api/site/").json()["wording"]["shown"]
+        def shown():
+            return self.as_user().get("/api/site/").json()["wording"]["shown"]
+
         self.assertEqual(shown(), "article")  # nothing published: today's words
         self.publish(self.edit(self.album_body(self.first)))
         self.assertEqual(shown(), "album")
