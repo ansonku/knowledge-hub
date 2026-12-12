@@ -21,12 +21,30 @@ class SiteSettingsTests(TestCase):
             client.force_login(user)
         return client
 
+    def test_public_wording(self):
+        payload = {"kind": "album", "eyebrow": "  家族照片 ", "eyebrow_hidden": False}
+        for user in (None, self.editor):
+            self.assertIn(self.as_user(user).put("/api/site/wording/", payload, content_type="application/json").status_code, (401, 403))
+        response = self.as_user(self.admin).put("/api/site/wording/", payload, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Client().get("/api/site/").json()["wording"],
+                         {"kind": "album", "shown": "album", "eyebrow": "家族照片", "eyebrow_hidden": False})
+        from users.models import AuditLog
+        event = AuditLog.objects.get(action="site_wording_updated")
+        self.assertEqual(event.metadata["wording"]["kind"], {"from": "auto", "to": "album"})
+        # Saving the same values records nothing new.
+        self.as_user(self.admin).put("/api/site/wording/", payload, content_type="application/json")
+        self.assertEqual(AuditLog.objects.filter(action="site_wording_updated").count(), 1)
+        for bad in ({**payload, "kind": "video"}, {**payload, "eyebrow": "x" * 21}, {"kind": "auto"}):
+            self.assertEqual(self.as_user(self.admin).put("/api/site/wording/", bad, content_type="application/json").status_code, 400)
+
     def test_anyone_reads_only_admins_change(self):
         self.assertEqual(Client().get("/api/site/").json(),
                          {"name": SiteSettings.DEFAULT_NAME, "tagline": SiteSettings.DEFAULT_TAGLINE, "notice": None,
                           # P11d: public gallery choices (test_gallery_settings covers them).
                           "gallery": {"effect": "center", "speed": "normal", "backdrop": 92, "layout": "justified",
-                                      "member_download": True, "respect_reduced_motion": True, "interval": 5}, "cover_ratio": "4:3"})
+                                      "member_download": True, "respect_reduced_motion": True, "interval": 5}, "cover_ratio": "4:3",
+                          "wording": {"kind": "auto", "shown": "article", "eyebrow": "", "eyebrow_hidden": False}})
         payload = {"name": "  研發知識庫 ", "tagline": "<b>規格</b>與指南"}
         for user in (None, self.editor):
             self.assertEqual(self.as_user(user).patch("/api/site/", payload, content_type="application/json").status_code, 403)

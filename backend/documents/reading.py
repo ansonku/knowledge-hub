@@ -22,7 +22,7 @@ from .image_sizes import version_image_sizes
 from .links import readable_targets
 from .models import ArticlePublication, Document
 from .publication import (
-    SAMPLE_LENGTH, category_index, collection_tree, path_of, publication_body, reading_minutes, subtree_ids, summarise,
+    SAMPLE_LENGTH, by_kind, category_index, collection_tree, path_of, publication_body, reading_minutes, subtree_ids, summarise,
 )
 from .services import active_documents
 
@@ -66,7 +66,7 @@ def read_articles(request):
     index = category_index()
     keywords = request.query_params.get("q", "")[:240]
     terms = search.terms_of(keywords)
-    documents = search.filter_documents(readable(), keywords)
+    documents = by_kind(search.filter_documents(readable(), keywords), request.query_params.get("kind"))
     if request.query_params.get("collection"):
         collection = serializers.UUIDField().run_validation(request.query_params["collection"])
         documents = documents.filter(category_id__in=subtree_ids(collection, index))

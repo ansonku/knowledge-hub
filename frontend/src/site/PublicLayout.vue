@@ -8,6 +8,7 @@ import { useTheme } from '../stores/theme'
 import PortalNav from './PortalNav.vue'
 import SiteNotice from './SiteNotice.vue'
 import { portalMode, portals } from './public'
+import { usePortalWords } from './wording'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +21,7 @@ onBeforeUnmount(detachTheme)
 const mode = portalMode(route)
 const names = portals[mode]
 const member = mode === 'member'
+const { words } = usePortalWords(mode)
 
 // Public site: members get a shortcut into the workspace, visitors the login link (presentational only).
 // Member portal: sign-in is required; the APIs refuse visitors anyway, this just sends them to log in.
@@ -75,9 +77,9 @@ watch(() => route.fullPath, () => { drawerOpen.value = false })
       </RouterLink>
       <form class="search" role="search" @submit.prevent="submitSearch">
         <UiIcon name="search" :size="16" />
-        <label for="portal-search" class="ui-visually-hidden">搜尋公開文章</label>
+        <label for="portal-search" class="ui-visually-hidden">{{ member ? '搜尋文件' : `搜尋公開${words.noun}` }}</label>
         <input id="portal-search" ref="searchInput" v-model="search" type="search" maxlength="240"
-          :placeholder="member ? '搜尋所有文件的標題或內文' : '搜尋文章標題或內文'" enterkeyhint="search">
+          :placeholder="member ? '搜尋所有文件的標題或內文' : `搜尋${words.noun}標題或內文`" enterkeyhint="search">
         <kbd aria-hidden="true">Ctrl K</kbd>
       </form>
       <span class="spacer" />
@@ -101,7 +103,7 @@ watch(() => route.fullPath, () => { drawerOpen.value = false })
         <RouterView />
         <footer class="foot">
           <span>© {{ new Date().getFullYear() }} {{ site.name }} · 內容由成員發布</span>
-          <span>{{ member ? '成員閱讀入口：包含內部文件，請勿外流' : '本站只收錄經審核公開的文章' }}</span>
+          <span>{{ member ? '成員閱讀入口：包含內部文件，請勿外流' : `本站只收錄經審核公開的${words.noun}` }}</span>
         </footer>
       </main>
     </div>

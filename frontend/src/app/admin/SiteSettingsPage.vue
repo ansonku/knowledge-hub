@@ -11,7 +11,9 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useSession } from '../../stores/session'
 import UiIcon from '../components/UiIcon.vue'
 import SecurityCard from './SecurityCard.vue'
-import { SPEED_FACTORS, useSite, type GallerySettings, type NoticeLevel, type NoticeSettings } from '../../stores/site'
+import { SPEED_FACTORS, useSite, type ContentKind, type GallerySettings, type NoticeLevel, type NoticeSettings, type ShownKind } from '../../stores/site'
+import { usePublicNav } from '../../site/public'
+import { WORDS, kindCounts } from '../../site/wording'
 import { GALLERY_LAYOUTS, LAYOUT_LABELS } from '../../gallery'
 import { COVER_RATIOS, coverFit, coverRatio, type CoverRatio } from '../../coverFit'
 
@@ -41,6 +43,58 @@ async function saveSite() {
   } finally {
     siteSaving.value = false
   }
+}
+
+// ---- Public site wording: articles, albums or both, and the line above the site name ---------------------
+const KINDS: { value: ContentKind; label: string; note: string }[] = [
+  { value: 'auto', label: '自動（建議）', note: '依公開的內容決定：只有文章、只有相簿，或兩種都有。' },
+  { value: 'article', label: '文章', note: '「最新文章」「12 篇公開文章」。' },
+  { value: 'album', label: '相簿', note: '「最新相簿」「12 本公開相簿」。' },
+  { value: 'mixed', label: '混合', note: '「最新內容」，數量分開寫。' },
+]
+const SHOWN_LABELS: Record<ShownKind, string> = { article: '文章', album: '相簿', mixed: '混合' }
+const wordingOf = () => ({ kind: site.wording.kind, eyebrow: site.wording.eyebrow, eyebrow_hidden: site.wording.eyebrow_hidden })
+const wordingForm = ref(wordingOf())
+const wordingTouched = ref(false)
+watch(() => site.wording, () => { if (!wordingTouched.value) wordingForm.value = wordingOf() })
+const wordingSaving = ref(false)
+const wordingError = ref('')
+const wordingDirty = computed(() => {
+  const saved = wordingOf()
+  return wordingForm.value.kind !== saved.kind || wordingForm.value.eyebrow.trim() !== saved.eyebrow || wordingForm.value.eyebrow_hidden !== saved.eyebrow_hidden
+})
+// What is published now, to say what "auto" would show.
+const publicNav = usePublicNav('public')
+const publicCounts = computed(() => kindCounts(publicNav.nav.value))
+const shownNow = computed<ShownKind>(() => {
+  if (wordingForm.value.kind !== 'auto') return wordingForm.value.kind as ShownKind
+  const { articles, albums } = publicCounts.value
+  return articles && albums ? 'mixed' : albums ? 'album' : 'article'
+})
+const eyebrowDefault = computed(() => WORDS[shownNow.value].eyebrow)
+function pickKind(kind: ContentKind) {
+  wordingTouched.value = true
+  wordingForm.value = { ...wordingForm.value, kind }
+}
+async function saveWording() {
+  if (!wordingDirty.value || wordingSaving.value) return
+  wordingSaving.value = true
+  wordingError.value = ''
+  try {
+    await site.saveWording({ ...wordingForm.value, eyebrow: wordingForm.value.eyebrow.trim() })
+    wordingTouched.value = false
+    wordingForm.value = wordingOf()
+    toast.add({ severity: 'success', summary: '已更新公開站用詞', life: 2500 })
+  } catch (cause) {
+    wordingError.value = cause instanceof Error && cause.message ? cause.message : '無法儲存設定。'
+  } finally {
+    wordingSaving.value = false
+  }
+}
+function resetWording() {
+  wordingTouched.value = false
+  wordingForm.value = wordingOf()
+  wordingError.value = ''
 }
 
 // ---- Announcement banner (P6c) -------------------------------------------------------------------
@@ -246,7 +300,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>網站設定</h1>
-        <p class="subtitle" aria-live="polite">站名與介紹、公告橫幅、相簿與燈箱、卡片封面、帳號安全。會影響工作區、閱讀入口與公開站。</p>
+        <p class="subtitle" aria-live="polite">站名與介紹、公開站用詞、公告橫幅、相簿與燈箱、卡片封面、帳號安全。會影響工作區、閱讀入口與公開站。</p>
       </div>
     </header>
 
@@ -266,6 +320,35 @@ onMounted(() => {
             <p class="note">顯示在公開站首頁、頁首與頁尾、工作區側欄、瀏覽器分頁標題，以及分享連結的預覽。</p>
             <Message v-if="siteError" severity="error" size="small">{{ siteError }}</Message>
             <Button type="submit" label="儲存" size="small" class="save" :loading="siteSaving" :disabled="!siteDirty || !siteForm.name.trim()" />
+          </form>
+        </section>
+        <section id="wording" class="card" aria-labelledby="wording-title">
+          <h2 id="wording-title">公開站用詞</h2>
+          <form class="site-form" @submit.prevent="saveWording" @input="wordingTouched = true">
+            <fieldset class="field kinds">
+              <legend>主要內容</legend>
+              <label v-for="kind in KINDS" :key="kind.value" class="kind-option" :class="{ on: wordingForm.kind === kind.value }">
+                <input type="radio" name="content-kind" :value="kind.value" :checked="wordingForm.kind === kind.value" @change="pickKind(kind.value)">
+                <span class="kind-text"><strong>{{ kind.label }}</strong><span class="note">{{ kind.note }}</span></span>
+              </label>
+              <p class="kind-now" aria-live="polite">
+                目前公開：{{ publicCounts.articles }} 篇文章、{{ publicCounts.albums }} 本相簿。{{ wordingForm.kind === 'auto' ? '自動' : '固定' }}顯示為「{{ SHOWN_LABELS[shownNow] }}」。
+              </p>
+            </fieldset>
+            <div class="field">
+              <label for="wording-eyebrow">首頁小標 <span class="optional">選填</span></label>
+              <InputText id="wording-eyebrow" v-model="wordingForm.eyebrow" maxlength="20" :disabled="wordingForm.eyebrow_hidden"
+                :placeholder="eyebrowDefault ? `留空：${eyebrowDefault}` : '留空：不顯示'" />
+              <label class="check">
+                <input v-model="wordingForm.eyebrow_hidden" type="checkbox">不顯示小標
+              </label>
+            </div>
+            <p class="note">只換公開站的用詞：首頁小標、精選／最新／熱門的標題、數量、搜尋框與頁尾。工作區、管理中心與成員閱讀入口仍叫「文件」。小標留空就跟著主要內容：文章「公開知識庫」、相簿「公開相簿」，混合不顯示。</p>
+            <Message v-if="wordingError" severity="error" size="small">{{ wordingError }}</Message>
+            <div class="form-actions">
+              <Button type="submit" label="儲存" size="small" :loading="wordingSaving" :disabled="!wordingDirty" />
+              <Button type="button" label="還原" size="small" text severity="secondary" :disabled="!wordingDirty || wordingSaving" @click="resetWording" />
+            </div>
           </form>
         </section>
         <section id="notice" class="card" aria-labelledby="notice-title">
@@ -415,6 +498,19 @@ onMounted(() => {
 
 <style scoped src="./systemPages.css"></style>
 <style scoped>
+.kinds { display: grid; gap: var(--ui-space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.kinds legend { padding: 0 0 var(--ui-space-1); font-weight: 600; font-size: var(--ui-text-sm); }
+.field .kind-option { font-weight: 400; }
+.kind-option { display: flex; align-items: flex-start; gap: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); cursor: pointer; }
+.kind-option:hover { border-color: var(--ui-border-strong); }
+.kind-option.on { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+.kind-option input { flex: none; width: 1rem; height: 1rem; margin: .2rem 0 0; accent-color: var(--ui-accent); }
+.kind-option:has(input:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.kind-text { display: grid; gap: 2px; }
+.kind-text .note { margin: 0; }
+.kind-now { margin: 0; padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-md); background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); }
+.field .check { display: inline-flex; align-items: center; gap: var(--ui-space-2); min-height: 2rem; font-weight: 400; cursor: pointer; }
+.check input { width: 1rem; height: 1rem; accent-color: var(--ui-accent); }
 .cover-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ui-space-2); }
 .cover-sample { position: relative; display: block; overflow: hidden; border: 1px solid var(--ui-border); border-radius: .5rem; background: var(--ui-bg-muted); }
 .cover-sample img { position: absolute; display: block; max-width: none; }

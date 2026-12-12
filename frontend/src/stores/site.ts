@@ -23,10 +23,16 @@ export type GallerySettings = {
 }
 export const STANDARD_GALLERY: GallerySettings = { effect: 'center', speed: 'normal', backdrop: 92, layout: 'justified', member_download: true, respect_reduced_motion: true, interval: 5 }
 export const SPEED_FACTORS: Record<GallerySettings['speed'], number> = { fast: 0.75, normal: 1, slow: 1.25 }
+/** What the public site calls its content; `shown` is what "auto" resolved to from what is published. */
+export type ContentKind = 'auto' | 'article' | 'album' | 'mixed'
+export type ShownKind = Exclude<ContentKind, 'auto'>
+export type Wording = { kind: ContentKind; shown: ShownKind; eyebrow: string; eyebrow_hidden: boolean }
+export const STANDARD_WORDING: Wording = { kind: 'auto', shown: 'article', eyebrow: '', eyebrow_hidden: false }
 export type SiteSettings = {
   name: string; tagline: string; notice?: SiteNotice | null; notice_settings?: NoticeSettings; gallery?: GallerySettings
   /** Shape of every card cover (coverFit.ts). */
   cover_ratio?: CoverRatio
+  wording?: Wording
 }
 
 const DEFAULT_NAME = 'Knowledge Hub'
@@ -41,6 +47,7 @@ export const useSite = defineStore('site', () => {
   const notice = ref<SiteNotice | null>(null)
   const noticeSettings = ref<NoticeSettings>()
   const gallery = ref<GallerySettings>({ ...STANDARD_GALLERY })
+  const wording = ref<Wording>({ ...STANDARD_WORDING })
   /** What the lightbox needs from the settings. */
   const lightboxLook = computed(() => ({
     effect: gallery.value.effect, speed: SPEED_FACTORS[gallery.value.speed] ?? 1, backdrop: gallery.value.backdrop / 100,
@@ -57,6 +64,7 @@ export const useSite = defineStore('site', () => {
     noticeSettings.value = settings.notice_settings
     if (settings.gallery) gallery.value = settings.gallery
     setCoverRatio(settings.cover_ratio)
+    if (settings.wording) wording.value = settings.wording
     loaded.value = true
   }
 
@@ -84,6 +92,10 @@ export const useSite = defineStore('site', () => {
     apply(await api<SiteSettings>('/api/site/cover/', 'PUT', { ratio }))
   }
 
+  async function saveWording(settings: Omit<Wording, 'shown'>) {
+    apply(await api<SiteSettings>('/api/site/wording/', 'PUT', settings))
+  }
+
   /** Reload, e.g. after signing in, so Admins receive the stored announcement settings. */
   function refresh() {
     pending = undefined
@@ -100,6 +112,6 @@ export const useSite = defineStore('site', () => {
 
   void load()
   return {
-    name, tagline, notice, noticeSettings, gallery, lightboxLook, loaded, load, refresh, save, saveNotice, saveGallery, saveCoverRatio, setTitle,
+    name, tagline, notice, noticeSettings, gallery, lightboxLook, loaded, load, refresh, save, saveNotice, saveGallery, saveCoverRatio, saveWording, wording, setTitle,
   }
 })
