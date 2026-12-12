@@ -39,6 +39,14 @@ class StorageUsageTests(ImageFixture):
 
 
 class StorageLimitTests(ImageFixture):
+    def setUp(self):
+        super().setUp()
+        # The real database size can shrink between fill_up and the upload (autovacuum frees pages), which would let
+        # an upload past a limit 10 bytes away through. Hold it still; the other parts are exact sums.
+        fixed = patch.object(quota, "database_bytes", return_value=8 * 1024 * 1024)
+        fixed.start()
+        self.addCleanup(fixed.stop)
+
     def fill_up(self):
         set_limit(quota.usage()["total"] + 10)
 
