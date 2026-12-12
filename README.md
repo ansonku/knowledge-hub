@@ -48,7 +48,7 @@ curl -fsSLO https://raw.githubusercontent.com/ansonku/knowledge-hub/main/deploy/
 chmod +x start.sh
 ```
 
-**3. 第一次執行**：會詢問公開網址（例如 `https://hub.example.org`），在主機上產生 `.env` 與所有密鑰，再下載 image、啟動並做健康檢查。
+**3. 第一次執行**：會詢問公開網址，輸入之後要讓訪客開啟的網域，例如 `https://hub.example.org`，不要輸入 IP（見步驟 5）。接著在主機上產生 `.env` 與所有密鑰，再下載 image、啟動並做健康檢查。
 
 ```bash
 sudo ./start.sh
@@ -61,10 +61,37 @@ sudo ./start.sh status         # 看版本與服務狀態
 sudo grep MFA_ENCRYPTION_KEY .env
 ```
 
-**5. 對外開放**：網站只開在主機的 `127.0.0.1:18080`，不必在防火牆開任何對內的埠。建議用 Cloudflare Tunnel：在 Cloudflare 後台（Zero Trust › Networks › Tunnels）建立 tunnel，把公開主機名稱指向 `http://localhost:18080`。主機上若還沒有 cloudflared，照後台提供的指令安裝，例如：
+**5. 對外開放（Cloudflare Tunnel）**：網站只開在主機的 `127.0.0.1:18080`，不必在防火牆或雲端的安全群組開任何對內的埠。cloudflared 從主機往外連到 Cloudflare，訪客的請求再經由這條連線送進來，所以主機的 IP 不會公開，換了 IP 也沒有影響。網域要先交給 Cloudflare 管理 DNS。
+
+1. **建立 tunnel**：開 Cloudflare 的 Zero Trust 後台，到 Networks › Tunnels（新版介面在 Networks › Connectors › Cloudflare Tunnels），按 Create a tunnel，選 Cloudflared，取一個名稱（例如 `vps`）。
+2. **在主機上安裝 cloudflared**：下一頁選作業系統（Debian）與架構（x86-64 選 `amd64`、ARM 選 `arm64`），照頁面上的指令安裝。ARM64 的 Debian／Ubuntu 大致是：
+
+   ```bash
+   curl -fsSLo cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb
+   sudo dpkg -i cloudflared.deb
+   sudo cloudflared service install <token>
+   ```
+
+   `service install` 後面那一長串（通常以 `eyJ` 開頭）就是 token。直接複製頁面上的整行指令執行即可。token 等於 tunnel 的密碼，不要貼在對話、截圖或 repo 裡；外洩時在 tunnel 的設定頁重新產生。之後要再看安裝指令，點 tunnel 名稱 › Configure。後台的 Connector 顯示 Healthy 就是連上了。
+3. **設定公開主機名稱**：在這個 tunnel 的 Public Hostname 新增一筆：Subdomain 填 `hub`（或其他名稱），Domain 選你的網域；Service 的 Type 選 `HTTP`，URL 填 `localhost:18080`（`.env` 的 `HUB_PORT`）。Cloudflare 會自動建好指向這個 tunnel 的 DNS 紀錄。
+4. **網址要和 `.env` 一致**：`PUBLIC_ORIGIN` 是完整的公開網址，`DJANGO_ALLOWED_HOSTS` 要包含同一個主機名稱。兩行任一不同，登入與首次設定都會失敗。第一次執行時輸入的網址不對，或之後換了網址，就把兩行一起改掉再重新啟動：
+
+   ```bash
+   sudo sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=https://hub.example.org|; s|^DJANGO_ALLOWED_HOSTS=.*|DJANGO_ALLOWED_HOSTS=hub.example.org,localhost,127.0.0.1|' .env
+   sudo ./start.sh
+   ```
+
+同一個網域可以給好幾台主機用，例如 NAS 用 `hub.example.org`、VPS 用 `hub-test.example.org`。**每台主機各建一個 tunnel**，不要共用 token：同一個 tunnel 有兩台主機連上時，Cloudflare 會把流量分給兩台，一部分訪客會被送到另一台。Telegram 通知也要各用一個 bot。
+
+**不要用 `http://` 加 IP 開網站**。公開網址是 `https://` 時，登入用的 Cookie 會加上 `Secure`，瀏覽器在 `http://` 上不會保存。結果是首次設定精靈最後一步會跳回條款、登入也不會成功。還沒有網域、只想先試用時，用 SSH 通道從自己的電腦連，主機上不用開埠：
 
 ```bash
-sudo cloudflared service install <後台顯示的 token>
+# 在主機上：網址改成 localhost
+sudo sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=http://localhost:18080|; s|^DJANGO_ALLOWED_HOSTS=.*|DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1|' .env
+sudo ./start.sh
+
+# 在自己的電腦上（保持開著），再用瀏覽器開 http://localhost:18080
+ssh -L 18080:127.0.0.1:18080 <使用者>@<主機>
 ```
 
 不用 Cloudflare、改用主機上的反向代理時（尚未實測），代理要送出 `X-Forwarded-Proto: https`，並用 `CF-Connecting-IP` 帶上訪客的 IP，否則稽核紀錄只會看到 Docker 閘道。以 Caddy 為例：
