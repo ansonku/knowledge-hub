@@ -10,7 +10,7 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 
 ```
 <資料夾>/
-├── compose.yaml   服務設定（從 repo 下載）：db、backend、backup、messenger、nginx
+├── compose.yaml   服務設定（從 repo 下載）：db、backend、backup、messenger、ai、faces、nginx
 ├── start.sh       安裝、更新、狀態、備份、還原與重設（從 repo 下載）
 ├── .env           設定與密鑰（600），start.sh 第一次執行時產生
 ├── postgres/      資料庫
@@ -23,11 +23,13 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 └── documents.before-restore-*/、documents.before-reset-*/   用指令還原或重設時保留的舊檔案（確認後可以刪除）
 ```
 
+人臉辨識的模型不在這個資料夾，而是在 Docker 的 volume `ai_models` 裡（見〈人臉辨識〉）。
+
 `documents/` 和 `postgres/` 要一起備份，只有其中一個無法還原；用〈備份與還原〉的方式備份，不要直接複製這兩個資料夾。它們只有容器裡的使用者能讀，用 NAS 的檔案管理員打不開是正常的。
 
 ## 首次安裝
 
-1. **GitHub**：第一次發布 image 後，到 GitHub 個人頁的 Packages，把 `knowledge-hub-backend` 與 `knowledge-hub-nginx` 都改成 Public（Package settings → Change visibility）。只要做一次。
+1. **GitHub**：第一次發布 image 後，到 GitHub 個人頁的 Packages，把 `knowledge-hub-backend`、`knowledge-hub-nginx` 與 `knowledge-hub-ai` 都改成 Public（Package settings → Change visibility）。只要做一次。可以在沒有登入 GHCR 的主機上執行 `docker pull ghcr.io/<帳號>/knowledge-hub-ai:main`，確認不需要登入就能下載。本 repo 的三個套件都已經公開。
 
 2. **下載兩個檔案**到 NAS 的資料夾：
 
@@ -85,6 +87,8 @@ sudo ./start.sh
 可以在 Dockge 裡看這個 stack 的狀態和日誌，但更新請用 `start.sh`，因為 Dockge 的更新按鈕不會先匯出資料庫。
 
 `compose.yaml` 和 `start.sh` 本身很少變動；有變動時 PR 說明會註明，重新下載（〈首次安裝〉步驟 2）即可。
+
+**更新到含人臉辨識的版本（AI 服務 F1–F5，2026-12-09）時**：`compose.yaml` 多了 `ai` 與 `faces` 兩個服務和 `ai_models` volume，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。更新後人臉辨識是關閉的，要用時照〈人臉辨識〉開啟。
 
 **`start.sh` 加上資料夾檢查（2026-12-07）**：重新下載 `start.sh` 才會有這個檢查，`compose.yaml` 沒有變動。下載前先切換到安裝時的資料夾。
 
@@ -362,6 +366,38 @@ token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_EN
 - **陌生人找到 bot**：只會收到一次「這個 bot 不對外開放」，傳的相片和文字都不會被下載或保存；管理中心只顯示則數。
 - **相片傳了沒反應**：bot 會在最後一張之後約 3 秒才處理（等同一組的其他相片）；超過一分鐘仍沒有回覆，看 messenger 的日誌。回覆「還沒有選相簿」時先用 `/album` 選一本。
 
+## 人臉辨識
+
+找出照片裡的臉，管理員標幾張、系統建議其他照片可能是誰，再由管理員確認。只有管理員看得到，不會出現在公開站；所有運算都在主機上，圖片和人臉資料不會送到外部。設計見 [AI 服務計畫](AI_SERVICE_PLAN.md)。
+
+- `ai` 服務：只做運算（找臉、算特徵向量），不對外開埠、不連資料庫、不掛載 `documents/`。
+- `faces` 服務：和 backend 同一個 image，唯讀掛載 `documents/`，把待處理的照片由新到舊送給 `ai` 服務、存下臉並建議是誰。
+
+### 開啟
+
+1. 管理中心「系統 › AI」按「開啟」。對話框會說明模型的來源與授權，確認後才開始下載。
+2. `ai` 服務下載模型 InsightFace buffalo_l（約 290 MB），並檢查 SHA-256。模型只從程式裡寫死的網址下載，所以主機要能用 HTTPS 連出到 GitHub（`github.com`，以及它轉向的下載網址）。
+3. 下載完成後開始處理既有的照片，進度、失敗與重試都在同一頁。之後新上傳的照片會自動排進去。
+4. 到工作區側欄的「人物」命名和確認。
+
+連不到 `ai` 服務時仍然會開啟，頁面會提示到主機上執行 `sudo ./start.sh`（多半是沒有重新下載 `compose.yaml`）。
+
+**授權**：InsightFace 的程式碼是 MIT，但它的預訓練模型只限非商業研究用途，商業使用要另外向 InsightFace 取得授權。所以 repo 和 image 都不附模型，由管理員在開啟時下載。
+
+### 資源
+
+- **記憶體**：`ai` 服務上限 1.5 GB（`.env` 的 `AI_MEMORY_LIMIT`，預設 `1536m`）。開發站實測載入模型後約 450 MB、faces 服務約 110 MB。閒置 10 分鐘後卸載模型（`AI_IDLE_SECONDS`，預設 600），沒開啟人臉辨識時只占很少的記憶體。記憶體小的主機不建議開啟。
+- **CPU**：ONNX Runtime 只用 CPU，4 個執行緒，會自動用上 AVX2／FMA；不使用內顯或 GPU。image 只有 `linux/amd64`。
+- **處理速度**：（待正式站處理完一輪後補上每張照片的平均時間）
+- **空間**：模型約 290 MB，放在 volume `ai_models`，不在部署資料夾，也不在備份裡；刪掉後重新開啟會再下載。臉的資料在資料庫、臉的小圖在 `documents/`，都跟著備份。
+
+### 疑難排解
+
+- 看兩個服務的狀態與記憶體：`sudo docker compose ps ai faces`、`sudo docker stats --no-stream`。
+- 看日誌：`sudo docker compose logs --tail 50 ai`、`sudo docker compose logs --tail 50 faces`。
+- 模型下載失敗：確認主機連得到 GitHub，再到「系統 › AI」重試。
+- 不再使用：「系統 › AI」的「全部刪除」（要重新驗證身分）會刪掉所有臉與人物；之後重新開啟要從頭處理、重新命名。
+
 ## 上線驗收
 
 - 從公開網址登入、登出；Google 登入回呼。
@@ -375,6 +411,7 @@ token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_EN
 - 匯出與匯入：`sudo ./start.sh backup-export <名稱> <NAS 上另一個資料夾>` 產生 tar 與 `.sha256`，`sha256sum -c` 通過；管理中心的「指令」對話框有還原與匯出兩組指令。（不要在正式站匯入或還原。）
 - Telegram 通知：建立正式用的 bot、在「系統 › 通知」填 token、綁定、送出測試通知並在手機上收到；用另一個 Telegram 帳號傳訊息給 bot，只得到一次「這個 bot 不對外開放」。
 - Telegram 上傳：用 `/album` 選或建立一本相簿，傳一張相片，確認相簿多了一個版本與這張圖片。
+- 人臉辨識：「系統 › AI」開啟後模型下載完成、兩個服務都顯示正常，處理進度有在前進；工作區側欄出現「人物」（只有管理員）。
 - M7c：備份清單有「還原」按鈕、頁面最下方有「危險操作」；打開還原與重設對話框，確認要求名稱與重新驗證身分（不要在正式站送出）。`/maintenance/` 在沒有維護時會轉回首頁。
 
 ## 注意

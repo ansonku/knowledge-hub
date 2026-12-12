@@ -20,9 +20,90 @@ docker compose up --build --wait
 開啟 `http://localhost:18080`：已登入的成員會進入工作區 `/app/`，訪客會看到公開知識站 `/articles/`。Nginx 只在主機回環介面開放。
 若需更換埠，請調整 `.env` 的 `HUB_PORT`。
 
-## NAS 部署
+## 部署到 NAS 或 VPS
 
-正式環境在 NAS 上只放 `deploy/nas/` 的 `compose.yaml` 與 `start.sh`：image 由 GitHub Actions 建好放在 GHCR，`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載與啟動，也負責備份、還原與重設（`backup`、`backup-list`、`backup-delete`、`backup-restore`、`reset`；管理中心也能備份、還原與重設，重設後可在首次設定精靈從備份還原）。步驟見 [NAS 部署操作說明](docs/docs/DEPLOY.md)。
+正式環境不需要原始碼，也不需要 git。主機上只放 `deploy/nas/` 的 `compose.yaml`、`start.sh`，以及第一次執行時產生的 `.env`。image 由 GitHub Actions 建好後放在 GHCR。`sudo ./start.sh` 負責首次安裝、更新前匯出資料庫、下載、啟動與健康檢查。它也負責備份、還原與重設：`backup`、`backup-list`、`backup-delete`、`backup-restore`、`backup-export`、`backup-import`、`reset`。NAS 和 VPS 的步驟相同，完整說明見 [部署操作說明](docs/docs/DEPLOY.md)。
+
+需要：
+
+- Linux x86-64（image 只有 `linux/amd64`）
+- Docker 與 Docker Compose v2.24.4 以上
+- `curl` 與 `sudo`
+
+開啟人臉辨識時，ai 服務最多再用 1.5 GB 記憶體。
+
+**1. 安裝 Docker**（VPS；NAS 通常從套件中心安裝）
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo docker compose version    # 要 v2.24.4 以上
+```
+
+**2. 下載兩個檔案**（`/path/to/knowledge-hub` 換成你選的資料夾，之後每次都在這裡執行）
+
+```bash
+mkdir -p /path/to/knowledge-hub && cd /path/to/knowledge-hub
+curl -fsSLO https://raw.githubusercontent.com/ansonku/knowledge-hub/main/deploy/nas/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ansonku/knowledge-hub/main/deploy/nas/start.sh
+chmod +x start.sh
+```
+
+**3. 第一次執行**：會詢問公開網址（例如 `https://hub.example.org`），在主機上產生 `.env` 與所有密鑰，再下載 image、啟動並做健康檢查。
+
+```bash
+sudo ./start.sh
+sudo ./start.sh status         # 看版本與服務狀態
+```
+
+**4. 另外保存 `MFA_ENCRYPTION_KEY`**（例如存進密碼管理器）。遺失這把金鑰，所有人的雙因素驗證都要重設。
+
+```bash
+sudo grep MFA_ENCRYPTION_KEY .env
+```
+
+**5. 對外開放**：網站只開在主機的 `127.0.0.1:18080`，不必在防火牆開任何對內的埠。建議用 Cloudflare Tunnel：在 Cloudflare 後台（Zero Trust › Networks › Tunnels）建立 tunnel，把公開主機名稱指向 `http://localhost:18080`。主機上若還沒有 cloudflared，照後台提供的指令安裝，例如：
+
+```bash
+sudo cloudflared service install <後台顯示的 token>
+```
+
+不用 Cloudflare、改用主機上的反向代理時（尚未實測），代理要送出 `X-Forwarded-Proto: https`，並用 `CF-Connecting-IP` 帶上訪客的 IP，否則稽核紀錄只會看到 Docker 閘道。以 Caddy 為例：
+
+```
+hub.example.org {
+    reverse_proxy 127.0.0.1:18080 {
+        header_up CF-Connecting-IP {remote_host}
+    }
+}
+```
+
+**6. 首次設定精靈**：用公開網址開啟網站，建立第一位管理員。啟動一小時後要輸入設定碼：
+
+```bash
+sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt
+```
+
+透過 Cloudflare 時，在管理中心把影片上限設為 100 MB（Cloudflare 免費方案單一請求的上限）。SMTP、Google 登入、Telegram 通知與人臉辨識可以之後再設定，見 [部署操作說明](docs/docs/DEPLOY.md)。
+
+**更新**：
+
+```bash
+cd /path/to/knowledge-hub
+sudo ./start.sh
+```
+
+PR 說明註明 `compose.yaml` 或 `start.sh` 有變動時，先重新下載那個檔案（步驟 2 的 `curl`），再執行 `sudo ./start.sh`。
+
+**常用指令**：
+
+```bash
+sudo ./start.sh backup                 # 建立備份（資料庫＋文件、圖片、影片）
+sudo ./start.sh backup-list            # 列出備份
+sudo ./start.sh backup-restore <名稱>  # 還原（會先自動備份目前的狀態）
+sudo ./start.sh stop                   # 停止服務，資料留在資料夾裡
+```
+
+回滾方法：把 `.env` 的 `HUB_VERSION` 改成 `sha-<commit>`，再執行 `sudo ./start.sh`。詳見 [部署操作說明〈回滾〉](docs/docs/DEPLOY.md#回滾)。
 
 ## 測試
 
