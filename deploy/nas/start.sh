@@ -180,7 +180,17 @@ start() {
     dump_database
     if [[ ${KM_NO_PULL:-} != 1 ]]; then
         say "下載映像檔（HUB_VERSION=$version）"
-        compose pull || die "下載映像檔失敗，目前的服務沒有變動。請確認 HUB_VERSION=$version 存在（main 或 sha-<commit>），以及 GitHub 上的 GHCR 套件（backend、nginx、ai）都已設為公開（registry 回應 denied 通常是這兩個原因）。"
+        local pull_log
+        pull_log=$(mktemp)
+        if ! compose pull 2>&1 | tee "$pull_log"; then
+            if grep -q 'no matching manifest' "$pull_log"; then
+                rm -f "$pull_log"
+                die "下載映像檔失敗，目前的服務沒有變動。HUB_VERSION=$version 沒有這台主機架構（$(uname -m)）的映像檔：只支援 x86-64（amd64）與 ARM64（aarch64），較早的 sha-… 版本只有 amd64。"
+            fi
+            rm -f "$pull_log"
+            die "下載映像檔失敗，目前的服務沒有變動。請確認 HUB_VERSION=$version 存在（main 或 sha-<commit>），以及 GitHub 上的 GHCR 套件（backend、nginx、ai）都已設為公開（registry 回應 denied 通常是這兩個原因）。"
+        fi
+        rm -f "$pull_log"
     fi
     say "啟動"
     release_backup_lock

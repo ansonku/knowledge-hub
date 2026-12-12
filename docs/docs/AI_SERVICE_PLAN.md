@@ -149,7 +149,7 @@ Mockup：https://claude.ai/artifact/DnqtNVUp7iVm9KjFF1m4rq
 
 - compose 新增 `ai` 與 `faces` 兩個服務；NAS 要重新下載 `compose.yaml`。
 - 沒有開啟人臉辨識時，`ai` 服務不載入模型，只占很少的記憶體；`faces` 服務閒置。
-- ai 服務的 image 只發布 amd64（和現在的 backend 一樣）。
+- ai 服務的 image 原本只發布 amd64（和 backend 一樣）；2026-12-12 起三個 image 都同時發布 amd64 與 arm64。
 - 備份：人臉資料在資料庫裡，跟著一般備份；模型檔不備份，還原後重新下載。
 
 ## 子階段

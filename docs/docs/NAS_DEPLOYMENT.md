@@ -15,7 +15,7 @@
   - 標籤：`main`（最新）與 `sha-<commit 前 12 碼>`（固定版本，回滾用）
   - 映像檔帶 `org.opencontainers.image.revision` 標籤，`start.sh` 用它顯示目前跑的是哪個 commit
   - repo 是公開的，映像檔也設為公開，NAS 不需要登入 GHCR。映像檔裡只有程式碼，沒有任何密鑰
-  - 先只建 `linux/amd64`；需要 arm64 時再加
+  - 先只建 `linux/amd64`；2026-12-12 起也建 `linux/arm64`（給 ARM 的 VPS），兩種都用原生的 runner 建置，再合併成同一個標籤
 - **NAS 上不放原始碼、也不建置**。NAS 只需要 Docker、Compose v2.24.4 以上與 `curl`，省下在 NAS 上建置前端所需的記憶體。
 - **NAS 用獨立的 compose 檔**（`deploy/nas/compose.yaml`），用 `image:` 而不是 `build:`。開發環境的 `compose.yaml` 不變。兩份檔案的環境變數清單要保持一致，CI 會用 NAS 的 compose 檔實際啟動一次來檢查。
 - **可以放進 Dockge**。`compose.yaml` 與 `.env` 就是一個標準的 stack，Dockge 可以用來看狀態和日誌。更新請用 `start.sh`，因為它會先匯出資料庫，Dockge 的更新按鈕不會。
