@@ -36,9 +36,24 @@ function pickGroup(event: Event) {
   if (group) void router.push({ name: lastPageOfGroup(group) })
 }
 
-// Smaller once the page scrolls under it.
+// Smaller once the page scrolls under it. The menu sits in a slot that keeps the full height, so shrinking it never
+// moves the page: before, the page moved up ~30px, the browser pulled the scroll back to keep the content in place,
+// that put it under the threshold again and the menu flipped every frame. The gap between the two thresholds is
+// more than the menu shrinks, and the page only shows through the slot's lower part once it has scrolled past it.
 const compact = ref(false)
-const onScroll = () => { compact.value = window.scrollY > 24 }
+const onScroll = () => {
+  if (window.scrollY > 48) compact.value = true
+  else if (window.scrollY < 32) compact.value = false
+}
+const navEl = ref<HTMLElement | null>(null)
+const fullHeight = ref(0)
+const sizes = new ResizeObserver(() => {
+  if (navEl.value && !compact.value) fullHeight.value = navEl.value.getBoundingClientRect().height
+})
+watch(navEl, (now, before) => {
+  if (before) sizes.unobserve(before)
+  if (now) sizes.observe(now)
+})
 
 // /app/admin/site/#notice (from Ctrl+K): bring that card into view and mark it for a moment.
 function revealHash() {
@@ -63,12 +78,14 @@ onMounted(() => {
 onBeforeUnmount(() => {
   narrow.removeEventListener('change', onNarrow)
   window.removeEventListener('scroll', onScroll)
+  sizes.disconnect()
 })
 </script>
 
 <template>
   <div class="admin-shell">
-    <div v-if="currentGroup" class="admin-nav" :class="{ compact }">
+    <div v-if="currentGroup" class="admin-nav-slot" :style="fullHeight ? { minHeight: `${fullHeight}px` } : undefined">
+    <div ref="navEl" class="admin-nav" :class="{ compact }">
       <!-- A clear title for the management area (P19 E2＋). -->
       <header class="admin-head">
         <span class="admin-icon" aria-hidden="true"><UiIcon name="sliders" :size="18" /></span>
@@ -101,6 +118,7 @@ onBeforeUnmount(() => {
         </RouterLink>
       </nav>
     </div>
+    </div>
     <!-- P25c: the site requires admins to use two-factor and this admin has not turned it on yet. -->
     <MfaRequired v-if="mfaHeld" />
     <template v-else>
@@ -111,16 +129,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Keeps the full menu height in the page while the menu itself shrinks; the page shows through the rest. Sizes change
+   without a transition so the slot and the menu agree in every frame. */
+.admin-nav-slot { position: sticky; top: 0; z-index: 20; pointer-events: none; }
 .admin-nav {
-  position: sticky; top: 0; z-index: 20; display: grid; gap: var(--ui-space-2);
+  display: grid; gap: var(--ui-space-2); pointer-events: auto;
   padding: var(--ui-space-4) var(--ui-gutter) 0; border-bottom: 1px solid var(--ui-border); background: var(--ui-bg-surface);
-  transition: padding .15s, box-shadow .15s;
+  transition: box-shadow .15s;
 }
 .admin-nav.compact { padding-top: var(--ui-space-2); box-shadow: 0 6px 12px -10px rgb(16 24 40 / .35); }
 .admin-head { display: flex; align-items: center; gap: var(--ui-space-3); padding-bottom: var(--ui-space-2); }
 .admin-icon {
   flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--ui-radius-md);
-  background: var(--ui-accent); color: #fff; transition: width .15s, height .15s;
+  background: var(--ui-accent); color: #fff;
 }
 .admin-title { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
 .admin-title strong { font-size: 1.125rem; letter-spacing: .02em; }
@@ -137,7 +158,7 @@ onBeforeUnmount(() => {
 .groups { display: flex; flex-wrap: wrap; gap: var(--ui-space-1); }
 .group {
   display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .8rem; border-radius: var(--ui-radius-pill);
-  color: var(--ui-text-muted); font-size: var(--ui-text-sm); font-weight: 600; text-decoration: none; transition: padding .15s;
+  color: var(--ui-text-muted); font-size: var(--ui-text-sm); font-weight: 600; text-decoration: none;
 }
 .group:hover:not(.on) { background: var(--ui-bg-muted); color: var(--ui-text); }
 .group.on { background: var(--ui-accent-soft); color: var(--ui-accent-on-soft); }
@@ -156,7 +177,7 @@ onBeforeUnmount(() => {
 .group-pick select { padding: .35rem .6rem; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-md); background: var(--ui-bg-surface); color: var(--ui-text); font: inherit; font-weight: 600; }
 @media (max-width: 900px) {
   /* Below the sticky phone header. */
-  .admin-nav { top: var(--ui-topbar-height); }
+  .admin-nav-slot { top: var(--ui-topbar-height); }
 }
 </style>
 
