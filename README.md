@@ -26,7 +26,7 @@ docker compose up --build --wait
 
 需要：
 
-- Linux x86-64（image 只有 `linux/amd64`）
+- Linux，x86-64（amd64）或 ARM64（aarch64，例如 ARM 的 VPS）；Docker 會自動下載對應的 image
 - Docker 與 Docker Compose v2.24.4 以上
 - `curl` 與 `sudo`
 

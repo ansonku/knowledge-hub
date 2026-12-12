@@ -2,7 +2,7 @@
 
 NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Docker image 的形式由 GitHub Actions 建好、放在 GHCR，NAS 下載後執行，不需要原始碼也不需要 git。設計與決定見 [M7 NAS 部署計畫](NAS_DEPLOYMENT.md)。
 
-需要：Docker、Docker Compose v2.24.4 以上、`curl`，以及 `sudo`。
+需要：x86-64（amd64）或 ARM64（aarch64）的 Linux 主機、Docker、Docker Compose v2.24.4 以上、`curl`，以及 `sudo`。同一個 `main` 或 `sha-…` 標籤同時包含兩種架構，Docker 會自動下載對應的版本；ARM64 版是 2026-12-12 才開始發布，更早的 `sha-…` 只有 amd64。
 
 本文件不寫任何實際主機的位址或路徑。下面的 `<資料夾>` 換成你在 NAS 上選的資料夾，例如 `/path/to/knowledge-hub`。
 
@@ -87,6 +87,8 @@ sudo ./start.sh
 可以在 Dockge 裡看這個 stack 的狀態和日誌，但更新請用 `start.sh`，因為 Dockge 的更新按鈕不會先匯出資料庫。
 
 `compose.yaml` 和 `start.sh` 本身很少變動；有變動時 PR 說明會註明，重新下載（〈首次安裝〉步驟 2）即可。
+
+**`start.sh` 說明架構不符（2026-12-12）**：image 沒有這台主機的架構時，`start.sh` 會直接說明，不再提示去檢查套件是否公開。重新下載 `start.sh` 才會有，不下載也能照常更新；`compose.yaml` 沒有變動。
 
 **更新到含人臉辨識的版本（AI 服務 F1–F5，2026-12-09）時**：`compose.yaml` 多了 `ai` 與 `faces` 兩個服務和 `ai_models` volume，所以這一次要先重新下載 `compose.yaml`，再執行 `sudo ./start.sh`。`start.sh` 沒有變動。更新後人臉辨識是關閉的，要用時照〈人臉辨識〉開啟。
 
@@ -387,7 +389,7 @@ token 跟著資料庫進入備份，但是加密的：把備份還原到 `MFA_EN
 ### 資源
 
 - **記憶體**：`ai` 服務上限 1.5 GB（`.env` 的 `AI_MEMORY_LIMIT`，預設 `1536m`）。開發站實測載入模型後約 450 MB、faces 服務約 110 MB。閒置 10 分鐘後卸載模型（`AI_IDLE_SECONDS`，預設 600），沒開啟人臉辨識時只占很少的記憶體。記憶體小的主機不建議開啟。
-- **CPU**：ONNX Runtime 只用 CPU，4 個執行緒，會自動用上 AVX2／FMA；不使用內顯或 GPU。image 只有 `linux/amd64`。
+- **CPU**：ONNX Runtime 只用 CPU，4 個執行緒，會自動用上 AVX2／FMA；不使用內顯或 GPU。image 有 amd64 與 arm64 兩種。ARM 主機沒有 AVX2，ONNX Runtime 改用 ARM 的 NEON 指令。
 - **處理速度**：（待正式站處理完一輪後補上每張照片的平均時間）
 - **空間**：模型約 290 MB，放在 volume `ai_models`，不在部署資料夾，也不在備份裡；刪掉後重新開啟會再下載。臉的資料在資料庫、臉的小圖在 `documents/`，都跟著備份。
 
