@@ -432,6 +432,13 @@ async function loadPublication() {
   }
 }
 watch(() => file.value?.id, loadPublication)
+// A new title: publishing checks it against the one the status was read with, so read it again (without blanking it).
+watch(() => file.value?.title, async (next, before) => {
+  if (!before || next === before || !session.isAdmin || !file.value || !publication.value) return
+  try {
+    publication.value = await api<PublicationStatus>(`/api/documents/${encodeURIComponent(file.value.id)}/publication/`)
+  } catch { /* the next visit reads it again */ }
+})
 // Admins get live status from the publication API; everyone else uses the detail fields.
 const publishedNumber = computed(() => publication.value
   ? publication.value.publication?.version__number
@@ -441,9 +448,11 @@ const visibility = computed(() => {
   const published = publishedNumber.value
   if (!published) return { kind: 'private', label: '私人' }
   const behind = (file.value?.current_version.number ?? published) - published
+  const oldTitle = publication.value?.publication?.title
+  const titleNote = oldTitle && oldTitle !== file.value.title ? ' · 標題待更新' : ''
   return behind > 0
-    ? { kind: 'lagging', label: `公開 v${published} · 落後 ${behind} 版` }
-    : { kind: 'public', label: `公開 v${published}` }
+    ? { kind: 'lagging', label: `公開 v${published} · 落後 ${behind} 版${titleNote}` }
+    : titleNote ? { kind: 'lagging', label: `公開 v${published}${titleNote}` } : { kind: 'public', label: `公開 v${published}` }
 })
 // The public-site page, for the "在公開站查看" link, the menu and the command palette.
 const publicPath = computed(() => file.value && visibility.value && visibility.value.kind !== 'private' ? `/articles/${file.value.id}/` : null)
@@ -820,7 +829,9 @@ onBeforeUnmount(() => {
           <div v-if="tab === 'outline'" class="outline-panel">
             <OutlineNav :headings="tocHeadings" :root="article" @jump="jump" />
           </div>
-          <InfoTab v-else-if="tab === 'info'" :document="file" :editable="session.canEdit" @updated="doc.applyMetadata" />
+          <InfoTab v-else-if="tab === 'info'" :document="file" :editable="session.canEdit"
+            :published-title="publication ? publication.publication?.title ?? null : undefined"
+            @updated="doc.applyMetadata" @publish="openTab('publish')" />
           <VersionsTab v-else-if="tab === 'versions'" :document="file" :shown-id="historical?.id" :can-restore="session.canEdit"
             :can-delete="session.isAdmin"
             :published-number="publishedNumber" @restored="onRestored" />

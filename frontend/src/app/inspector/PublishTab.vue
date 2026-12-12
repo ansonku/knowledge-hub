@@ -25,6 +25,8 @@ const latest = computed(() => props.status?.versions[0])
 const behind = computed(() => published.value && latest.value ? latest.value.number - published.value.version__number : 0)
 const publishedVersion = computed(() => props.status?.versions.find(item => item.number === published.value?.version__number))
 const chosen = computed(() => props.status?.versions.find(item => item.id === version.value))
+// A renamed document: publishing the same version again brings the new title to the public page.
+const titleBehind = computed(() => !!published.value && !!props.status && published.value.title !== props.status.title)
 const options = computed(() => (props.status?.versions ?? []).map(item => ({
   id: item.id,
   label: `v${item.number}${item.number === latest.value?.number ? '（最新）' : ''}${item.number === published.value?.version__number ? '（目前公開）' : ''}`,
@@ -117,6 +119,11 @@ function comparePublished() {
       <div v-if="published && behind > 0" class="card lagging">
         <strong>公開版本落後 {{ behind }} 版</strong>
         <span>訪客目前讀到 v{{ published.version__number }}，v{{ published.version__number + 1 }} 之後的更新只在成員文件庫內可見。</span>
+        <span v-if="titleBehind">公開標題仍是「{{ published.title }}」，發布後會換成目前的標題。</span>
+      </div>
+      <div v-else-if="published && titleBehind" class="card lagging">
+        <strong>公開標題待更新</strong>
+        <span>訪客看到的標題是「{{ published.title }}」，目前的標題是「{{ status.title }}」。再發布一次 v{{ published.version__number }} 就會換成新標題。</span>
       </div>
       <div v-else-if="published" class="card public">
         <strong>公開中 · 已是最新版本</strong>
@@ -160,7 +167,7 @@ function comparePublished() {
       <div class="buttons">
         <Button v-if="published && behind > 0" label="比較公開版與最新版" outlined size="small" :disabled="busy" @click="comparePublished" />
         <Button :label="chosen ? `發布 v${chosen.number}…` : '發布…'" size="small" :loading="busy"
-          :disabled="!chosen || chosen.number === published?.version__number" @click="publish" />
+          :disabled="!chosen || (chosen.number === published?.version__number && !titleBehind)" @click="publish" />
       </div>
       <div v-if="published" class="danger">
         <span>下架後公開網址立即失效</span>
