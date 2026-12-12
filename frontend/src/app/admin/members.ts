@@ -70,6 +70,7 @@ const auditLabels: Record<string, string> = {
   setup_takeover: '從備份還原後接手管理員',
   site_gallery_updated: '更新相簿與燈箱設定',
   site_cover_ratio_updated: '更改卡片封面比例',
+  site_wording_updated: '更改公開站用詞',
 }
 export const auditLabel = (action: string) => auditLabels[action] ?? action
 export const memberName = (member: Pick<MemberRow, 'display_name' | 'username'>) => member.display_name || member.username

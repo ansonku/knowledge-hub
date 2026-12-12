@@ -25,7 +25,7 @@ from .models import (
     Version,
 )
 from .public_html import readable_html
-from .publication import version_body
+from .publication import album_filter, published_articles, version_body
 from .serializers import (
     ActivitySerializer,
     BulkChange,
@@ -604,10 +604,22 @@ def gallery_payload(site):
     }
 
 
+def shown_kind(site):
+    """The words the public site uses: the chosen kind, or under "auto" what is published (articles, albums or both)."""
+    if site.content_kind != SiteSettings.ContentKind.AUTO:
+        return site.content_kind
+    counts = published_articles().aggregate(total=Count("pk"), albums=Count("pk", filter=album_filter("document__")))
+    if counts["albums"] and counts["total"] > counts["albums"]:
+        return SiteSettings.ContentKind.MIXED
+    return SiteSettings.ContentKind.ALBUM if counts["albums"] else SiteSettings.ContentKind.ARTICLE
+
+
 def site_payload(site, request=None):
     # The gallery settings are public: the public site's lightbox and galleries follow them too.
     payload = {"name": site.name, "tagline": site.tagline, "notice": site.active_notice(), "gallery": gallery_payload(site),
-               "cover_ratio": site.cover_ratio}
+               "cover_ratio": site.cover_ratio,
+               "wording": {"kind": site.content_kind, "shown": shown_kind(site), "eyebrow": site.home_eyebrow,
+                           "eyebrow_hidden": site.home_eyebrow_hidden}}
     # A yes/no check: IsAdmin raises for an admin held back by the two-factor requirement (P25).
     if request is not None and acts_as_admin(request.user):
         # The editor needs the stored announcement even when it is off or outside its window.
@@ -715,6 +727,37 @@ def site_cover(request):
             audit("site_cover_ratio_updated", request.user, actor=request.user, cover_ratio={"from": before, "to": ratio})
             # Parts cut in the old shape are never asked for again; new ones are made on the first request.
             transaction.on_commit(images.remove_cover_files)
+    return Response(site_payload(site, request))
+
+
+class WordingInput(serializers.Serializer):
+    kind = serializers.ChoiceField(SiteSettings.ContentKind.values)
+    eyebrow = serializers.CharField(max_length=20, allow_blank=True, trim_whitespace=True)
+    eyebrow_hidden = serializers.BooleanField()
+
+
+WORDING_FIELDS = {"kind": "content_kind", "eyebrow": "home_eyebrow", "eyebrow_hidden": "home_eyebrow_hidden"}
+
+
+@never_cache
+@api_view(["PUT"])
+@permission_classes([IsAdmin])
+def site_wording(request):
+    """What the public site calls its content (articles, albums or both) and the line above the site name."""
+    payload = WordingInput(data=request.data)
+    payload.is_valid(raise_exception=True)
+    with transaction.atomic():
+        site, _ = SiteSettings.objects.select_for_update().get_or_create(pk=1)
+        changes = {}
+        for key, field in WORDING_FIELDS.items():
+            value = payload.validated_data[key]
+            if getattr(site, field) != value:
+                changes[key] = {"from": getattr(site, field), "to": value}
+                setattr(site, field, value)
+        if changes:
+            site.updated_by = request.user
+            site.save()
+            audit("site_wording_updated", request.user, actor=request.user, wording=changes)
     return Response(site_payload(site, request))
 
 

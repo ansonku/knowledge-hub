@@ -11,6 +11,7 @@ import {
   collectionStyle, colorClass, markOf, portalMode, portals, publicApi, shortPublicDate, usePublicNav,
   type PublicCard, type PublicCardPage,
 } from './public'
+import { KIND_FILTERS, WORDS, countLine, kindCounts, usePortalWords, type KindFilter } from './wording'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,6 +20,7 @@ const mode = portalMode(route)
 const names = portals[mode]
 const member = mode === 'member'
 const portal = usePublicNav(mode)
+const { words, eyebrow } = usePortalWords(mode)
 
 const queryText = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : ''
 const keywords = computed(() => queryText('q').trim())
@@ -26,8 +28,17 @@ const terms = computed(() => searchTerms(keywords.value))
 const collection = computed(() => queryText('collection'))
 const showAll = computed(() => queryText('view') === 'all')
 const page = computed(() => Math.max(1, Number.parseInt(queryText('page') || '1', 10) || 1))
+/** Articles only or albums only; empty for both. */
+const kindFilter = computed(() => (KIND_FILTERS as string[]).includes(queryText('kind')) ? queryText('kind') as KindFilter : '')
 /** Overview (featured, latest, popular) unless the reader searched, picked a collection or asked for every article. */
-const listing = computed(() => Boolean(keywords.value || collection.value || showAll.value))
+const listing = computed(() => Boolean(keywords.value || collection.value || showAll.value || kindFilter.value))
+/** Words for a list: the filter's kind, the member portal's 文件, or the public site's words. */
+const listWords = computed(() => kindFilter.value ? WORDS[kindFilter.value] : member ? { noun: '文件', measure: '篇', eyebrow: '' } : words.value)
+/** Featured and popular hold public articles on both portals; the member portal keeps calling them 文章. */
+const publicNoun = computed(() => member ? '文章' : words.value.noun)
+const counts = computed(() => kindCounts(portal.nav.value))
+/** Both kinds published (or readable): cards say which is which and lists can be narrowed. */
+const bothKinds = computed(() => counts.value.articles > 0 && counts.value.albums > 0)
 
 function setQuery(patch: Record<string, string | number | undefined>) {
   const query: LocationQueryRaw = { ...route.query, page: undefined, ...patch }
@@ -56,6 +67,7 @@ async function loadArticles() {
   const params = new URLSearchParams({ page: String(listing.value ? page.value : 1) })
   if (keywords.value) params.set('q', keywords.value)
   if (collection.value) params.set('collection', collection.value)
+  if (kindFilter.value) params.set('kind', kindFilter.value)
   try {
     const result = await publicApi<PublicCardPage>(`${names.list}?${params}`, request.signal)
     if (request.signal.aborted) return
@@ -64,12 +76,12 @@ async function loadArticles() {
   } catch (cause) {
     if (request.signal.aborted) return
     data.value = undefined
-    error.value = (cause as { status?: number }).status === 400 ? '找不到這個集合。' : '暫時無法載入文章，請稍後再試。'
+    error.value = (cause as { status?: number }).status === 400 ? '找不到這個集合。' : `暫時無法載入${listWords.value.noun}，請稍後再試。`
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
 }
-watch([keywords, collection, showAll, page], loadArticles, { immediate: true })
+watch([keywords, collection, showAll, kindFilter, page], loadArticles, { immediate: true })
 
 const latest = computed(() => data.value?.results.slice(0, 6) ?? [])
 
@@ -94,7 +106,7 @@ const FAN_LIFT = [10, -6, 4, -2]
 const roots = computed(() => portal.childrenOf(null))
 const figures = computed(() => {
   const nav = portal.nav.value
-  const parts = [`${nav.articles.length} 篇${member ? '文件' : '公開文章'}`, `${nav.collections.length} 個集合`]
+  const parts = [member ? `${nav.articles.length} 篇文件` : countLine(counts.value, words.value), `${nav.collections.length} 個集合`]
   if (portal.lastUpdated.value) parts.push(`${shortPublicDate(portal.lastUpdated.value)} 更新`)
   return parts.join('，')
 })
@@ -105,7 +117,7 @@ const activePath = computed(() => portal.pathIds(collection.value).map(id => por
 const listHeading = computed(() => {
   if (keywords.value) return `搜尋「${keywords.value}」`
   if (collection.value) return activeNode.value?.name ?? '集合'
-  return member ? '全部文件' : '全部文章'
+  return member && !kindFilter.value ? '全部文件' : `全部${listWords.value.noun}`
 })
 
 watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value ? listHeading.value : undefined), { immediate: true })
@@ -118,13 +130,13 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
       <section class="hero" :class="{ 'has-fan': showFan }" aria-labelledby="hero-title">
         <div class="inner hero-inner">
           <div class="hero-text">
-            <span class="eyebrow">{{ member ? '成員閱讀入口' : '公開知識庫' }}</span>
+            <span v-if="eyebrow" class="eyebrow">{{ eyebrow }}</span>
             <h1 id="hero-title">{{ site.name }}</h1>
             <p v-if="member" class="lead">團隊所有文件的閱讀入口，包含內部文件。標示「公開」的文件也會出現在公開知識站。</p>
             <p v-else-if="site.tagline" class="lead">{{ site.tagline }}</p>
             <p v-if="portal.navLoaded.value" class="figures">{{ figures }}</p>
           </div>
-          <div v-if="showFan" class="fan" aria-label="最新文章的封面">
+          <div v-if="showFan" class="fan" :aria-label="`最新${words.noun}的封面`">
             <RouterLink v-for="(article, index) in fan" :key="article.document_id" :to="{ name: names.articleRoute, params: { id: article.document_id } }"
               class="fan-item" :style="{ '--tilt': `${FAN_TILT[index]}deg`, '--lift': `${FAN_LIFT[index]}px` }">
               <CoverPicture :src="article.cover!.url!" :width="article.cover!.width" :height="article.cover!.height" :alt="article.title" />
@@ -143,8 +155,8 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
       <div class="inner content">
         <section v-if="featured.length" class="block" aria-labelledby="featured-title">
           <div class="block-head">
-            <h2 id="featured-title">精選文章</h2>
-            <span class="block-note">管理員推薦的入門與重點文章</span>
+            <h2 id="featured-title">精選{{ publicNoun }}</h2>
+            <span class="block-note">管理員推薦的入門與重點{{ publicNoun }}</span>
           </div>
           <!-- The same grid as the latest articles, so both rows of cards are the same size. -->
           <div class="cards">
@@ -155,8 +167,12 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
 
         <section class="block" aria-labelledby="latest-title">
           <div class="block-head">
-            <h2 id="latest-title">{{ member ? '最近更新' : '最新文章' }}</h2>
-            <RouterLink :to="{ name: names.home, query: { view: 'all' } }" class="more">{{ member ? '全部文件' : '全部文章' }} <UiIcon name="arrowRight" :size="14" /></RouterLink>
+            <h2 id="latest-title">{{ member ? '最近更新' : `最新${words.noun}` }}</h2>
+            <nav v-if="bothKinds" class="chips kind-links" aria-label="只看文章或相簿">
+              <RouterLink :to="{ name: names.home, query: { view: 'all', kind: 'article' } }" class="chip">文章<span class="chip-count">{{ counts.articles }}</span></RouterLink>
+              <RouterLink :to="{ name: names.home, query: { view: 'all', kind: 'album' } }" class="chip">相簿<span class="chip-count">{{ counts.albums }}</span></RouterLink>
+            </nav>
+            <RouterLink :to="{ name: names.home, query: { view: 'all' } }" class="more">{{ member ? '全部文件' : `全部${words.noun}` }} <UiIcon name="arrowRight" :size="14" /></RouterLink>
           </div>
           <p v-if="error" class="state" role="alert">{{ error }} <button type="button" class="link" @click="loadArticles">重試</button></p>
           <div v-else class="cards">
@@ -165,13 +181,13 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
             </template>
             <HomeCard v-for="card in latest" v-else :key="card.document_id" :card="card" :member="member"
               :to="{ name: names.articleRoute, params: { id: card.document_id } }" />
-            <p v-if="!loading && !latest.length" class="state">{{ member ? '這裡還沒有文件。' : '這裡還沒有公開文章。' }}</p>
+            <p v-if="!loading && !latest.length" class="state">{{ member ? '這裡還沒有文件。' : `這裡還沒有公開${words.noun}。` }}</p>
           </div>
         </section>
 
         <section v-if="popular.length" class="block" aria-labelledby="popular-title">
           <div class="block-head">
-            <h2 id="popular-title">熱門文章</h2>
+            <h2 id="popular-title">熱門{{ publicNoun }}</h2>
             <span class="block-note">{{ member ? '公開知識站最近 30 天最多人閱讀' : '最近 30 天最多人閱讀' }}</span>
           </div>
           <div class="cards">
@@ -196,7 +212,12 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
           <span v-if="activeNode" class="ui-col-mark list-mark" :class="colorClass(activeNode)" aria-hidden="true">{{ markOf(activeNode.name) }}</span>
           <h1>{{ listHeading }}</h1>
         </div>
-        <p class="result-line" aria-live="polite">{{ loading && !data ? '正在載入…' : `${data?.count ?? 0} 篇文章` }}</p>
+        <p class="result-line" aria-live="polite">{{ loading && !data ? '正在載入…' : `${data?.count ?? 0} ${listWords.measure}${listWords.noun}` }}</p>
+        <div v-if="bothKinds || kindFilter" class="kind-filter" role="group" aria-label="類型">
+          <button type="button" class="kind" :class="{ on: !kindFilter }" :aria-pressed="!kindFilter" @click="setQuery({ kind: undefined, view: keywords || collection ? undefined : 'all' })">全部</button>
+          <button v-for="kind in KIND_FILTERS" :key="kind" type="button" class="kind" :class="{ on: kindFilter === kind }" :aria-pressed="kindFilter === kind"
+            @click="setQuery({ kind })">{{ WORDS[kind].noun }}</button>
+        </div>
         <div v-if="activeNode && portal.childrenOf(activeNode.id).length" class="chips">
           <span class="chips-label">子集合</span>
           <RouterLink v-for="child in portal.childrenOf(activeNode.id)" :key="child.id" :to="{ name: names.home, query: { collection: child.id } }" class="chip">
@@ -213,7 +234,7 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
       </div>
       <div v-else class="empty">
         <UiIcon name="search" :size="28" />
-        <p class="empty-title">{{ keywords ? `找不到符合「${keywords}」的文章` : '這裡還沒有公開文章' }}</p>
+        <p class="empty-title">{{ keywords ? `找不到符合「${keywords}」的${listWords.noun}` : member && !kindFilter ? '這裡還沒有文件' : `這裡還沒有${member ? '' : '公開'}${listWords.noun}` }}</p>
         <RouterLink :to="{ name: names.home }" class="more">回到首頁</RouterLink>
       </div>
 
@@ -271,6 +292,14 @@ h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .list-title h1 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem); }
 .list-mark { width: 2.5rem; height: 2.5rem; border-radius: .625rem; font-size: 1.0625rem; }
 .result-line { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+/* Both articles and albums: narrow a list to one kind. */
+.kind-filter { display: inline-flex; flex-wrap: wrap; gap: .375rem; }
+.kind { min-height: 2rem; padding: 0 .875rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-pill); background: var(--ui-bg-surface); color: var(--ui-text-secondary); font: inherit; font-size: var(--ui-text-sm); cursor: pointer; }
+.kind:hover { border-color: var(--ui-border-strong); color: var(--ui-text); }
+.kind.on { border-color: var(--ui-text); background: var(--ui-text); color: var(--ui-bg-surface); font-weight: 600; }
+.kind:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.kind-links .chip { padding: 2px .625rem; }
+.kind-links { margin-right: auto; }
 .state { margin: 0; color: var(--ui-text-muted); }
 .link { padding: 0; border: 0; background: none; color: var(--ui-accent); font: inherit; font-weight: 600; cursor: pointer; }
 .empty { display: grid; justify-items: center; gap: var(--ui-space-2); padding: var(--ui-space-7) 0; border: 1px dashed var(--ui-border-strong); border-radius: var(--ui-radius-lg); color: var(--ui-text-muted); text-align: center; }

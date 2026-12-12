@@ -14,7 +14,7 @@ withDefaults(defineProps<{ cover: AlbumCover; variant?: 'wide' | 'mini' }>(), { 
     <img v-else :src="cover.url" alt="" loading="lazy" decoding="async" width="96" height="96">
     <span v-if="variant === 'wide' && cover.count != null" class="count" :aria-label="`相簿，${cover.count} 張圖片`">
       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="7" width="14" height="13" rx="2" /><path d="M7 3h12a2 2 0 0 1 2 2v12" /></svg>
-      {{ cover.count }} 張
+      相簿 · {{ cover.count }} 張
     </span>
   </span>
 </template>

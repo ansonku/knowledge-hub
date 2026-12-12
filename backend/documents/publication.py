@@ -239,12 +239,26 @@ def article_card(row, index):
     }
 
 
+def album_filter(prefix=""):
+    """Albums are Markdown documents shown as a gallery (P11c); everything else reads as an article."""
+    return Q(**{f"{prefix}presentation": Document.Presentation.GALLERY, f"{prefix}format": Document.Format.MARKDOWN})
+
+
+def by_kind(query, kind, prefix=""):
+    """?kind=article|album narrows a list; anything else leaves it whole."""
+    if kind == "album":
+        return query.filter(album_filter(prefix))
+    if kind == "article":
+        return query.exclude(album_filter(prefix))
+    return query
+
+
 @never_cache
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def public_articles(request):
-    articles = published_articles()
+    articles = by_kind(published_articles(), request.query_params.get("kind"), "document__")
     terms = search.terms_of(request.query_params.get("q", "")[:240])
     for term in terms:
         articles = articles.filter(Q(title__icontains=term) | Q(search_text__icontains=term))

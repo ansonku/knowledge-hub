@@ -4,12 +4,16 @@ import { RouterLink, useRoute } from 'vue-router'
 import UiIcon from '../app/components/UiIcon.vue'
 import PortalNavNode from './PortalNavNode.vue'
 import { portalMode, portals, usePublicNav, type PublicNode } from './public'
+import { usePortalWords } from './wording'
 
 const emit = defineEmits<{ navigate: [] }>()
 const route = useRoute()
 const mode = portalMode(route)
 const names = portals[mode]
 const { nav, navLoaded, childrenOf, articlesOf, pathIds } = usePublicNav(mode)
+const { words } = usePortalWords(mode)
+/** The member portal keeps calling its documents 文章 here. */
+const noun = computed(() => mode === 'member' ? '文章' : words.value.noun)
 
 const currentArticle = computed(() => route.name === names.articleRoute ? String(route.params.id) : '')
 const currentCollection = computed(() => {
@@ -39,13 +43,13 @@ const isAll = computed(() => route.name === names.home && route.query.view === '
 </script>
 
 <template>
-  <nav class="portal-nav" aria-label="公開文章導覽">
+  <nav class="portal-nav" :aria-label="`公開${noun}導覽`">
     <div class="group">
       <RouterLink :to="{ name: names.home }" class="item" :class="{ on: isHome }" :aria-current="isHome ? 'page' : undefined" @click="emit('navigate')">
         <UiIcon name="home" :size="17" /><span>首頁</span>
       </RouterLink>
       <RouterLink :to="{ name: names.home, query: { view: 'all' } }" class="item" :class="{ on: isAll }" :aria-current="isAll ? 'page' : undefined" @click="emit('navigate')">
-        <UiIcon name="clock" :size="17" /><span>{{ mode === 'member' ? '最近更新' : '最新文章' }}</span>
+        <UiIcon name="clock" :size="17" /><span>{{ mode === 'member' ? '最近更新' : `最新${noun}` }}</span>
       </RouterLink>
     </div>
 
@@ -60,7 +64,7 @@ const isAll = computed(() => route.name === names.home && route.query.view === '
           <div class="node-row">
             <span class="twisty-space" />
             <span class="ui-col-mark mark ui-col-gray" aria-hidden="true">·</span>
-            <span class="node-name">其他文章</span>
+            <span class="node-name">其他{{ noun }}</span>
             <span class="count">{{ loose.length }}</span>
           </div>
           <ul class="leaves">

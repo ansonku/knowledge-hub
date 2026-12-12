@@ -13,6 +13,7 @@ urlpatterns = [
     path("site/notice/", views.site_notice),
     path("site/gallery/", views.site_gallery),
     path("site/cover/", views.site_cover),
+    path("site/wording/", views.site_wording),
     path("admin/storage/", quota.storage_settings),
     path("public/collections/", publication.public_collections),
     path("public/nav/", publication.public_nav),

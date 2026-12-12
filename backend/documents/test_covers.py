@@ -52,6 +52,36 @@ class CoverTests(ImageFixture):
         empty = self.card(rows, self.doc)
         self.assertEqual((empty["cover"], empty["excerpt"]), ({"url": None, "count": 0}, "相簿"))
 
+    def test_lists_filter_articles_and_albums(self):
+        html = self.create("<p>網頁</p>", "網頁.html")
+        Document.objects.filter(pk=html).update(presentation=Document.Presentation.GALLERY)  # only Markdown reads as an album
+        Document.objects.filter(pk__in=[self.plain, html]).update(title="doc")  # publish() sends this title
+        self.publish(self.edit(self.album_body(self.first)))
+        self.publish(self.current(self.plain), self.plain)
+        self.publish(self.current(html), html)
+        ids = lambda response: {row["document_id"] for row in response.json()["results"]}
+        for url, client in (("/api/public/articles/", self.as_user()), ("/api/read/articles/", self.as_user(self.viewer))):
+            self.assertEqual(ids(client.get(url, {"kind": "album"})), {str(self.doc)}, url)
+            self.assertTrue({str(self.plain), str(html)} <= ids(client.get(url, {"kind": "article"})), url)
+            self.assertNotIn(str(self.doc), ids(client.get(url, {"kind": "article"})), url)
+            self.assertTrue({str(self.doc), str(self.plain), str(html)} <= ids(client.get(url, {"kind": "other"})), url)
+
+    def test_auto_wording_follows_what_is_published(self):
+        from .models import ArticlePublication, SiteSettings
+        shown = lambda: self.as_user().get("/api/site/").json()["wording"]["shown"]
+        self.assertEqual(shown(), "article")  # nothing published: today's words
+        self.publish(self.edit(self.album_body(self.first)))
+        self.assertEqual(shown(), "album")
+        Document.objects.filter(pk=self.plain).update(title="doc")
+        self.publish(self.current(self.plain), self.plain)
+        self.assertEqual(shown(), "mixed")
+        SiteSettings.objects.update_or_create(pk=1, defaults={"content_kind": "article"})
+        self.assertEqual(shown(), "article")  # a fixed choice wins
+        SiteSettings.objects.filter(pk=1).update(content_kind="auto")
+        Document.objects.filter(pk=self.doc).update(is_trashed=True)  # a trashed album is not public any more
+        self.assertEqual(shown(), "article")
+        self.assertTrue(ArticlePublication.objects.filter(document_id=self.doc).exists())
+
     def test_gallery_syntax_never_shows_in_excerpts(self):
         self.edit(":::gallery justified\n![p](/api/images/x/)\n:::\n\n說明文字。\n", self.plain)
         card = self.card(self.as_user(self.viewer).get("/api/read/articles/").json()["results"], self.plain)

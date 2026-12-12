@@ -17,6 +17,7 @@ import { api } from '../api'
 import { cardDate, collectionStyle, colorClass, portalMode, portals, publicApi, publicDate, usePublicNav, type PublicArticle } from './public'
 import { useSession } from '../stores/session'
 import { useSite } from '../stores/site'
+import { usePortalWords } from './wording'
 
 const site = useSite()
 const session = useSession()
@@ -25,9 +26,14 @@ const router = useRouter()
 const id = computed(() => String(route.params.id))
 const article = ref<PublicArticle>()
 const loading = ref(true)
-const error = ref('')
+/** Why the article could not be shown: 404 (gone) or anything else; the words follow the site settings, which may arrive later. */
+const failure = ref<'missing' | 'other' | ''>('')
+const error = computed(() => failure.value === 'missing'
+  ? (member ? '找不到這份文件，可能已經移入回收桶。' : `找不到這${words.value.measure}公開${words.value.noun}，可能已經下架。`)
+  : failure.value ? `暫時無法載入${member ? '文件' : words.value.noun}，請稍後再試。` : '')
 const content = ref<HTMLElement>()
 const mode = portalMode(route)
+const { words } = usePortalWords(mode)
 const names = portals[mode]
 const member = mode === 'member'
 const portal = usePublicNav(mode)
@@ -38,7 +44,7 @@ async function load() {
   const request = new AbortController()
   controller = request
   loading.value = true
-  error.value = ''
+  failure.value = ''
   try {
     const result = await publicApi<PublicArticle>(names.article(id.value), request.signal)
     if (request.signal.aborted) return
@@ -59,9 +65,7 @@ async function load() {
       window.location.assign(`/accounts/login/?next=${encodeURIComponent(route.fullPath)}`)
       return
     }
-    error.value = status === 404
-      ? (member ? '找不到這份文件，可能已經移入回收桶。' : '找不到這篇公開文章，可能已經下架。')
-      : '暫時無法載入文章，請稍後再試。'
+    failure.value = status === 404 ? 'missing' : 'other'
     site.setTitle()
   } finally {
     if (!request.signal.aborted) loading.value = false
