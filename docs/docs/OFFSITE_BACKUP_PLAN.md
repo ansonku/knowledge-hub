@@ -1,6 +1,6 @@
 # M7b 排程備份與 Google Drive 備份計畫
 
-狀態（2026-12-13）：計畫已確認，B1（主機上的自動備份）完成；Google Drive 的做法（B0、B2 之後）重新考慮中，尚未動工。建立在 [M7a 備份](BACKUP_PLAN.md) 與 [M7c 網頁還原](RESET_RESTORE_PLAN.md) 上。
+狀態（2026-12-13）：計畫已確認，B1（主機上的自動備份）已上線（PR #59）；Google Drive 的做法（B0、B2 之後）重新考慮中，尚未動工。建立在 [M7a 備份](BACKUP_PLAN.md) 與 [M7c 網頁還原](RESET_RESTORE_PLAN.md) 上。
 
 ## 目標
 
