@@ -58,7 +58,7 @@ backups/
         └── …                  同上
 ```
 
-- 備份名稱：`full-<年月日-時分秒>`（管理中心、指令，之後的排程也是）、`pre-restore-<時間>`（還原前自動建立）。
+- 備份名稱：`full-<年月日-時分秒>`（管理中心、指令、自動備份）、`pre-restore-<時間>`（還原前自動建立）。
 - `documents/` 快照不含 `staging/`（上傳中的暫存）與 `setup-code.txt`；`quarantine/` 照樣備份。
 - `manifest.json`：名稱、種類、建立時間、建立者（管理中心的帳號、`start.sh` 或排程）、`HUB_VERSION`、程式的 commit、所有已套用的資料庫遷移、`db.sql.gz` 的大小與 SHA-256、檔案數與總大小。
 - **不包含 `.env`。** 裡面有資料庫密碼、`DJANGO_SECRET_KEY` 和 `MFA_ENCRYPTION_KEY`；少了 `MFA_ENCRYPTION_KEY`，所有人的雙因素驗證都得重設。請把 `.env` 另外存一份在 NAS 以外的地方（例如密碼管理器）。
