@@ -40,7 +40,7 @@
 
 - **公開站以前從不顯示成員是誰，留言是第一個例外**。所以只用 `display_name`；沒有填的人顯示「成員」或「管理員」，**不會退回使用者名稱**（那是登入資訊）。成員的留言框會寫明「會以『○○』公開顯示」。
 - 管理員選「網站名稱」時，以前的留言也一起改成網站名稱（顯示時才決定，不存死）。實際是誰寫的仍記在留言的 `user` 上，只有管理中心看得到。
-- 訪客的暱稱不能和啟用中成員的顯示名稱、使用者名稱或網站名稱相同（比對前先做 NFKC、去空白、不分大小寫）。**錯誤訊息一律是「這個暱稱不能使用，請換一個」**，不說明原因，以免有人用來試探有哪些成員。
+- 訪客的暱稱不能和啟用中成員的顯示名稱、使用者名稱或網站名稱相同，也不能用「管理員」「成員」「站長」「admin」（比對前先做 NFKC、去空白、不分大小寫）。**錯誤訊息一律是「這個暱稱不能使用，請換一個」**，不說明原因，以免有人用來試探有哪些成員。
 
 ### 內容與回覆
 
@@ -76,7 +76,7 @@
 - 留言者可以刪除自己的留言；管理員可以刪除任何留言。
 - 主留言刪除後若還有公開的回覆，原位顯示「此留言已刪除」。被回覆的那則刪除後，標示改成「回覆已刪除的留言」。
 - 刪除先記 `deleted_at`，立刻從公開站與審核頁消失。管理員在 10 分鐘內可以按「復原」（核准、刪除、信任、封鎖都可以復原）。
-- 24 小時後真正清掉：沒有回覆的整列刪除；有回覆的清空內容、暱稱與憑證，只留位置。由 messenger 的每小時清理執行，也加進系統狀態頁的維護步驟。
+- 24 小時後真正清掉：沒有回覆的整列刪除；有回覆的清空內容、暱稱與憑證，只留位置。由 messenger 的定期清理執行（L1.1），L3.2 再加進系統狀態頁的維護步驟。
 
 ## 防垃圾留言
 
@@ -106,7 +106,7 @@
 
 | 資料表 | 欄位 |
 |---|---|
-| `Comment` | `id`（UUID）、`document`（CASCADE）、`parent`（主留言，空的表示自己就是主留言）、`reply_to`（回覆哪一則，SET_NULL）、`reply_to_deleted`、`user`（SET_NULL）、`visitor`（SET_NULL）、`author_name`（送出當下的名稱）、`text`、`status`（`pending`／`approved`）、`has_link`、`text_hash`（查重複用）、`created_at`、`approved_at`、`approved_by`、`deleted_at`、`deleted_by` |
+| `Comment` | `id`（UUID）、`document`（CASCADE）、`parent`（主留言，空的表示自己就是主留言）、`reply_to`（回覆哪一則，SET_NULL）、`reply_to_deleted`、`user`（SET_NULL）、`visitor`（SET_NULL）、`visitor_name`（訪客當時的暱稱；成員的名稱顯示時才查）、`text`、`status`（`pending`／`approved`）、`has_link`、`text_hash`（查重複用）、`created_at`、`approved_at`、`approved_by`、`deleted_at`、`deleted_by` |
 | `Visitor` | `token_hash`（唯一）、`name`（最近用的暱稱）、`trusted_at`、`blocked_at`、`created_at`、`last_seen_at` |
 | `CommentSettings` | 單列：`enabled`、`review`（`first`／`every`／`none`）、`admin_name`（`name`／`site`）、`blocked_words`、`per_10_minutes`、`per_day`、`pending_limit`、`updated_at`、`updated_by` |
 | `BlockedCount` | `hour`、`reason`、`count` |

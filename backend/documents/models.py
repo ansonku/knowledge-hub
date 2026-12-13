@@ -93,6 +93,8 @@ class Document(models.Model):
     presentation = models.CharField(max_length=8, choices=Presentation.choices, default=Presentation.ARTICLE)
     html_mode = models.CharField(max_length=12, choices=HtmlMode.choices, default=HtmlMode.STATIC)
     gallery_layout = models.CharField(max_length=12, choices=GalleryLayout.choices, default="", blank=True)
+    # Comments on the public article (comments app), once the site allows them. Not versioned.
+    comments_enabled = models.BooleanField(default=True)
 
 
 class Version(models.Model):
