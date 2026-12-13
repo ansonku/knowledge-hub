@@ -238,6 +238,9 @@ class ClientTests(SimpleTestCase):
         path, params = Handler.seen[-1]
         self.assertEqual(path, f"/bot{TOKEN}/sendMessage")
         self.assertEqual((params["chat_id"], len(params["text"]), params["parse_mode"]), (5001, 4096, "HTML"))
+        self.client.edit_message(5001, 7, "done")
+        path, params = Handler.seen[-1]
+        self.assertEqual((path, params["message_id"], "reply_markup" in params), (f"/bot{TOKEN}/editMessageText", 7, False))
         self.client.get_updates(42, 0)
         self.assertEqual(Handler.seen[-1][1], {"offset": 42, "timeout": 0, "allowed_updates": ["message", "callback_query"]})
 

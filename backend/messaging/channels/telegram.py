@@ -1,6 +1,6 @@
 """C1: the only code that talks to Telegram's Bot API (docs/docs/MESSAGING_PLAN.md, 架構).
 
-Standard library only: getMe, getUpdates (long polling) and sendMessage over HTTPS."""
+Standard library only: getMe, getUpdates (long polling), sendMessage and a few more over HTTPS."""
 import json
 import urllib.error
 import urllib.request
@@ -71,6 +71,14 @@ class Client:
         if markup:
             params["reply_markup"] = markup
         return self.call("sendMessage", **params)
+
+    def edit_message(self, chat_id, message_id, text, markup=None):
+        """Replace a message the bot sent; without markup its buttons go."""
+        params = {"chat_id": chat_id, "message_id": message_id, "text": text[:MAX_TEXT], "parse_mode": "HTML",
+                  "link_preview_options": {"is_disabled": True}}
+        if markup:
+            params["reply_markup"] = markup
+        return self.call("editMessageText", **params)
 
     def answer_callback(self, callback_id, text=""):
         return self.call("answerCallbackQuery", callback_query_id=callback_id, text=text[:200])

@@ -217,15 +217,7 @@ def events(request):
     unknown = set(payload.validated_data["events"]) - set(EVENTS)
     if unknown:
         raise ValidationError({"detail": f"不認得的事件：{', '.join(sorted(unknown))}"})
-    row = NotificationSettings.objects.select_for_update().get_or_create(pk=1)[0]
-    before = {key: bool(row.events.get(key, event.default)) for key, event in EVENTS.items()}
-    row.events = {**row.events, **payload.validated_data["events"]}
-    row.include_own = payload.validated_data["include_own"]
-    row.updated_at, row.updated_by = timezone.now(), request.user
-    row.save()
-    after = {key: bool(row.events.get(key, event.default)) for key, event in EVENTS.items()}
-    changed = {key: after[key] for key in EVENTS if before[key] != after[key]}
-    audit("notifications_updated", request.user, request.user, changed=changed, include_own=row.include_own)
+    notify.switch(request.user, payload.validated_data["events"], payload.validated_data["include_own"])
     return Response(overview(request.user))
 
 

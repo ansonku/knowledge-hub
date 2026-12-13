@@ -68,7 +68,7 @@ export function auditedSettings(changes: Record<string, { from: unknown; to: unk
 export type CommentSettings = {
   enabled: boolean; review: Review; admin_name: 'name' | 'site'; blocked_words: string
   per_10_minutes: number; per_day: number; pending_limit: number
-  names: { name: string; site: string }; updated_at: string | null
+  names: { name: string; site: string }; telegram_notify: boolean; telegram_linked: boolean; updated_at: string | null
 }
 export const loadCommentSettings = () => api<CommentSettings>(`${base}settings/`)
 export const saveCommentSettings = (changes: Partial<CommentSettings>) => api<CommentSettings>(`${base}settings/`, 'PUT', changes)

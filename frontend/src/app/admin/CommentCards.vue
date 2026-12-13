@@ -12,10 +12,10 @@ import { loadCommentSettings, saveCommentSettings, type CommentSettings, type Re
 const toast = useToast()
 const saved = ref<CommentSettings>()
 const error = ref('')
-const MAIN = ['enabled', 'review', 'admin_name'] as const
+const MAIN = ['enabled', 'review', 'admin_name', 'telegram_notify'] as const
 const SPAM = ['blocked_words', 'per_10_minutes', 'per_day', 'pending_limit'] as const
 type Field = typeof MAIN[number] | typeof SPAM[number]
-const form = reactive({ enabled: false, review: 'first' as Review, admin_name: 'name' as 'name' | 'site', blocked_words: '', per_10_minutes: 3, per_day: 20, pending_limit: 200 })
+const form = reactive({ enabled: false, review: 'first' as Review, admin_name: 'name' as 'name' | 'site', telegram_notify: true, blocked_words: '', per_10_minutes: 3, per_day: 20, pending_limit: 200 })
 const REVIEWS: { value: Review; label: string; note: string }[] = [
   { value: 'first', label: '第一次要審核（預設）', note: '核准時可以選擇讓這位訪客之後免審核。適合認識的人來留言的網站。' },
   { value: 'every', label: '每則都要審核', note: '不使用免審核，最嚴格。開放給陌生人留言的網站建議用這個。' },
@@ -95,6 +95,14 @@ onMounted(async () => {
           <span class="kind-text"><strong>網站名稱</strong><span class="note">顯示「{{ saved.names.site }}」，並標「管理員」，不露出名字。先前的回覆也會一起改。</span></span>
         </label>
       </fieldset>
+      <label class="switch-row" for="comments-telegram">
+        <ToggleSwitch v-model="form.telegram_notify" input-id="comments-telegram" />
+        <span>有新留言時用 Telegram 通知管理員</span>
+      </label>
+      <p class="note">
+        通知會附上留言內容，待審核的可以直接在 Telegram 按「核准」或「刪除」。和「通知」頁的開關是同一個。<template v-if="!saved.telegram_linked">你還沒有綁定 Telegram，所以不會收到。</template>
+        <RouterLink :to="{ name: 'app-notifications' }">{{ saved.telegram_linked ? '通知設定' : '前往綁定' }}</RouterLink>
+      </p>
       <p class="note">成員登入後留言一律免審核，會公開顯示他們的顯示名稱。訪客只填暱稱，網站不記錄 email，也不保存 IP。</p>
       <Message v-if="problems.main" severity="error" size="small">{{ problems.main }}</Message>
       <div class="form-actions">
@@ -155,4 +163,5 @@ onMounted(async () => {
 .invalid { margin: 0; color: var(--ui-danger); font-size: var(--ui-text-sm); font-weight: 600; }
 .to-review { margin-left: auto; align-self: center; color: var(--ui-accent); font-size: var(--ui-text-sm); font-weight: 600; text-decoration: none; }
 .to-review:hover { text-decoration: underline; }
+.note a { color: var(--ui-accent); font-weight: 600; }
 </style>
