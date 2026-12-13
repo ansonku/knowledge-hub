@@ -71,6 +71,14 @@ const auditLabels: Record<string, string> = {
   site_gallery_updated: '更新相簿與燈箱設定',
   site_cover_ratio_updated: '更改卡片封面比例',
   site_wording_updated: '更改公開站用詞',
+  comment_settings_updated: '更改留言設定',
+  comments_approve: '核准留言',
+  comments_approve_trust: '核准留言，之後免審核',
+  comments_delete: '刪除留言',
+  comments_delete_block: '刪除留言並封鎖訪客',
+  comments_untrust: '取消訪客的免審核',
+  comments_unblock: '解除封鎖訪客',
+  comments_undone: '復原留言的處理',
 }
 export const auditLabel = (action: string) => auditLabels[action] ?? action
 export const memberName = (member: Pick<MemberRow, 'display_name' | 'username'>) => member.display_name || member.username

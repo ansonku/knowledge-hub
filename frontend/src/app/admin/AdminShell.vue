@@ -113,7 +113,7 @@ onBeforeUnmount(() => {
         <RouterLink v-for="page in currentGroup.pages" :key="page.name" :to="{ name: page.name }" class="page-link"
           :class="{ on: page.name === currentPage?.name }" :aria-current="page.name === currentPage?.name ? 'page' : undefined">
           {{ page.label }}
-          <span v-if="typeof attention.markOf(page.name) === 'number'" class="count" :aria-label="`${attention.markOf(page.name)} 份文件有失效連結`">{{ attention.markOf(page.name) }}</span>
+          <span v-if="typeof attention.markOf(page.name) === 'number'" class="count" :aria-label="attention.labelOf(page.name)">{{ attention.markOf(page.name) }}</span>
           <span v-else-if="attention.markOf(page.name)" class="dot" aria-label="有需要注意的項目" />
         </RouterLink>
       </nav>

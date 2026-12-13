@@ -20,6 +20,7 @@ export type ActivityItem = {
     cover?: { from: boolean; to: boolean }
     cover_crop?: { from: boolean; to: boolean }
     html_mode?: { from: string; to: string }
+    comments_enabled?: { from: boolean; to: boolean }
   }
   created_at: string
   document: { id: string; title: string; format: Format }
@@ -64,6 +65,7 @@ export function activityDetail(item: ActivityItem) {
   if (detail.cover) parts.push(detail.cover.to ? (detail.cover.from ? '更換封面' : '設定封面') : '移除封面')
   if (detail.cover_crop) parts.push(detail.cover_crop.to ? '調整封面範圍' : '封面改為自動顯示')
   if (detail.html_mode) parts.push(`HTML 顯示方式改為「${detail.html_mode.to === 'interactive' ? '互動版' : '靜態版'}」`)
+  if (detail.comments_enabled) parts.push(detail.comments_enabled.to ? '開放留言' : '關閉留言')
   return parts.join('；')
 }
 

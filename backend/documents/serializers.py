@@ -65,7 +65,7 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = [
             "id", "title", "format", "category", "category_name", "tags", "current_version", "updated_at",
-            "presentation", "gallery_layout", "cover_image", "html_mode",
+            "presentation", "gallery_layout", "cover_image", "html_mode", "comments_enabled",
         ]
 
     cover_image = serializers.SerializerMethodField()

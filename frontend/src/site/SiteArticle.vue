@@ -262,7 +262,8 @@ async function copyLink() {
               </span>
             </RouterLink>
           </nav>
-          <CommentSection v-if="!member" :key="id" :document-id="id" :album="article.presentation === 'gallery'" />
+          <!-- In the member portal only for what is public: the comments are the public page's. -->
+          <CommentSection v-if="!member || article.public" :key="id" :document-id="id" :portal="member" :album="article.presentation === 'gallery'" />
         </article>
 
         <aside v-if="headings.length" class="toc">

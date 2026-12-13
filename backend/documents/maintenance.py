@@ -53,6 +53,12 @@ def remove_unused_videos():
     return {"removed": count, "bytes": size}
 
 
+def clear_comments():
+    """Comments deleted a day ago and more; the messenger does the same every hour."""
+    from comments.services import purge  # comments imports documents; keep this one-way at import time
+    return {"removed": purge()}
+
+
 def check_storage():
     """Read-only: counts only, never paths, so nothing about the server layout reaches the page."""
     checked, missing, unreferenced = inspect_storage()
@@ -66,5 +72,6 @@ STEPS = (
     ("index", index_missing),
     ("images", remove_unused_images),
     ("videos", remove_unused_videos),
+    ("comments", clear_comments),
     ("storage", check_storage),
 )

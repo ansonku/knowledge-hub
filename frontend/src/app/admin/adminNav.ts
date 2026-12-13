@@ -8,6 +8,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   { name: '內容', pages: [
     { name: 'app-taxonomy', label: '集合與標籤', icon: 'sliders', admin: false },
     { name: 'app-broken-links', label: '失效連結', icon: 'link', admin: false },
+    { name: 'app-comments', label: '留言', icon: 'comment', admin: true },
   ] },
   { name: '成員與紀錄', pages: [
     { name: 'app-members', label: '成員管理', icon: 'users', admin: true, also: ['app-member'] },

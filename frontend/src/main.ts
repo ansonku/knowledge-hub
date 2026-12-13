@@ -64,6 +64,7 @@ const router = createRouter({
             { path: '', redirect: { name: 'app-taxonomy' } },
             { path: 'taxonomy/', name: 'app-taxonomy', component: () => import('./app/admin/TaxonomyPage.vue') },
             { path: 'links/', name: 'app-broken-links', component: () => import('./app/admin/BrokenLinksPage.vue') },
+            { path: 'comments/', name: 'app-comments', component: () => import('./app/admin/CommentsPage.vue') },
             { path: 'public/', name: 'app-public-overview', component: () => import('./app/admin/PublicOverviewPage.vue') },
             { path: 'system/', name: 'app-system', component: () => import('./app/admin/SystemPage.vue') },
             { path: 'site/', name: 'app-site-settings', component: () => import('./app/admin/SiteSettingsPage.vue') },

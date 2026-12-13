@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from comments.models import CommentSettings
 from users.lifecycle import audit
 from users.models import User
 from users.permissions import CanReadLibrary, IsAdmin, acts_as_admin
@@ -176,6 +177,7 @@ def document_detail(request, document_id):
         "preview_available": htmlrun.member_can_run(request, document),
         # P27b: whether the site lets admins run HTML at all, so the document settings can say so.
         "html_run_site_enabled": htmlrun.site_allows(),
+        "comments_site_enabled": CommentSettings.current().enabled,
     })
 
 

@@ -160,9 +160,13 @@ onMounted(async () => {
       </section>
 
       <div class="side">
-        <section v-if="workspace.lagging || (session.canEdit && workspace.trash) || workspace.uncategorized || brokenDocuments" aria-labelledby="attention-heading" class="panel">
+        <section v-if="workspace.lagging || (session.canEdit && workspace.trash) || workspace.uncategorized || brokenDocuments || attention.pendingComments" aria-labelledby="attention-heading" class="panel">
           <div class="panel-head"><h2 id="attention-heading">需要注意</h2></div>
           <div class="notices">
+            <RouterLink v-if="attention.pendingComments" :to="{ name: 'app-comments' }" class="notice warn">
+              <UiIcon name="comment" :size="18" />
+              <span><strong>{{ attention.pendingComments }} 則留言待審核</strong><small>核准後才會出現在公開站。</small></span>
+            </RouterLink>
             <RouterLink v-if="brokenDocuments" :to="{ name: 'app-broken-links' }" class="notice danger">
               <UiIcon name="link" :size="18" />
               <span><strong>{{ brokenDocuments }} 份文件有失效連結</strong><small>連到的文件、圖片或影片已經不在，可以逐一修正。</small></span>
