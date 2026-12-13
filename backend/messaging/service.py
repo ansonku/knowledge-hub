@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from comments.services import purge as purge_comments
 
-from . import config, linking, notify, uploads
+from . import comments, config, linking, notify, uploads
 from .channels.telegram import Client, TelegramError
 from .events import EVENTS
 from .models import MessengerState, Outbox, PendingPhoto, TelegramLink
@@ -249,15 +249,16 @@ class Messenger:
         """A press on one of the bot's buttons. Strangers' presses are counted like their messages."""
         person = callback.get("from") or {}
         chat = (callback.get("message") or {}).get("chat") or {}
-        try:
-            self.client.answer_callback(callback.get("id", ""))
-        except TelegramError:
-            pass
+        data = str(callback.get("data") or "")
         link = TelegramLink.objects.select_related("user").filter(telegram_user_id=person.get("id")).first()
         if link is None or not linking.is_linkable(link.user) or chat.get("type") != "private":
+            self.answer(callback)
             count_ignored(now)
             return
-        data = str(callback.get("data") or "")
+        if data.startswith("comment:"):
+            self.handle_comment(callback, link, data.removeprefix("comment:"))
+            return
+        self.answer(callback)
         if data == "album:search":
             uploads.wait_for(link, "album_search")
         elif data == "album:new":
@@ -267,6 +268,28 @@ class Messenger:
         elif data.startswith("layout:"):
             document_id, _, key = data.removeprefix("layout:").partition(":")
             uploads.set_layout(link, document_id, key)
+
+    def answer(self, callback, text=""):
+        """Telegram shows the button as busy until it is answered."""
+        try:
+            self.client.answer_callback(callback.get("id", ""), text)
+        except TelegramError:
+            pass
+
+    def handle_comment(self, callback, link, data):
+        """L4: 核准, 刪除 and 復原 under a message about a comment."""
+        message = callback.get("message") or {}
+        try:
+            text, edited, markup = comments.press(link.user, data, message.get("text") or "")
+        except Exception:
+            self.answer(callback, "無法完成操作，請到網站處理。")
+            raise
+        self.answer(callback, text)
+        if edited and message.get("message_id"):
+            try:
+                self.client.edit_message(link.chat_id, message["message_id"], edited, markup)
+            except TelegramError as failure:  # what was asked is done; only the message stays as it was
+                self.say(f"無法更新留言通知：{failure.description}")
 
     def stranger(self, sender, now=None):
         """Count it, answer once a day, store nothing it sent."""

@@ -13,6 +13,9 @@ from rest_framework.response import Response
 from documents import activity
 from documents.publication import published_articles
 from documents.services import active_documents
+from messaging import notify
+from messaging.comments import EVENT as TELEGRAM_EVENT
+from messaging.models import TelegramLink
 from users.lifecycle import audit
 from users.permissions import IsAdmin
 
@@ -207,6 +210,9 @@ def settings_payload(settings, user):
         # How this admin's comments are signed either way, for the two choices.
         "names": {choice: services.shown_member(user, CommentSettings(admin_name=choice), services.site_name())[0]
                   for choice in CommentSettings.AdminName.values},
+        # The same switch as on 系統 › 通知, and whether this admin would get anything.
+        "telegram_notify": notify.enabled(TELEGRAM_EVENT),
+        "telegram_linked": TelegramLink.objects.filter(user=user).exists(),
         "updated_at": settings.updated_at,
     }
 
@@ -223,6 +229,8 @@ def site_settings(request):
         settings = CommentSettings.objects.select_for_update().get(pk=1)
         payload = SettingsInput(settings, data=request.data, partial=True)
         payload.is_valid(raise_exception=True)
+        notices = NotifyInput(data=request.data)
+        notices.is_valid(raise_exception=True)
         changes = {}
         for field, value in payload.validated_data.items():
             old = getattr(settings, field)
@@ -234,7 +242,14 @@ def site_settings(request):
             settings.updated_at, settings.updated_by = timezone.now(), request.user
             settings.save()
             audit("comment_settings_updated", request.user, actor=request.user, comment_settings=changes)
+        wanted = notices.validated_data.get("telegram_notify")
+        if wanted is not None and wanted != notify.enabled(TELEGRAM_EVENT):
+            notify.switch(request.user, {TELEGRAM_EVENT: wanted})
     return Response(settings_payload(settings, request.user))
+
+
+class NotifyInput(serializers.Serializer):
+    telegram_notify = serializers.BooleanField(required=False)
 
 
 class SwitchInput(serializers.Serializer):

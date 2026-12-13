@@ -96,6 +96,14 @@ def publication_recorded(sender, instance, created, raw=False, **kwargs):
                       f"/app/docs/{instance.document_id}/", actor=instance.actor, link_text="開啟文件")
 
 
+@safe
+def comment_added(sender, instance, created, raw=False, **kwargs):
+    if not created or raw:
+        return
+    from .comments import added
+    added(instance)
+
+
 # ---- signing in -------------------------------------------------------------------------------------------
 @safe
 def login_failed(sender, credentials, request=None, **kwargs):
@@ -181,13 +189,21 @@ def check_backup_worker():
         notify.resolve_alert("backup_worker", "backup_worker_down", "backup 服務", "又開始回報了。", MAINTENANCE)
 
 
-CHECKS = [check_disk, check_backup_worker]
+@safe
+def check_comments():
+    from .comments import flush
+    flush()
+
+
+CHECKS = [check_disk, check_backup_worker, check_comments]
 
 
 def register():
+    from comments.models import Comment
     from documents.models import ArticlePublicationAudit, Document
     from users.models import AuditLog
     post_save.connect(audit_written, sender=AuditLog, dispatch_uid="messaging.audit")
     post_save.connect(document_saved, sender=Document, dispatch_uid="messaging.document")
     post_save.connect(publication_recorded, sender=ArticlePublicationAudit, dispatch_uid="messaging.publication")
+    post_save.connect(comment_added, sender=Comment, dispatch_uid="messaging.comment")
     user_login_failed.connect(login_failed, dispatch_uid="messaging.login_failed")

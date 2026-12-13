@@ -51,12 +51,17 @@ def record(name, actor, comments, visitors, **more):
 
 
 @transaction.atomic
-def act(action, ids, actor):
-    """Returns {changed, skipped, visitors, undo}. `ids` are comments, or visitors for "untrust" and "unblock"."""
+def act(action, ids, actor, *, waiting_only=False):
+    """Returns {changed, skipped, visitors, undo}. `ids` are comments, or visitors for "untrust" and "unblock".
+
+    With `waiting_only`, comments already published are left alone (a deletion takes those too otherwise)."""
     now, comments, changed = timezone.now(), [], []
     if action == "approve_trust" and CommentSettings.current().review != CommentSettings.Review.FIRST:
         action = "approve"  # trust has no say in the other settings, and must not wait there unseen
     if action in COMMENT_ACTIONS:
+        wanted = ids
+        if waiting_only:
+            ids = list(services.live(ids).filter(status=Comment.Status.PENDING).values_list("pk", flat=True))
         if action in ("approve", "approve_trust"):
             comments = services.approve(ids, actor, now=now)
         else:
@@ -70,6 +75,7 @@ def act(action, ids, actor):
             services.block([item["id"] for item in changed], now)
         done = len(comments)
     else:
+        wanted = ids
         field = "trusted_at" if action == "untrust" else "blocked_at"
         changed = before(item for item in lock_visitors(ids) if getattr(item, field))
         (services.untrust if action == "untrust" else services.unblock)([item["id"] for item in changed])
@@ -80,11 +86,16 @@ def act(action, ids, actor):
         undo = secrets.token_urlsafe(16)
         cache.set(undo_key(actor, undo), {
             "action": action, "at": stamp(now), "comments": [str(item.pk) for item in comments], "visitors": changed}, UNDO_SECONDS)
-    return {"changed": done, "skipped": len(set(ids)) - done, "visitors": len(changed), "undo": undo}
+    return {"changed": done, "skipped": len(set(wanted)) - done, "visitors": len(changed), "undo": undo}
 
 
 def undo_key(actor, code):
     return f"comments:undo:{actor.pk}:{code}"
+
+
+def undo_comments(code, actor):
+    """The comments an undo code of this admin is about."""
+    return (cache.get(undo_key(actor, code)) or {}).get("comments", [])
 
 
 @transaction.atomic

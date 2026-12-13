@@ -7,6 +7,7 @@ from django.test import Client, TransactionTestCase
 from django.utils import timezone
 
 from documents.models import Document, DocumentActivity, SiteSettings
+from messaging import notify
 from users.models import AuditLog, User
 
 from . import review, services
@@ -311,6 +312,14 @@ class SettingsTests(AdminFixture):
                      {"blocked_words": "字" * 51}, {"blocked_words": "\n".join(map(str, range(201)))}):
             self.assertEqual(self.put(**data).status_code, 400, data)
         self.assertFalse(AuditLog.objects.filter(action="comment_settings_updated").exists())
+
+    def test_the_telegram_switch_is_the_one_of_the_notifications_page(self):
+        data = self.client.get(f"{URL}settings/").json()
+        self.assertEqual((data["telegram_notify"], data["telegram_linked"]), (True, False))
+        self.assertFalse(self.put(telegram_notify=False).json()["telegram_notify"])
+        self.assertFalse(notify.enabled("comment_new"))
+        self.put(telegram_notify=False, per_day=30)  # no change, so nothing more in the audit log
+        self.assertEqual(AuditLog.objects.get(action="notifications_updated").metadata["changed"], {"comment_new": False})
 
 
 class SwitchTests(AdminFixture):

@@ -27,6 +27,7 @@ EVENTS = {event.key: event for event in [
     Event("admin_added", SECURITY, "有人被設成管理員", "包括首次設定精靈接手的管理員", True),
     Event("mfa_disabled", SECURITY, "有人關閉了雙因素驗證", "本人關閉或管理員重設", True),
     Event("login_failures", SECURITY, "登入連續失敗", "同一個帳號 10 分鐘內失敗 5 次", True),
+    Event("comment_new", CONTENT, "公開站有新留言", "暱稱、文章與留言內容；待審核的可以直接核准或刪除", True),
     Event("document_created", CONTENT, "有人新增了文件", "標題、集合與連結", False),
     Event("publication_changed", CONTENT, "公開文章上線或下線", "標題與公開網址", False),
     Event("member_activated", MEMBERS, "新成員啟用了帳號", "名稱與角色", False),

@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from users.lifecycle import audit
 from users.models import User
 
 from .events import EVENTS, PERSONAL, SERVICE
@@ -20,6 +21,21 @@ RECOVERED = "已恢復："
 def enabled(key):
     event = EVENTS[key]
     return bool(NotificationSettings.current().events.get(key, event.default))
+
+
+@transaction.atomic
+def switch(actor, events, include_own=None):
+    """Turn events on or off, from the notifications page or another page that shows one of the switches."""
+    row = NotificationSettings.objects.select_for_update().get_or_create(pk=1)[0]
+    before = {key: bool(row.events.get(key, event.default)) for key, event in EVENTS.items()}
+    row.events = {**row.events, **events}
+    if include_own is not None:
+        row.include_own = include_own
+    row.updated_at, row.updated_by = timezone.now(), actor
+    row.save()
+    after = {key: bool(row.events.get(key, event.default)) for key, event in EVENTS.items()}
+    changed = {key: after[key] for key in EVENTS if before[key] != after[key]}
+    audit("notifications_updated", actor, actor, changed=changed, include_own=row.include_own)
 
 
 def absolute(url):
@@ -47,17 +63,18 @@ def admin_links():
     return TelegramLink.objects.select_related("user").filter(user__is_active=True, user__role=User.Role.ADMIN)
 
 
-def queue(link_or_chat, event, title, body="", url="", link_text="開啟 Knowledge Hub", user=None, markup=None):
+def queue(link_or_chat, event, title, body="", url="", link_text="開啟 Knowledge Hub", user=None, markup=None,
+          summary=""):
     chat_id = link_or_chat.chat_id if isinstance(link_or_chat, TelegramLink) else link_or_chat
     if isinstance(link_or_chat, TelegramLink):
         user = link_or_chat.user
     return Outbox.objects.create(
-        user=user, chat_id=chat_id, event=event, summary=f"{title}{'：' + body if body else ''}"[:200],
+        user=user, chat_id=chat_id, event=event, summary=(summary or f"{title}{'：' + body if body else ''}")[:200],
         text=render(title, body, url, link_text), next_attempt_at=timezone.now(), markup=markup,
     )
 
 
-def notify(key, title, body="", url="", actor=None, link_text="開啟 Knowledge Hub"):
+def notify(key, title, body="", url="", actor=None, link_text="開啟 Knowledge Hub", markup=None, summary=""):
     """Queue an event for every linked admin, if its switch is on. Returns how many were queued."""
     event = EVENTS[key]
     if not enabled(key):
@@ -65,7 +82,7 @@ def notify(key, title, body="", url="", actor=None, link_text="開啟 Knowledge 
     links = admin_links()
     if event.category in PERSONAL and actor is not None and not NotificationSettings.current().include_own:
         links = links.exclude(user=actor)
-    return len([queue(link, key, title, body, url, link_text) for link in links])
+    return len([queue(link, key, title, body, url, link_text, markup=markup, summary=summary) for link in links])
 
 
 def send_test(user):
