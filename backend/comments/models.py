@@ -90,3 +90,13 @@ class Comment(models.Model):
             models.CheckConstraint(condition=Q(user=None) | Q(visitor=None), name="comment_one_author"),
             models.CheckConstraint(condition=Q(reply_to=None) | Q(parent__isnull=False), name="comment_reply_in_thread"),
         ]
+
+
+class BlockedCount(models.Model):
+    """How many comments were turned away automatically, per hour and reason. Nothing about what or who."""
+    hour = models.DateTimeField()
+    reason = models.CharField(max_length=16)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["hour", "reason"], name="comment_blocked_hour_reason")]

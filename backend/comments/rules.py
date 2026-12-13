@@ -35,6 +35,15 @@ LINK = re.compile(
 )
 
 
+class Refused(ValidationError):
+    """Turned away as likely spam: counted under `reason` (BlockedCount), unlike an ordinary mistake."""
+
+    def __init__(self, detail, reason, status_code=400):
+        super().__init__(detail)
+        self.reason = reason
+        self.status_code = status_code
+
+
 def fold(text):
     """For comparing only: full-width to half-width, no capitals, nothing invisible."""
     text = unicodedata.normalize("NFKC", text).translate(REMOVED).casefold()
@@ -89,9 +98,9 @@ def blocked_words(settings):
 def check_words(settings, text, name):
     words = blocked_words(settings)
     if any(word in fold(text) for word in words):
-        raise ValidationError({"text": WORD_REFUSED})
+        raise Refused({"text": WORD_REFUSED}, "words")
     if any(word in fold(name) for word in words):
-        raise ValidationError({"name": NAME_REFUSED})
+        raise Refused({"name": NAME_REFUSED}, "words")
 
 
 def count_links(text):

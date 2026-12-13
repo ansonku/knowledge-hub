@@ -128,6 +128,8 @@ CACHES = {"default": {
     "BACKEND": "django.core.cache.backends.db.DatabaseCache",
     "LOCATION": "hub_security_cache",
     "KEY_FUNCTION": "users.security.cache_key",
+    # The default of 300 would drop rate limits still in force once enough visitors have an entry.
+    "OPTIONS": {"MAX_ENTRIES": 20000},
 }}
 PUBLIC_ORIGIN = os.getenv("PUBLIC_ORIGIN", "http://localhost:18080").rstrip("/")
 if PUBLIC_ORIGIN.startswith("https://"):

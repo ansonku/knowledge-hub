@@ -48,7 +48,7 @@ class TextRuleTests(SimpleTestCase):
         self.assertNotEqual(rules.text_hash("a"), rules.text_hash("b"))
 
 
-class CommentFixture(TestCase):
+class Fixture:
     """A published article, comments switched on, an Admin, an Editor and a visitor."""
 
     def setUp(self):
@@ -88,6 +88,10 @@ class CommentFixture(TestCase):
         self.assertIn(field, caught.exception.detail)
         if message:
             self.assertEqual(str(caught.exception.detail[field]), message)
+
+
+class CommentFixture(Fixture, TestCase):
+    pass
 
 
 class AddTests(CommentFixture):

@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from backups import api as backups_api
+from comments import api as comments_api
 from faces import api as faces_api, people_api
 from messaging import api as messaging_api
 from backups import setup_restore
@@ -60,6 +61,9 @@ urlpatterns = [
     path("api/admin/site/", backups_api.site, name="site_admin"),
     path("api/admin/site/reset", backups_api.reset, name="site_reset"),
     path("api/admin/backups/<str:name>/", backups_api.backup, name="backup"),
+    path("api/public/articles/<uuid:document_id>/comments/", comments_api.comments, name="comments"),
+    path("api/public/articles/<uuid:document_id>/comments/token/", comments_api.token, name="comments_token"),
+    path("api/public/comments/<uuid:comment_id>/", comments_api.own_comment, name="own_comment"),
     path("articles/", public_site_page),
     path("articles/<uuid:document_id>/", public_article_page),
     path("", include("users.urls")),

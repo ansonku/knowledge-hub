@@ -15,11 +15,12 @@ from documents.publication import published_articles
 from users.models import User
 
 from . import rules
-from .models import Comment, CommentSettings, Visitor
+from .models import BlockedCount, Comment, CommentSettings, Visitor
 
 # A deleted comment can be brought back until then; afterwards its content is gone.
 PURGE_AFTER = timedelta(hours=24)
 FORGET_VISITOR_AFTER = timedelta(days=90)
+KEEP_COUNTS = timedelta(days=30)
 CLOSED = "這裡目前不能留言。"
 REFUSED = "無法送出，請重新整理後再試。"
 REPLY_GONE = "要回覆的留言已經不在了，請重新整理。"
@@ -27,7 +28,7 @@ REPLY_GONE = "要回覆的留言已經不在了，請重新整理。"
 
 # ---- visitors ---------------------------------------------------------------------------------------------
 def hash_token(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256(token.encode(errors="replace")).hexdigest()
 
 
 def new_visitor(now=None):
@@ -45,9 +46,12 @@ def shown_author(comment, settings, site_name):
     """(name, badge) for the public site; badge is "admin", "member" or "".
 
     Never falls back to a username: that is what a member signs in with."""
-    user = comment.user
-    if user is None:
+    if comment.user is None:
         return (comment.visitor_name, "") if comment.visitor_id else ("成員", "member")
+    return shown_member(comment.user, settings, site_name)
+
+
+def shown_member(user, settings, site_name):
     if user.role == User.Role.ADMIN:
         if settings.admin_name == CommentSettings.AdminName.SITE:
             return site_name, "admin"
@@ -112,12 +116,12 @@ def add_comment(document_id, text, *, user=None, visitor=None, name="", reply_to
     if visitor is not None:
         visitor = Visitor.objects.select_for_update().get(pk=visitor.pk)
         if visitor.blocked_at:
-            raise ValidationError({"detail": REFUSED})
+            raise rules.Refused({"detail": REFUSED}, "blocked")
         name = rules.clean_name(name)
         rules.check_visitor_name(name)
         rules.check_words(settings, text, name)
         if links > rules.MAX_LINKS:
-            raise ValidationError({"text": f"留言最多只能放 {rules.MAX_LINKS} 個網址。"})
+            raise rules.Refused({"text": f"留言最多只能放 {rules.MAX_LINKS} 個網址。"}, "links")
         pending = needs_review(settings, visitor, bool(links))
     comment = Comment.objects.create(
         document=document, parent=parent, reply_to=answered, user=user, visitor=visitor,
@@ -150,11 +154,13 @@ def approve(ids, actor, *, trust=False, now=None):
 
 
 @transaction.atomic
-def delete(ids, actor=None, *, visitor=None, now=None):
-    """Hide comments at once (purge() clears them later). With `visitor`, only that visitor's own."""
+def delete(ids, actor=None, *, visitor=None, author=None, now=None):
+    """Hide comments at once (purge() clears them later). With `visitor` or `author`, only that person's own."""
     comments = live(ids)
     if visitor is not None:
         comments = comments.filter(visitor=visitor)
+    if author is not None:
+        comments = comments.filter(user=author)
     comments = list(comments)
     Comment.objects.filter(pk__in=[comment.pk for comment in comments]).update(deleted_at=now or timezone.now(), deleted_by=actor)
     return comments
@@ -207,4 +213,5 @@ def purge(now=None):
     cleared = sum(purge_thread(root, before) for root in sorted({parent or pk for parent, pk in rows}))
     Visitor.objects.filter(
         comments=None, trusted_at=None, blocked_at=None, last_seen_at__lt=now - FORGET_VISITOR_AFTER).delete()
+    BlockedCount.objects.filter(hour__lt=now - KEEP_COUNTS).delete()
     return cleared
