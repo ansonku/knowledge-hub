@@ -9,6 +9,7 @@ import type { GalleryLayout } from '../gallery'
 import { jumpToHeading } from '../headings'
 import OutlineNav from '../OutlineNav.vue'
 import AlbumThumb from './AlbumThumb.vue'
+import CommentSection from './CommentSection.vue'
 import SearchHighlightBar from '../SearchHighlightBar.vue'
 import { useSearchHighlight } from '../searchHighlight'
 import { searchTerms } from '../searchTerms'
@@ -261,6 +262,7 @@ async function copyLink() {
               </span>
             </RouterLink>
           </nav>
+          <CommentSection v-if="!member" :key="id" :document-id="id" :album="article.presentation === 'gallery'" />
         </article>
 
         <aside v-if="headings.length" class="toc">

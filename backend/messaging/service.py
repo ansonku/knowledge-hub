@@ -8,6 +8,8 @@ from datetime import timedelta
 from django.db import OperationalError, close_old_connections, connections, transaction
 from django.utils import timezone
 
+from comments.services import purge as purge_comments
+
 from . import config, linking, notify, uploads
 from .channels.telegram import Client, TelegramError
 from .events import EVENTS
@@ -294,6 +296,7 @@ class Messenger:
         notify.prune(now)
         linking.prune_codes(now)
         uploads.prune(now)
+        purge_comments(now)
         self.strangers = {key: value for key, value in self.strangers.items()
                           if value["replied"] and now - value["replied"] < STRANGER_REPLY_EVERY}
 
