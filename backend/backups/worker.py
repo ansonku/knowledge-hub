@@ -9,8 +9,8 @@ from django.utils import timezone
 
 from users.lifecycle import audit
 
-from . import engine, storage
-from .models import BackupJob, BackupState
+from . import engine, schedule, storage
+from .models import BackupJob, BackupState, Source
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ def execute(job, wait=True, say=lambda text: None, protect=()):
             say("等待其他備份、刪除或還原完成…")
         with storage.exclusive(wait=wait):
             if job.kind == BackupJob.Kind.CREATE:
-                storage.create(job.source, actor_name(job.requested_by) or "start.sh", progress,
+                storage.create(job.source, actor_name(job.requested_by) or ("" if job.source == Source.SCHEDULE else "start.sh"), progress,
                                named=lambda name: record(job, name=name), protect=protect)
             else:
                 storage.remove(job.name)
@@ -155,6 +155,7 @@ def recover():
                 record(job, status=BackupJob.Status.DONE, step=BackupJob.Step.FINISH, finished_at=timezone.now())
             else:
                 record(job, status=BackupJob.Status.FAILED, error=INTERRUPTED, finished_at=timezone.now())
+            schedule.finished(job)
         storage.refresh()
 
 
@@ -179,10 +180,15 @@ def run_forever(say=print):
         if time.monotonic() - beat >= HEARTBEAT_SECONDS:
             heartbeat()
             beat = time.monotonic()
+        try:
+            schedule.tick(say)
+        except Exception:  # noqa: BLE001 - the jobs people ask for go on
+            logger.exception("The backup schedule could not be checked.")
         job = claim()
         if job is None:
             time.sleep(POLL_SECONDS)
             continue
         say(f"開始工作 {job.pk}（{job.kind}）")
         execute(job)
+        schedule.finished(job)
         say(f"工作 {job.pk}：{job.status} {job.name} {job.error}".rstrip())

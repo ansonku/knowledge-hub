@@ -81,6 +81,7 @@ messenger 服務（新）                                 ↓
 | 系統 | 備份失敗 | 開 | backup 服務的工作失敗時（建立；刪除失敗不算） |
 | 系統 | 硬碟剩餘空間不足 | 開 | messenger 每 10 分鐘檢查：剩餘空間低於 `UPLOAD_MIN_FREE_BYTES` 的兩倍 |
 | 系統 | backup 服務停止回應 | 開 | messenger 每分鐘檢查 `BackupState.worker_seen_at`，超過兩分鐘沒回報（和管理中心的警示同一個標準） |
+| 系統 | 太久沒有成功備份 | 開 | messenger 每分鐘檢查：自動備份已開啟，超過兩個週期沒有成功（M7b） |
 | 系統 | 備份完成 | 關 | backup 服務的建立工作完成時 |
 | 系統 | 還原或重設網站完成 | 關 | `state/last-operation.json` 出現新的結果時（含失敗與自動換回） |
 | 安全 | 有人被設成管理員 | 開 | `role_changed` 改成 Admin、`admin_bootstrapped`、`setup_takeover` |

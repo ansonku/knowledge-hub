@@ -16,15 +16,17 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
 from rest_framework.response import Response
 
+from users.lifecycle import audit
 from users.permissions import IsAdmin
 
 from . import state
-from .models import BackupJob, BackupRecord, BackupState, Source
+from .models import BackupJob, BackupRecord, BackupSchedule, BackupState, Source
+from .schedule import overdue
 from .storage import KEEP
 
 # The service writes a heartbeat every 15 seconds.
@@ -51,6 +53,7 @@ def health():
         "last_failed": last.error if last and last.status == BackupJob.Status.FAILED else None,
         # Only once it has been seen: before the first start there is nothing to warn about yet.
         "worker_stopped": bool(state.worker_seen_at) and not worker_online(state),
+        "overdue": overdue(BackupSchedule.current()),
     }
 
 
@@ -60,7 +63,7 @@ def person(user):
 
 def job_data(job):
     return {
-        "id": job.pk, "kind": job.kind, "status": job.status, "step": job.step, "name": job.name, "error": job.error,
+        "id": job.pk, "kind": job.kind, "source": job.source, "status": job.status, "step": job.step, "name": job.name, "error": job.error,
         "requested_by": person(job.requested_by), "created_at": job.created_at, "finished_at": job.finished_at,
     }
 
@@ -94,6 +97,16 @@ def overview():
         "keep": {"full": KEEP["full"], "pre_restore": KEEP["pre-restore"], "pre_reset": KEEP["pre-reset"]},
         "revision": settings.HUB_REVISION[:7],
         "last_operation": last_operation(),
+        "schedule": schedule_data(BackupSchedule.current()),
+    }
+
+
+def schedule_data(row):
+    return {
+        "enabled": row.enabled, "every": row.every, "weekday": row.weekday, "day": row.day, "time": f"{row.time:%H:%M}",
+        "keep": row.keep,
+        "next_run_at": row.next_run_at if row.enabled else None, "utc_offset_minutes": row.utc_offset_minutes,
+        "last_run_at": row.last_run_at, "last_outcome": row.last_outcome, "last_name": row.last_name, "retry_at": row.retry_at,
     }
 
 
@@ -149,6 +162,46 @@ def failure(request, job_id):
     """Dismiss a failed backup from the list (nothing of it is on disk)."""
     job = get_object_or_404(BackupJob, pk=job_id, kind=BackupJob.Kind.CREATE, status=BackupJob.Status.FAILED)
     job.delete()
+    return Response(overview())
+
+
+class ScheduleInput(serializers.ModelSerializer):
+    time = serializers.TimeField(format="%H:%M", input_formats=["%H:%M"])
+
+    class Meta:
+        model = BackupSchedule
+        fields = ["enabled", "every", "weekday", "day", "time", "keep"]
+
+
+@never_cache
+@api_view(["PUT"])
+@permission_classes([IsAdmin])
+@transaction.atomic
+def schedule(request):
+    BackupSchedule.current()
+    row = BackupSchedule.objects.select_for_update().get(pk=1)
+    payload = ScheduleInput(row, data=request.data, partial=True)
+    payload.is_valid(raise_exception=True)
+    before = ScheduleInput(row).data
+    for field, value in payload.validated_data.items():
+        setattr(row, field, value)
+    after = ScheduleInput(row).data
+    changes = {field: {"from": before[field], "to": after[field]} for field in after if before[field] != after[field]}
+    if changes:
+        now = timezone.now()
+        if "keep" in changes:
+            extra = [record.name for record in sorted(
+                BackupRecord.objects.filter(source=Source.SCHEDULE, imported_at=None), key=lambda r: r.name[-15:], reverse=True)][row.keep:]
+            if extra and request.data.get("confirm_prune") != extra:
+                return Response({"detail": f"會刪除 {len(extra)} 份較舊的自動備份，請先確認。", "prune": extra}, status=409)
+            row.prune_now = bool(extra)
+        row.updated_at, row.updated_by = now, request.user
+        if changes.keys() - {"keep"}:
+            # Counted from now, so a change never sets off a backup for a time already past.
+            row.handled_until, row.next_run_at, row.retries, row.retry_at = now, None, 0, None
+            row.last_ok_at = now
+        row.save()
+        audit("backup_schedule_updated", request.user, actor=request.user, backup_schedule=changes)
     return Response(overview())
 
 

@@ -34,6 +34,7 @@ urlpatterns = [
     path("api/admin/getting-started/", onboarding.getting_started, name="getting_started"),
     path("api/admin/system/maintenance/", run_maintenance, name="run_maintenance"),
     path("api/admin/backups/", backups_api.backups, name="backups"),
+    path("api/admin/backups/schedule/", backups_api.schedule),
     path("api/admin/faces/", faces_api.faces_settings, name="faces_settings"),
     path("api/admin/faces/download/", faces_api.download, name="faces_download"),
     path("api/admin/faces/reprocess/", faces_api.reprocess, name="faces_reprocess"),

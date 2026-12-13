@@ -63,6 +63,7 @@ const auditLabels: Record<string, string> = {
   maintenance_run: '執行系統維護',
   backup_create: '建立備份',
   backup_create_failed: '備份失敗',
+  backup_schedule_updated: '更改自動備份',
   backup_delete: '刪除備份',
   backup_delete_failed: '刪除備份失敗',
   site_restore: '從管理中心還原網站',

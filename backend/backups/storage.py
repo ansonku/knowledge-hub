@@ -40,10 +40,12 @@ from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
-from .models import BackupRecord, BackupState, Source
+from .fingerprint import fingerprint
+from .models import BackupRecord, BackupSchedule, BackupState, Source
 
 NAME = re.compile(r"^(full|pre-restore|pre-reset)-\d{8}-\d{6}$")
-KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore", Source.PRE_RESET: "pre-reset"}
+KINDS = {Source.ADMIN: "full", Source.COMMAND: "full", Source.PRE_RESTORE: "pre-restore", Source.PRE_RESET: "pre-reset",
+         Source.SCHEDULE: "full"}
 KEEP = {"full": 7, "pre-restore": 3, "pre-reset": 3}
 # Not part of a backup: uploads still being checked, and the first-run setup code.
 SKIPPED = {"staging", "setup-code.txt"}
@@ -51,6 +53,8 @@ MANIFEST = "manifest.json"
 # Written by `backup adopt` next to the manifest, which stays as it was made: {"imported_at", "file"}.
 IMPORTED = "imported.json"
 DUMP = "db.sql.gz"
+# Their rows stay out of the dump: sign-ins still in force and rate limits. A restore signs everybody out anyway.
+EMPTIED = ("django_session", "hub_security_cache")
 FORMAT = 1
 
 
@@ -136,7 +140,8 @@ def check_space():
 def dump_database(target):
     """pg_dump the database Django is connected to (in tests, the test database) into a gzip file."""
     db = connection.settings_dict
-    command = ["pg_dump", "--no-owner", "-h", db["HOST"] or "localhost", "-U", db["USER"], "-d", db["NAME"]]
+    command = ["pg_dump", "--no-owner", "-h", db["HOST"] or "localhost", "-U", db["USER"], "-d", db["NAME"],
+               *(f"--exclude-table-data=public.{table}" for table in EMPTIED)]
     if db.get("PORT"):
         command += ["-p", str(db["PORT"])]
     env = {**os.environ, "PGPASSWORD": db["PASSWORD"] or ""}
@@ -224,6 +229,8 @@ def create(source, actor="", progress=lambda step: None, named=lambda name: None
     try:
         progress("dump")
         migrations = applied_migrations()
+        # Before the dump: whatever changes meanwhile counts as a change next time.
+        contents = fingerprint()
         dump_database(part / DUMP)
         progress("snapshot")
         files, size, mode = snapshot(documents(), part / "documents")
@@ -241,13 +248,14 @@ def create(source, actor="", progress=lambda step: None, named=lambda name: None
             "database": {"file": DUMP, "bytes": (part / DUMP).stat().st_size, "sha256": sha256(part / DUMP)},
             "documents": {"files": files, "bytes": size, "mode": mode},
             "counts": counts(),
+            "fingerprint": contents,
         }
         (part / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         part.rename(root() / name)
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
-    prune(kind, protect)
+    prune(kind, protect, automatic=source == Source.SCHEDULE)
     return name
 
 
@@ -261,11 +269,17 @@ def backups(kind=None):
     return sorted(found, key=lambda name: name[-15:], reverse=True)  # by the time stamp at the end
 
 
-def prune(kind, protect=()):
-    """Drop the oldest beyond KEEP. Imported backups are neither counted nor dropped: an older one brought in
-    from elsewhere would otherwise be the first to go at the next backup."""
-    kept = [name for name in backups(kind) if name not in protect and read_imported(root() / name) is None]
-    for name in kept[KEEP[kind]:]:
+def is_automatic(name):
+    return (read_manifest(root() / name) or {}).get("source") == Source.SCHEDULE
+
+
+def prune(kind, protect=(), automatic=False):
+    """Drop the oldest beyond what is kept: KEEP, or for those the schedule made its own number. The two are
+    counted apart, so that neither pushes out the other. Imported backups are neither counted nor dropped: an older
+    one brought in from elsewhere would otherwise be the first to go at the next backup."""
+    kept = [name for name in backups(kind) if name not in protect and read_imported(root() / name) is None
+            and is_automatic(name) == automatic]
+    for name in kept[BackupSchedule.current().keep if automatic else KEEP[kind]:]:
         remove(name)
 
 

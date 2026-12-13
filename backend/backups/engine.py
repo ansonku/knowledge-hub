@@ -25,7 +25,7 @@ from django.db import connection
 from django.utils import timezone
 
 from . import state, storage
-from .models import BackupJob, BackupState, Source
+from .models import BackupJob, BackupSchedule, BackupState, Source
 
 MOUNTED = {"videos"}  # folders under documents/ that another container mounts by themselves
 PRE = {"restore": Source.PRE_RESTORE, "reset": Source.PRE_RESET}
@@ -83,6 +83,9 @@ def after_database():
     call_command("prepare_video_storage", stdout=io.StringIO())
     settle_jobs()
     storage.refresh()
+    # The restored schedule is of backup time: what came due since then is past.
+    BackupSchedule.objects.filter(pk=1).update(
+        handled_until=None, next_run_at=None, retries=0, retry_at=None, prune_now=False, last_ok_at=timezone.now())
     # The restored state row says when the service was seen at backup time; it is here now.
     BackupState.objects.filter(pk=1).update(worker_seen_at=timezone.now())
 

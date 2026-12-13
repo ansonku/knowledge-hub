@@ -190,12 +190,24 @@ def check_backup_worker():
 
 
 @safe
+def check_backup_schedule():
+    from backups.models import BackupSchedule
+    from backups.schedule import overdue
+    row = BackupSchedule.current()
+    if overdue(row):
+        notify.raise_alert("backup_overdue", "backup_overdue", "太久沒有成功備份",
+                           "自動備份已經超過兩個週期沒有成功。", MAINTENANCE)
+    else:
+        notify.resolve_alert("backup_overdue", "backup_overdue", "自動備份", "又正常了。", MAINTENANCE)
+
+
+@safe
 def check_comments():
     from .comments import flush
     flush()
 
 
-CHECKS = [check_disk, check_backup_worker, check_comments]
+CHECKS = [check_disk, check_backup_worker, check_backup_schedule, check_comments]
 
 
 def register():

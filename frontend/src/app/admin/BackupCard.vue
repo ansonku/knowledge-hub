@@ -13,6 +13,7 @@ import { useAttention } from '../../stores/attention'
 import UiIcon from '../components/UiIcon.vue'
 import { longDateTime, shortDate } from '../types'
 import { backupTime, EXPORT_FOLDER, exportCommand, restoreCommand, sourceLabels, steps, followOperation, lastFinished, type Backup, type BackupJob, type BackupOverview, type SiteInfo } from './backups'
+import BackupScheduleForm from './BackupScheduleForm.vue'
 import IdentityField from './IdentityField.vue'
 import LastOperation from './LastOperation.vue'
 import { bytes } from './system'
@@ -46,6 +47,8 @@ function show(overview: BackupOverview) {
     timer = window.setTimeout(load, POLL_MS)
     return
   }
+  // The backup service works out the next time a moment after a change.
+  if (overview.schedule.enabled && !overview.schedule.next_run_at && overview.state.worker_online) timer = window.setTimeout(load, POLL_MS)
   const ended = overview.last_job
   if (watchedJob !== undefined && ended?.id === watchedJob) {
     const made = ended.kind === 'create'
@@ -87,7 +90,8 @@ const busy = computed(() => Boolean(job.value))
 const offline = computed(() => data.value ? !data.value.state.worker_online : false)
 // Imported backups sit outside the retention counts (start.sh backup-import).
 const kept = computed(() => data.value?.backups.filter(row => !row.imported) ?? [])
-const full = computed(() => kept.value.filter(row => row.kind === 'full'))
+const automatic = computed(() => kept.value.filter(row => row.source === 'schedule'))
+const manual = computed(() => kept.value.filter(row => row.kind === 'full' && row.source !== 'schedule'))
 const preRestore = computed(() => kept.value.filter(row => row.kind === 'pre-restore'))
 const preReset = computed(() => kept.value.filter(row => row.kind === 'pre-reset'))
 const imported = computed(() => data.value?.backups.filter(row => row.imported) ?? [])
@@ -218,7 +222,7 @@ async function copyCommand(which: 'restore' | 'export') {
           <span class="stat-label">最近一次備份<template v-if="latest">・{{ shortDate(latest.created_at) }}</template></span>
         </li>
         <li class="stat">
-          <span class="stat-value">{{ full.length }} / {{ data.keep.full }}</span>
+          <span class="stat-value"><span class="count">{{ manual.length }} / {{ data.keep.full }}<small v-if="data.schedule.enabled || automatic.length">手動</small></span><span v-if="data.schedule.enabled || automatic.length" class="count">{{ automatic.length }} / {{ data.schedule.keep }}<small>自動</small></span></span>
           <span class="stat-label">份數，超過時自動刪除最舊的<template v-if="preRestore.length">；另有 {{ preRestore.length }} 份還原前備份</template><template v-if="preReset.length">、{{ preReset.length }} 份重設前備份</template><template v-if="imported.length">{{ preRestore.length || preReset.length ? '、' : '；另有 ' }}{{ imported.length }} 份匯入（不自動刪除）</template></span>
         </li>
         <li class="stat">
@@ -231,11 +235,13 @@ async function copyCommand(which: 'restore' | 'export') {
         </li>
       </ul>
 
+      <BackupScheduleForm :schedule="data.schedule" :offline="offline" @saved="show" />
+
       <div v-if="job" class="progress" role="status">
         <div class="progress-head">
           <strong v-if="job.kind === 'create'">正在備份{{ job.name ? ` ${job.name}` : '' }}</strong>
           <strong v-else>正在刪除 {{ job.name }}</strong>
-          <span>{{ job.requested_by ?? '指令' }} 建立・可以離開這頁，工作會繼續</span>
+          <span>{{ job.requested_by ?? (job.source === 'schedule' ? '自動備份' : '指令') }} 建立・可以離開這頁，工作會繼續</span>
         </div>
         <ol v-if="job.kind === 'create'" class="steps">
           <li v-for="(step, index) in steps" :key="step.key" :class="{ done: index < stepIndex, now: index === stepIndex }">
@@ -296,7 +302,7 @@ async function copyCommand(which: 'restore' | 'export') {
                   <code v-if="row.failure.name" class="name">{{ row.failure.name }}</code>
                 </td>
                 <td>
-                  <span class="source">管理中心</span>
+                  <span class="source">{{ sourceLabels[row.failure.source] ?? row.failure.source }}</span>
                   <span v-if="row.failure.requested_by" class="sub">{{ row.failure.requested_by }}</span>
                 </td>
                 <td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
@@ -408,6 +414,8 @@ async function copyCommand(which: 'restore' | 'export') {
 .head :deep(.p-button) { gap: var(--ui-space-2); }
 .stats { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
 .stat { grid-template-columns: 1fr; grid-template-areas: "value" "label"; }
+.count { display: inline-block; margin-right: .75rem; white-space: nowrap; }
+.count small { margin-left: .25rem; color: var(--ui-text-muted); font-size: var(--ui-text-sm); font-weight: 500; }
 .progress { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid var(--ui-accent); border-radius: var(--ui-radius-md);
   background: var(--ui-accent-soft); color: var(--ui-accent-on-soft); font-size: var(--ui-text-sm); }
 .progress-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-space-2); }
