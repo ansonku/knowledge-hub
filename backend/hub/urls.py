@@ -1,7 +1,7 @@
 from django.urls import include, path
 
 from backups import api as backups_api
-from comments import api as comments_api
+from comments import admin_api as comments_admin, api as comments_api
 from faces import api as faces_api, people_api
 from messaging import api as messaging_api
 from backups import setup_restore
@@ -64,6 +64,13 @@ urlpatterns = [
     path("api/public/articles/<uuid:document_id>/comments/", comments_api.comments, name="comments"),
     path("api/public/articles/<uuid:document_id>/comments/token/", comments_api.token, name="comments_token"),
     path("api/public/comments/<uuid:comment_id>/", comments_api.own_comment, name="own_comment"),
+    path("api/admin/comments/", comments_admin.comment_list, name="comments_admin"),
+    path("api/admin/comments/summary/", comments_admin.summary, name="comments_summary"),
+    path("api/admin/comments/actions/", comments_admin.actions, name="comments_actions"),
+    path("api/admin/comments/undo/", comments_admin.undo, name="comments_undo"),
+    path("api/admin/comments/settings/", comments_admin.site_settings, name="comments_settings"),
+    path("api/admin/comments/<uuid:comment_id>/reply/", comments_admin.reply, name="comments_reply"),
+    path("api/documents/<uuid:document_id>/comments-enabled/", comments_admin.document_switch, name="comments_enabled"),
     path("articles/", public_site_page),
     path("articles/<uuid:document_id>/", public_article_page),
     path("", include("users.urls")),
