@@ -76,6 +76,8 @@ const SETTINGS: { label: string; page: string; hash: string; keywords: string }[
   { label: '站名與介紹', page: 'app-site-settings', hash: '#site', keywords: '站台設定 站名 介紹 名稱 site name' },
   { label: '公開站用詞', page: 'app-site-settings', hash: '#wording', keywords: '用詞 文章 相簿 小標 公開知識庫 wording album' },
   { label: '公告橫幅', page: 'app-site-settings', hash: '#notice', keywords: '公告 橫幅 notice banner' },
+  { label: '留言開關與審核方式', page: 'app-site-settings', hash: '#comments', keywords: '留言 開關 審核 comment' },
+  { label: '防垃圾留言', page: 'app-site-settings', hash: '#comment-spam', keywords: '留言 垃圾 封鎖詞 上限 spam' },
   { label: '相簿與燈箱', page: 'app-site-settings', hash: '#gallery', keywords: '相簿 燈箱 gallery lightbox 動畫' },
   { label: '立即執行維護', page: 'app-maintenance', hash: '#jobs', keywords: '維護 清理 索引 一致性 maintenance 備份 backup' },
   { label: '儲存空間', page: 'app-system', hash: '#storage', keywords: '儲存 空間 磁碟 storage disk' },

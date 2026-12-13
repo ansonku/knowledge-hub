@@ -37,6 +37,10 @@ const base = (documentId: string) => `/api/public/articles/${encodeURIComponent(
 export const fetchComments = (documentId: string, page = 1) => api<CommentPage | { enabled: false }>(`${base(documentId)}?page=${page}`)
 export const deleteOwnComment = (id: string) => api(`/api/public/comments/${encodeURIComponent(id)}/`, 'DELETE')
 
+/** An admin's answer to a comment that waits: approves it and answers, or neither. */
+export const approveAndReply = (id: string, text: string) =>
+  api<SentComment & { approved: boolean }>(`/api/admin/comments/${encodeURIComponent(id)}/reply/`, 'POST', { text, trust: true })
+
 // ---- Sending ---------------------------------------------------------------------------------------------
 /** What a visitor's form is sent with: asked for when they start to write, good once, and not before a few seconds. */
 export class FormToken {

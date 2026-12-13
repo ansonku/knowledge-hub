@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import { commentTime, fullTime, type CommentRow } from './comments'
 import { markOf } from './public'
 
-defineProps<{ comment: CommentRow; canReply: boolean; busy: boolean }>()
-const emit = defineEmits<{ reply: []; delete: [] }>()
+defineProps<{ comment: CommentRow; canReply: boolean; busy: boolean; moderator: boolean }>()
+const emit = defineEmits<{ reply: []; delete: []; approve: []; moderate: [] }>()
 const confirming = ref(false)
 </script>
 
@@ -26,9 +26,16 @@ const confirming = ref(false)
         <button type="button" class="danger" :disabled="busy" @click="emit('delete')">刪除</button>
         <button type="button" :disabled="busy" @click="confirming = false">取消</button>
       </div>
-      <div v-else-if="(canReply && !comment.pending) || comment.mine" class="actions">
+      <div v-else-if="moderator && comment.pending" class="actions">
+        <button type="button" :disabled="busy" @click="emit('approve')">核准</button>
+        <button v-if="canReply" type="button" :disabled="busy" @click="emit('reply')">核准並回覆</button>
+        <button type="button" class="danger" :disabled="busy" @click="emit('moderate')">刪除</button>
+      </div>
+      <div v-else-if="(canReply && !comment.pending) || comment.mine || moderator" class="actions">
         <button v-if="canReply && !comment.pending" type="button" :aria-label="`回覆 ${comment.name}`" @click="emit('reply')">回覆</button>
         <button v-if="comment.mine" type="button" class="danger" @click="confirming = true">刪除我的留言</button>
+        <!-- An admin can undo this one, so it does not ask first. -->
+        <button v-else-if="moderator" type="button" class="danger" :aria-label="`刪除 ${comment.name} 的留言`" :disabled="busy" @click="emit('moderate')">刪除</button>
       </div>
     </div>
   </div>

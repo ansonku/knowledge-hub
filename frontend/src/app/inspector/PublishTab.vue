@@ -2,6 +2,7 @@
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import ToggleSwitch from 'primevue/toggleswitch'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
@@ -10,7 +11,7 @@ import { api } from '../../api'
 import type { DocumentDetails, PublicationStatus } from '../composables/useDocument'
 
 const props = defineProps<{ document: DocumentDetails; status?: PublicationStatus; error?: string }>()
-const emit = defineEmits<{ changed: [status: PublicationStatus | undefined] }>()
+const emit = defineEmits<{ changed: [status: PublicationStatus | undefined]; updated: [document: Partial<DocumentDetails>] }>()
 
 const confirm = useConfirm()
 const toast = useToast()
@@ -96,6 +97,25 @@ function withdraw() {
   })
 }
 
+// ---- Comments: at once, without publishing again or a new version ----
+const commentsBusy = ref(false)
+const commentsError = ref('')
+const noun = computed(() => props.document.presentation === 'gallery' ? '這本相簿' : '這篇文章')
+async function switchComments(value: boolean) {
+  commentsBusy.value = true
+  commentsError.value = ''
+  try {
+    const saved = await api<Pick<DocumentDetails, 'comments_enabled' | 'comments_site_enabled'>>(
+      `/api/documents/${encodeURIComponent(props.document.id)}/comments-enabled/`, 'PUT', { comments_enabled: value })
+    emit('updated', saved)
+    toast.add({ severity: 'success', summary: value ? '已開放留言' : '已關閉留言', life: 2500 })
+  } catch (cause) {
+    commentsError.value = cause instanceof Error ? cause.message : '無法更改。'
+  } finally {
+    commentsBusy.value = false
+  }
+}
+
 async function copyUrl() {
   try {
     await navigator.clipboard.writeText(publicUrl.value)
@@ -169,6 +189,16 @@ function comparePublished() {
         <Button :label="chosen ? `發布 v${chosen.number}…` : '發布…'" size="small" :loading="busy"
           :disabled="!chosen || (chosen.number === published?.version__number && !titleBehind)" @click="publish" />
       </div>
+      <section class="comments" aria-labelledby="comments-label">
+        <div v-if="document.comments_site_enabled" class="comments-row">
+          <label for="comments-enabled"><strong id="comments-label">{{ noun }}可以留言</strong>
+            <span>{{ document.comments_enabled ? '馬上生效，不用重新發布，也不會產生新版本。' : '不能再留新的留言，先前的留言仍會顯示。' }}</span></label>
+          <ToggleSwitch :model-value="document.comments_enabled" input-id="comments-enabled" :disabled="commentsBusy" @update:model-value="switchComments" />
+        </div>
+        <p v-else class="comments-off"><strong id="comments-label">留言</strong>
+          公開站留言目前是關閉的，可以到<RouterLink :to="{ name: 'app-site-settings', hash: '#comments' }">網站設定</RouterLink>開啟。</p>
+        <Message v-if="commentsError" severity="error" size="small">{{ commentsError }}</Message>
+      </section>
       <div v-if="published" class="danger">
         <span>下架後公開網址立即失效</span>
         <Button label="下架…" severity="danger" outlined size="small" :disabled="busy" @click="withdraw" />
@@ -195,6 +225,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .field label { font-weight: 600; }
 .buttons { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
 .buttons > * { flex: 1 1 auto; }
+.comments { display: grid; gap: var(--ui-space-2); padding-top: var(--ui-space-4); border-top: 1px solid var(--ui-border); }
+.comments-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-space-3); }
+.comments-row label { display: grid; gap: 2px; cursor: pointer; }
+.comments-row span, .comments-off { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); line-height: 1.6; }
+.comments-off strong { display: block; color: var(--ui-text); font-size: var(--ui-text-md); }
+.comments-off a { color: var(--ui-accent); font-weight: 600; }
 .danger { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); padding-top: var(--ui-space-4); border-top: 1px solid var(--ui-border); color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
 .views { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
 .views-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ui-space-2); }

@@ -10,6 +10,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
 import { useSession } from '../../stores/session'
 import UiIcon from '../components/UiIcon.vue'
+import CommentCards from './CommentCards.vue'
 import SecurityCard from './SecurityCard.vue'
 import { SPEED_FACTORS, useSite, type ContentKind, type GallerySettings, type NoticeLevel, type NoticeSettings, type ShownKind } from '../../stores/site'
 import { usePublicNav } from '../../site/public'
@@ -300,7 +301,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>網站設定</h1>
-        <p class="subtitle" aria-live="polite">站名與介紹、公開站用詞、公告橫幅、相簿與燈箱、卡片封面、帳號安全。會影響工作區、閱讀入口與公開站。</p>
+        <p class="subtitle" aria-live="polite">站名與介紹、公開站用詞、公告橫幅、相簿與燈箱、卡片封面、留言、帳號安全。會影響工作區、閱讀入口與公開站。</p>
       </div>
     </header>
 
@@ -491,6 +492,7 @@ onMounted(() => {
             </div>
           </form>
         </section>
+        <CommentCards />
         <SecurityCard />
     </div>
   </div>

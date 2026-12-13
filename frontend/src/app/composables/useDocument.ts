@@ -36,6 +36,9 @@ export type DocumentDetails = {
   /** P27: an admin's choice for HTML documents, and whether the site runs interactive ones at all. */
   html_mode: 'static' | 'interactive'
   html_run_site_enabled?: boolean
+  /** Whether the public page takes new comments, and whether the site has comments at all. */
+  comments_enabled?: boolean
+  comments_site_enabled?: boolean
   /** Viewer-specific and publication fields returned by GET only. */
   is_favorite?: boolean
   is_public?: boolean

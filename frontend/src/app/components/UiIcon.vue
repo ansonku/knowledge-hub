@@ -41,6 +41,7 @@ const paths = {
   chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
   info: 'M12 8h.01M11 12h1v5h1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
   enter: 'M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4',
+  comment: 'M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12M9 10.5h7M9 13.5h4',
   // Markdown editor toolbar
   bold: 'M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z',
   italic: 'M10 5h8M6 19h8M14 5l-4 14',

@@ -17,6 +17,8 @@ export const useAttention = defineStore('attention', () => {
   const messengerWarnings = ref(0)
   // F3: the faces service stopped, or the ai service cannot be reached or has no model.
   const aiWarnings = ref(0)
+  // Comments that wait for an admin. The review page and the article page keep it current after each action.
+  const pendingComments = ref(0)
   let loadedAt = 0
   let pending: Promise<void> | undefined
 
@@ -38,7 +40,10 @@ export const useAttention = defineStore('attention', () => {
           })
           .catch(() => undefined)
         : Promise.resolve()
-      await Promise.all([broken, system])
+      const comments = session.isAdmin
+        ? api<{ pending: number }>('/api/admin/comments/summary/').then(report => { pendingComments.value = report.pending }).catch(() => undefined)
+        : Promise.resolve()
+      await Promise.all([broken, system, comments])
       loadedAt = Date.now()
     })().finally(() => { pending = undefined })
     return pending
@@ -47,12 +52,15 @@ export const useAttention = defineStore('attention', () => {
   /** Marks for a page of the management area: a number, a dot, or nothing. */
   function markOf(page: string): number | 'dot' | undefined {
     if (page === 'app-broken-links' && brokenDocuments.value) return brokenDocuments.value
+    if (page === 'app-comments' && pendingComments.value) return pendingComments.value
     if (page === 'app-system' && systemWarnings.value) return 'dot'
     if (page === 'app-maintenance' && backupWarnings.value) return 'dot'
     if (page === 'app-notifications' && messengerWarnings.value) return 'dot'
     if (page === 'app-ai' && aiWarnings.value) return 'dot'
     return undefined
   }
-  const any = computed(() => brokenDocuments.value > 0 || systemWarnings.value > 0)
-  return { brokenDocuments, systemWarnings, backupWarnings, messengerWarnings, aiWarnings, load, markOf, any }
+  /** What a number means, for screen readers. */
+  const labelOf = (page: string) => page === 'app-comments' ? `${pendingComments.value} 則留言待審核` : `${brokenDocuments.value} 份文件有失效連結`
+  const any = computed(() => brokenDocuments.value > 0 || pendingComments.value > 0 || systemWarnings.value > 0)
+  return { brokenDocuments, systemWarnings, backupWarnings, messengerWarnings, aiWarnings, pendingComments, load, markOf, labelOf, any }
 })

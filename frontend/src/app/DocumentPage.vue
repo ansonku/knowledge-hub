@@ -838,7 +838,7 @@ onBeforeUnmount(() => {
           <LinksTab v-else-if="tab === 'links'" :document-id="file.id" :revision="`${file.current_version.id}-${file.updated_at}`" />
           <ActivityTab v-else-if="tab === 'activity'" :document-id="file.id" :revision="`${file.current_version.id}-${file.updated_at}`" />
           <PublishTab v-else :document="file" :status="publication" :error="publicationError"
-            @changed="status => { publication = status }" />
+            @updated="doc.applyMetadata" @changed="status => { publication = status }" />
         </div>
       </aside>
     </div>

@@ -4,9 +4,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CommentForm from './CommentForm.vue'
 import CommentItem from './CommentItem.vue'
+import { actionSummary, actOnComments, undoAction, undoSummary, type CommentAction } from '../app/admin/comments'
+import { useAttention } from '../stores/attention'
 import { deleteOwnComment, fetchComments, type CommentPage, type CommentRow, type CommentThread, type SentComment } from './comments'
 
-const props = defineProps<{ documentId: string; album: boolean }>()
+const props = defineProps<{ documentId: string; album: boolean; portal?: boolean }>()
+const attention = useAttention()
 const root = ref<HTMLElement>()
 const heading = ref<HTMLElement>()
 const page = ref<CommentPage>()
@@ -17,8 +20,8 @@ const loading = ref(false)
 const failed = ref(false)
 const busy = ref(false)
 /** The thread being answered and the comment in it. */
-const answering = ref<{ thread: string; id: string; name: string }>()
-const notice = ref<{ at: string; text: string; bad?: boolean }>()
+const answering = ref<{ thread: string; id: string; name: string; pending: boolean }>()
+const notice = ref<{ at: string; text: string; bad?: boolean; undo?: string | null }>()
 
 const shown = computed(() => page.value && (page.value.open || threads.value.length > 0))
 
@@ -42,6 +45,24 @@ async function load(next = 1) {
   }
 }
 
+/** After an admin changed something. The change is made even when reading it back fails. */
+const refresh = () => reload().catch(() => { failed.value = true })
+/** All the pages shown so far again. */
+async function reload() {
+  const count = Math.max(1, loadedPages.value)
+  const rows: CommentThread[] = []
+  for (let next = 1; next <= count; next++) {
+    const result = await fetchComments(props.documentId, next)
+    if (!result.enabled) { page.value = undefined; return }
+    rows.push(...result.threads.filter(thread => !rows.some(row => row.id === thread.id)))
+    page.value = result
+    total.value = result.total
+    loadedPages.value = next
+    if (!result.more) break
+  }
+  threads.value = rows
+}
+
 let observer: IntersectionObserver | undefined
 onMounted(async () => {
   if (window.location.hash === '#comments') {
@@ -61,15 +82,55 @@ onBeforeUnmount(() => observer?.disconnect())
 
 function answer(thread: string, comment: CommentRow) {
   notice.value = undefined
-  answering.value = { thread, id: comment.id, name: comment.name }
+  answering.value = { thread, id: comment.id, name: comment.name, pending: comment.pending }
 }
-function sent({ comment, parent }: SentComment) {
+async function sent({ comment, parent }: SentComment) {
+  if (answering.value?.pending) {
+    const { name } = answering.value
+    attention.pendingComments = Math.max(0, attention.pendingComments - 1)
+    await refresh()
+    answering.value = undefined
+    notice.value = { at: parent ?? '', text: `已核准「${name}」的留言，並公開你的回覆。` }
+    return
+  }
   if (parent) threads.value.find(thread => thread.id === parent)?.replies.push(comment)
   else threads.value.unshift({ ...comment, replies: [] })
   if (!comment.pending) total.value++
   const waiting = page.value?.review ? '已送出，管理員確認後就會公開。' : '留言含有網址，管理員確認後才會公開。'
   notice.value = { at: parent ?? '', text: comment.pending ? waiting : parent ? '回覆已公開。' : '留言已公開。' }
   answering.value = undefined
+}
+
+// ---- For admins ----
+async function moderate(action: CommentAction, comment: CommentRow) {
+  if (busy.value) return
+  busy.value = true
+  notice.value = undefined
+  if (answering.value?.id === comment.id) answering.value = undefined
+  try {
+    const result = await actOnComments(action, [comment.id])
+    attention.pendingComments = result.counts.pending
+    await refresh()
+    notice.value = { at: '', text: actionSummary(action, result, comment.name), undo: result.undo }
+  } catch (cause) {
+    notice.value = { at: '', text: cause instanceof Error ? cause.message : '無法完成操作。', bad: true }
+  } finally {
+    busy.value = false
+  }
+}
+async function undo(code: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const result = await undoAction(code)
+    attention.pendingComments = result.counts.pending
+    await refresh()
+    notice.value = { at: '', text: undoSummary(result) }
+  } catch (cause) {
+    notice.value = { at: '', text: cause instanceof Error ? cause.message : '無法復原。', bad: true }
+  } finally {
+    busy.value = false
+  }
 }
 
 async function remove(thread: CommentThread, comment: CommentRow) {
@@ -102,18 +163,22 @@ async function remove(thread: CommentThread, comment: CommentRow) {
 <template>
   <section id="comments" ref="root" class="comments" :class="{ shown }" :aria-labelledby="shown ? 'comments-title' : undefined">
     <template v-if="page && shown">
-      <h2 id="comments-title" ref="heading" tabindex="-1">留言 <span class="total">{{ total }} 則</span></h2>
+      <h2 id="comments-title" ref="heading" tabindex="-1">留言 <span class="total">{{ total }} 則</span><span v-if="page.waiting" class="waiting">{{ page.waiting }} 則待審核</span></h2>
+      <p v-if="portal" class="public-note">這裡的留言會公開顯示在公開站，沒有登入的訪客也看得到。</p>
       <CommentForm v-if="page.open" :document-id="documentId" :me="page.me" :review="page.review" @sent="sent" />
       <p v-else class="closed">這{{ album ? '本相簿' : '篇文章' }}已關閉留言，先前的留言仍會顯示。</p>
-      <p v-if="notice && !notice.at" class="notice" :class="{ bad: notice.bad }" role="status">{{ notice.text }}</p>
+      <p v-if="notice && !notice.at" class="notice" :class="{ bad: notice.bad, sticky: notice.undo }" role="status">{{ notice.text }}
+        <button v-if="notice.undo" type="button" :disabled="busy" @click="undo(notice.undo)">復原</button></p>
 
       <ol v-if="threads.length" class="threads">
         <li v-for="thread in threads" :key="thread.id" class="thread">
           <p v-if="thread.deleted" class="deleted">此留言已刪除</p>
-          <CommentItem v-else :comment="thread" :can-reply="page.open" :busy="busy" @reply="answer(thread.id, thread)" @delete="remove(thread, thread)" />
+          <CommentItem v-else :comment="thread" :can-reply="page.open" :busy="busy" :moderator="page.moderator"
+            @approve="moderate('approve_trust', thread)" @moderate="moderate('delete', thread)" @reply="answer(thread.id, thread)" @delete="remove(thread, thread)" />
           <ol v-if="thread.replies.length" class="replies">
             <li v-for="reply in thread.replies" :key="reply.id" :class="{ admin: reply.badge === 'admin' }">
-              <CommentItem :comment="reply" :can-reply="page.open" :busy="busy" @reply="answer(thread.id, reply)" @delete="remove(thread, reply)" />
+              <CommentItem :comment="reply" :can-reply="page.open" :busy="busy" :moderator="page.moderator"
+                @approve="moderate('approve_trust', reply)" @moderate="moderate('delete', reply)" @reply="answer(thread.id, reply)" @delete="remove(thread, reply)" />
             </li>
           </ol>
           <p v-if="notice?.at === thread.id" class="notice inner" :class="{ bad: notice.bad }" role="status">{{ notice.text }}</p>
@@ -136,8 +201,13 @@ p { margin: 0; }
 h2 { margin: 0; font-size: 1.375rem; line-height: 1.35; }
 h2:focus { outline: none; box-shadow: none; }
 .total { color: var(--ui-text-muted); font-size: .9375rem; font-weight: 400; }
+.public-note { color: var(--ui-text-secondary); font-size: var(--ui-text-sm); }
 .closed { padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-md); background: var(--ui-bg-muted); color: var(--ui-text-secondary); }
 .notice { padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-md); background: var(--ui-public-bg); color: var(--ui-public-text); font-weight: 600; }
+.waiting { margin-left: var(--ui-space-3); padding: 2px .625rem; border-radius: var(--ui-radius-pill); background: var(--ui-lagging-bg); color: var(--ui-lagging-text); font-size: var(--ui-text-sm); font-weight: 600; vertical-align: middle; }
+.notice button { margin-left: var(--ui-space-3); min-height: 2rem; padding: 0 .75rem; border: 1px solid currentcolor; border-radius: var(--ui-radius-md); background: transparent; color: inherit; font: inherit; font-size: var(--ui-text-sm); cursor: pointer; }
+/* Within reach wherever in the list the admin pressed the button. */
+.notice.sticky { position: sticky; bottom: var(--ui-space-4); z-index: 2; order: 1; box-shadow: 0 6px 16px rgb(16 24 40 / .16); }
 .notice.bad { background: var(--ui-danger-bg); color: var(--ui-danger); }
 ol { list-style: none; margin: 0; padding: 0; }
 .thread { display: grid; gap: var(--ui-space-3); padding: 1.125rem 0; border-top: 1px solid var(--ui-border-subtle); }

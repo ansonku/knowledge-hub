@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
-import { FormToken, saveName, savedName, sendComment, sendErrors, type CommentPage, type SentComment } from './comments'
+import { approveAndReply, FormToken, saveName, savedName, sendComment, sendErrors, type CommentPage, type SentComment } from './comments'
 
 const props = defineProps<{
   documentId: string
   me: CommentPage['me']
   review: boolean
   /** Answering this comment. */
-  answer?: { id: string; name: string }
+  answer?: { id: string; name: string; pending?: boolean }
 }>()
 const emit = defineEmits<{ sent: [result: SentComment]; cancel: [] }>()
 
@@ -22,7 +22,7 @@ const textField = ref<HTMLTextAreaElement>()
 const nameField = ref<HTMLInputElement>()
 const token = new FormToken(props.documentId)
 
-const hint = computed(() => props.me
+const hint = computed(() => props.answer?.pending ? '這則還沒公開。送出後會先核准它，再公開你的回覆。' : props.me
   ? `會以「${props.me.name}」公開顯示，並標「${props.me.badge === 'admin' ? '管理員' : '成員'}」。`
   : props.review ? '管理員確認後才會公開。' : '送出後直接公開；含有網址時要等管理員確認。')
 
@@ -38,7 +38,7 @@ async function send() {
   if (!errors.value.name && !errors.value.text) {
     sending.value = true
     try {
-      const result = await sendComment(props.documentId,
+      const result = props.answer?.pending ? await approveAndReply(props.answer.id, text.value) : await sendComment(props.documentId,
         { text: text.value, name: name.value, reply_to: props.answer?.id, subject: subject.value }, props.me ? undefined : token)
       if (!props.me) saveName(name.value.trim())
       text.value = ''
@@ -87,7 +87,7 @@ onMounted(() => {
       <p :id="`${id}-hint`" class="hint">{{ hint }}<span class="count">{{ text.length }} / {{ MAX_TEXT }}</span></p>
       <div class="buttons">
         <button v-if="answer" type="button" class="secondary" :disabled="sending" @click="emit('cancel')">取消</button>
-        <button type="submit" class="primary" :disabled="sending">{{ sending ? '送出中…' : answer ? '送出回覆' : '送出留言' }}</button>
+        <button type="submit" class="primary" :disabled="sending">{{ sending ? '送出中…' : answer?.pending ? '核准並送出' : answer ? '送出回覆' : '送出留言' }}</button>
       </div>
     </div>
   </form>
