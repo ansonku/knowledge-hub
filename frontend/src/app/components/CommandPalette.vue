@@ -79,6 +79,7 @@ const SETTINGS: { label: string; page: string; hash: string; keywords: string }[
   { label: '留言開關與審核方式', page: 'app-site-settings', hash: '#comments', keywords: '留言 開關 審核 comment' },
   { label: '防垃圾留言', page: 'app-site-settings', hash: '#comment-spam', keywords: '留言 垃圾 封鎖詞 上限 spam' },
   { label: '相簿與燈箱', page: 'app-site-settings', hash: '#gallery', keywords: '相簿 燈箱 gallery lightbox 動畫' },
+  { label: '自動備份', page: 'app-maintenance', hash: '#backup-schedule', keywords: '備份 自動 排程 週期 backup schedule' },
   { label: '立即執行維護', page: 'app-maintenance', hash: '#jobs', keywords: '維護 清理 索引 一致性 maintenance 備份 backup' },
   { label: '儲存空間', page: 'app-system', hash: '#storage', keywords: '儲存 空間 磁碟 storage disk' },
   { label: '儲存空間上限', page: 'app-system', hash: '#storage', keywords: '上限 配額 容量 quota limit storage' },

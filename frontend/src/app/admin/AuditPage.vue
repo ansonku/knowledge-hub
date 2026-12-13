@@ -12,6 +12,7 @@ import UiIcon, { type IconName } from '../components/UiIcon.vue'
 import { longDateTime, shortDate } from '../types'
 import { auditLabel, roleLabels, type MemberListing, type MemberRow } from './members'
 import { maintenanceSummary, type MaintenanceResults } from './maintenance'
+import { auditedSchedule } from './backups'
 import { auditedComments, auditedSettings, type AuditedComments } from './comments'
 import { gallerySummary } from './gallerySettings'
 import { useSite } from '../../stores/site'
@@ -141,6 +142,7 @@ function detailLine(row: AuditRow) {
     if (detail.gallery) return gallerySummary(detail.gallery as Record<string, { from: unknown; to: unknown }>)
     if (detail.comments) return auditedComments(detail.comments as AuditedComments, auditLabel)
     if (detail.comment_settings) return auditedSettings(detail.comment_settings as Record<string, { from: unknown; to: unknown }>)
+    if (detail.backup_schedule) return auditedSchedule(detail.backup_schedule as Record<string, { from: unknown; to: unknown }>)
     const parts: string[] = []
     if (detail.old_role && detail.role) parts.push(`${roleLabels[detail.old_role as 'viewer'] ?? detail.old_role} → ${roleLabels[detail.role as 'viewer'] ?? detail.role}`)
     else if (detail.role) parts.push(`角色 ${roleLabels[detail.role as 'viewer'] ?? detail.role}`)

@@ -22,6 +22,7 @@ EVENTS = {event.key: event for event in [
     Event("backup_failed", SYSTEM, "備份失敗", "排程或手動備份沒有完成", True),
     Event("disk_low", SYSTEM, "硬碟剩餘空間不足", "低於上傳保留空間的兩倍時", True),
     Event("backup_worker_down", SYSTEM, "backup 服務停止回應", "超過兩分鐘沒有回報", True),
+    Event("backup_overdue", SYSTEM, "太久沒有成功備份", "自動備份超過兩個週期沒有成功", True),
     Event("backup_done", SYSTEM, "備份完成", "每次備份成功都通知", False),
     Event("site_operation_done", SYSTEM, "還原或重設網站完成", "包括失敗時自動換回", False),
     Event("admin_added", SECURITY, "有人被設成管理員", "包括首次設定精靈接手的管理員", True),

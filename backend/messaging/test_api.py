@@ -39,7 +39,7 @@ class MessagingApiTests(TestCase):
         data = self.client.get(URL).json()
         self.assertEqual(data["bot"]["state"], "missing")
         self.assertEqual([row["name"] for row in data["admins"]], ["安神"])
-        self.assertEqual(len(data["events"]), 12)
+        self.assertEqual(len(data["events"]), 13)
         self.assertEqual({row["key"] for row in data["categories"]}, {"system", "security", "content", "members"})
 
     def test_token_is_checked_saved_and_never_returned(self):

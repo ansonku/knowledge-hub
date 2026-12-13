@@ -33,7 +33,8 @@ CATEGORIES = ("account", "signin", "document", "publish", "trash", "deletion")
 # "backup" is a backup name and "error" the reason a backup failed, shown to admins on the backup page too.
 # "comments" holds numbers and document titles, "comment_settings" what changed; never a comment or a blocked word.
 ACCOUNT_DETAIL_KEYS = (
-    "reason", "role", "old_role", "identity_verified", "maintenance", "gallery", "backup", "error", "comments", "comment_settings")
+    "reason", "role", "old_role", "identity_verified", "maintenance", "gallery", "backup", "error", "comments", "comment_settings",
+    "backup_schedule")
 
 
 class AuditQuery(serializers.Serializer):

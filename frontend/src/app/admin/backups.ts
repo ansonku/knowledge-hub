@@ -2,6 +2,7 @@
 export type BackupJob = {
   id: number
   kind: 'create' | 'delete'
+  source: Backup['source']
   status: 'queued' | 'running' | 'done' | 'failed'
   step: 'queued' | 'dump' | 'snapshot' | 'finish'
   name: string
@@ -14,7 +15,7 @@ export type BackupJob = {
 export type Backup = {
   name: string
   kind: 'full' | 'pre-restore' | 'pre-reset'
-  source: 'admin' | 'command' | 'pre_restore' | 'pre_reset'
+  source: 'admin' | 'command' | 'pre_restore' | 'pre_reset' | 'schedule'
   actor: string
   created_at: string
   revision: string
@@ -52,6 +53,34 @@ export type SiteInfo = {
   space: { free_bytes: number; need_bytes: number; enough: boolean } | null
 }
 
+/** M7b: backups by themselves. `time` is on the host's clock; Monday is 0. */
+export type BackupSchedule = {
+  enabled: boolean
+  every: 'day' | 'week' | 'month'
+  weekday: number
+  day: number
+  time: string
+  /** Of its own backups; those made by hand are counted apart. */
+  keep: number
+  next_run_at: string | null
+  utc_offset_minutes: number | null
+  last_run_at: string | null
+  last_outcome: '' | 'done' | 'unchanged' | 'failed'
+  last_name: string
+  retry_at: string | null
+}
+export const everyLabels: Record<BackupSchedule['every'], string> = { day: '每天', week: '每週', month: '每月' }
+export const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+
+/** For the audit trail: "自動備份：關 → 開；時間：03:00 → 04:30". */
+export function auditedSchedule(changes: Record<string, { from: unknown; to: unknown }>) {
+  const names: Record<string, string> = { enabled: '自動備份', every: '週期', weekday: '星期', day: '日期', time: '時間', keep: '保留份數' }
+  const show = (key: string, value: unknown) => typeof value === 'boolean' ? (value ? '開' : '關')
+    : key === 'every' ? everyLabels[value as 'day'] ?? String(value) : key === 'weekday' ? weekdays[Number(value)] ?? String(value)
+      : key === 'day' ? `${value} 號` : key === 'keep' ? `${value} 份` : String(value)
+  return Object.entries(changes).map(([key, change]) => `${names[key] ?? key}：${show(key, change.from)} → ${show(key, change.to)}`).join('；')
+}
+
 export type BackupOverview = {
   backups: Backup[]
   job: BackupJob | null
@@ -61,9 +90,10 @@ export type BackupOverview = {
   keep: { full: number; pre_restore: number; pre_reset: number }
   revision: string
   last_operation: LastOperation | null
+  schedule: BackupSchedule
 }
 
-export const sourceLabels: Record<Backup['source'], string> = { admin: '管理中心', command: '指令', pre_restore: '還原前自動', pre_reset: '重設前自動' }
+export const sourceLabels: Record<Backup['source'], string> = { admin: '管理中心', command: '指令', pre_restore: '還原前自動', pre_reset: '重設前自動', schedule: '自動' }
 
 export const steps: { key: BackupJob['step']; label: string }[] = [
   { key: 'queued', label: '排隊中' },

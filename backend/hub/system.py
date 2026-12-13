@@ -88,6 +88,9 @@ def warnings(report):
     if backup["last_failed"]:
         notes.append({"level": "danger", "key": "backup_failed",
                       "text": f"最近一次備份失敗：{backup['last_failed']} 請到「維護與備份」重新備份。"})
+    if backup["overdue"]:
+        notes.append({"level": "warning", "key": "backup_overdue",
+                      "text": "自動備份已經超過兩個週期沒有成功。請到「維護與備份」查看原因。"})
     if backup["worker_stopped"]:
         notes.append({"level": "warning", "key": "backup_service",
                       "text": "backup 服務超過兩分鐘沒有回應，現在無法備份。請在主機上執行 sudo ./start.sh。"})
