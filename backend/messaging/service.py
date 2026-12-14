@@ -194,6 +194,8 @@ class Messenger:
                 self.status("error", failure.description)
                 time.sleep(min(self.poll_seconds, 5))
             return 0
+        if state.bot_status == "error":
+            self.status("ok")  # the connection is back: an old error must not stay on the admin page
         for update in updates:
             try:
                 self.handle(update)

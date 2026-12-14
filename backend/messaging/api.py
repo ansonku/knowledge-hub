@@ -35,10 +35,16 @@ def messenger_online(state):
 
 
 def bot_state(token, state):
-    """What the admin pages show: missing, undecryptable, ok, invalid (Telegram refused it) or error."""
+    """What the admin pages show: missing, undecryptable, invalid (Telegram refused it), offline, error or ok.
+
+    While the messenger is stopped its last connection says nothing about now, so neither ok nor error is shown."""
     if token.state != "ok":
         return token.state
-    return state.bot_status if state.bot_status in ("invalid", "error") else "ok"
+    if state.bot_status == "invalid":
+        return "invalid"
+    if not messenger_online(state):
+        return "offline"
+    return "error" if state.bot_status == "error" else "ok"
 
 
 def health():
@@ -62,10 +68,11 @@ def overview(user):
     settings_row = NotificationSettings.current()
     links = {link.user_id: link for link in TelegramLink.objects.all()}
     admins = User.objects.filter(role=User.Role.ADMIN, is_active=True).order_by("date_joined")
+    current = bot_state(token, state)
     return {
         "bot": {
-            "state": bot_state(token, state), "source": token.source, "tail": token.tail,
-            "username": token.bot_username, "error": state.last_error if state.bot_status in ("invalid", "error") else "",
+            "state": current, "source": token.source, "tail": token.tail,
+            "username": token.bot_username, "error": state.last_error if current in ("invalid", "error") else "",
         },
         "messenger": {
             "online": messenger_online(state), "seen_at": state.seen_at,

@@ -1,6 +1,8 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from documents.models import SiteSettings
@@ -45,11 +47,27 @@ class MessagingApiTests(TestCase):
     def test_token_is_checked_saved_and_never_returned(self):
         self.assertEqual(self.put_token(password="wrong").status_code, 403)
         self.assertEqual(self.put_token("not-a-token").status_code, 400)
+        MessengerState.objects.update_or_create(pk=1, defaults={"seen_at": timezone.now()})
         response = self.put_token()
         self.assertEqual(response.status_code, 200, response.content.decode())
         self.assertNotIn(TOKEN, response.content.decode())
         self.assertEqual(response.json()["bot"], {"state": "ok", "source": "site", "tail": TOKEN[-4:], "username": "hub_test_bot", "error": ""})
         self.assertNotIn(TOKEN, self.client.get(URL).content.decode())
+
+    def test_a_stopped_messenger_does_not_show_its_last_error(self):
+        self.put_token()
+
+        def bot(age, status, error=""):
+            MessengerState.objects.update_or_create(pk=1, defaults={
+                "seen_at": timezone.now() - timedelta(minutes=age), "bot_status": status, "last_error": error})
+            data = self.client.get(URL).json()["bot"]
+            return data["state"], data["error"]
+
+        self.assertEqual(bot(0, "error", "reset"), ("error", "reset"))
+        self.assertEqual(bot(5, "error", "reset"), ("offline", ""))
+        self.assertEqual(bot(5, "ok"), ("offline", ""))
+        # A refused token stays refused, whether the messenger runs or not.
+        self.assertEqual(bot(5, "invalid", "Unauthorized"), ("invalid", "Unauthorized"))
 
     def test_telegram_refuses_the_token(self):
         with patch("messaging.api.Client.get_me", side_effect=TelegramError(401, "Unauthorized")):
@@ -102,9 +120,6 @@ class MessagingApiTests(TestCase):
         self.assertEqual(self.client.put(f"{URL}events/", {"events": {"made_up": True}, "include_own": False}, format="json").status_code, 400)
 
     def test_system_status_warns(self):
-        from datetime import timedelta
-
-        from django.utils import timezone
         MessengerState.objects.update_or_create(pk=1, defaults={"seen_at": timezone.now() - timedelta(minutes=5)})
         keys = [note["key"] for note in self.client.get("/api/admin/system/").json()["warnings"]]
         self.assertIn("messenger_stopped", keys)
