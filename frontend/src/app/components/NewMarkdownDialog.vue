@@ -7,7 +7,7 @@ import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import { useToast } from 'primevue/usetoast'
-import { nextTick, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../../api'
 import { useTaxonomy } from '../../stores/taxonomy'
@@ -31,7 +31,6 @@ watch(visible, open => {
   category.value = props.defaultCategory && taxonomy.byId(props.defaultCategory) ? props.defaultCategory : null
   tags.value = []
   error.value = ''
-  void nextTick(() => document.getElementById('new-markdown-title')?.focus())
 })
 
 async function create() {
@@ -58,7 +57,7 @@ async function create() {
     <form class="new-markdown" @submit.prevent="create">
       <div class="field">
         <label for="new-markdown-title">標題</label>
-        <InputText id="new-markdown-title" v-model="title" maxlength="240" required :disabled="working" autocomplete="off" />
+        <InputText id="new-markdown-title" v-model="title" maxlength="240" required autofocus :disabled="working" autocomplete="off" />
       </div>
       <div class="field">
         <label for="new-markdown-category">集合</label>

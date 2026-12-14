@@ -440,7 +440,7 @@ def trash_list(request):
     return Response({
         "count": documents.count(), "page_size": size, "results": [
             {
-                "id": doc.pk, "title": doc.title, "format": doc.format,
+                "id": doc.pk, "title": doc.title, "format": doc.format, "presentation": doc.presentation,
                 # "category" stays the collection name for the legacy trash page; the new page uses category_id.
                 "category": doc.category.name if doc.category else None, "category_id": doc.category_id,
                 "trashed_at": doc.trashed_at or doc.updated_at, "version_count": doc.version_count,

@@ -8,17 +8,19 @@ import { currentPublicArticle, openPublic } from '../publicLink'
 import { api } from '../../api'
 import { useSession } from '../../stores/session'
 import { useTaxonomy } from '../../stores/taxonomy'
+import { useMistakes } from '../../stores/mistakes'
 import { useTheme } from '../../stores/theme'
 import type { DocumentPage, DocumentRow } from '../types'
 import UiIcon, { type IconName } from './UiIcon.vue'
 
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ upload: []; create: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
 
 const router = useRouter()
 const session = useSession()
 const taxonomy = useTaxonomy()
 const theme = useTheme()
+const mistakes = useMistakes()
 
 type Command = { id: string; group: string; label: string; hint?: string; snippet?: string; keywords?: string; icon: IconName; run: () => void }
 
@@ -54,6 +56,7 @@ const actions = computed<Command[]>(() => [
   ...(session.canEdit ? [
     { id: 'act-upload', group: '動作', label: '上傳文件', icon: 'upload' as const, run: () => { open.value = false; emit('upload') } },
     { id: 'act-create', group: '動作', label: '新增 Markdown 文件', icon: 'edit' as const, run: () => { open.value = false; emit('create') } },
+    ...(mistakes.canCreate ? [{ id: 'act-create-notebook', group: '動作', label: '新增錯題本', icon: 'mistake' as const, run: () => { open.value = false; emit('createNotebook') } }] : []),
   ] : []),
   {
     id: 'act-theme', group: '動作', label: theme.isDark ? '切換為淺色模式' : '切換為深色模式',

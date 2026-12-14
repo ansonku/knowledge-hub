@@ -260,6 +260,7 @@ class PermissionTests(NotebookFixture):
         self.assertEqual((self.learn(item).status_code, self.change(item, stars=1).status_code, self.send().status_code), (404, 404, 404))
         self.age()
         self.maintain()
+        self.assertEqual([row["presentation"] for row in self.client.get("/api/trash/").json()["results"]], ["mistakes"])
         self.assertEqual(self.client.post(f"/api/trash/{self.book}/restore/").status_code, 200)
         self.assertEqual(self.numbers(), {item["id"]: 1})
         self.assertEqual(self.client.get(item["image"]["url"]).status_code, 200)

@@ -21,15 +21,17 @@ import { matchedFields, searchTerms } from '../searchTerms'
 import MetadataDialog from './components/MetadataDialog.vue'
 import UiIcon from './components/UiIcon.vue'
 import UploadDialog from './components/UploadDialog.vue'
-import { formatLabel, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Format, type Visibility } from './types'
+import { badgeOf, isNotebook, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Format, type Visibility } from './types'
+import { useMistakes } from '../stores/mistakes'
 import { useSite } from '../stores/site'
 
 const site = useSite()
-const emit = defineEmits<{ upload: []; create: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const taxonomy = useTaxonomy()
+const mistakes = useMistakes()
 const confirm = useConfirm()
 const toast = useToast()
 
@@ -210,7 +212,7 @@ async function moveToTrash(row: DocumentRow) {
   const linked = (await incomingLinks([row.id]))[row.id] ?? 0
   confirm.require({
     header: '移入回收桶',
-    message: `「${row.title}」與所有版本會移入回收桶，之後可以從回收桶還原。`
+    message: `「${row.title}」與${isNotebook(row) ? '裡面的題目' : '所有版本'}會移入回收桶，之後可以從回收桶還原。`
       + (linked ? `\n有 ${linked} 份文件連到這份文件，移入回收桶後這些連結會失效。` : ''),
     acceptProps: { label: '移入回收桶', severity: 'danger' },
     rejectProps: { label: '取消', severity: 'secondary', text: true },
@@ -231,17 +233,21 @@ const menuItems = computed<MenuItem[]>(() => {
   if (!row) return []
   const items: MenuItem[] = [
     { label: '開啟', command: () => router.push({ name: 'app-document', params: { id: row.id } }) },
-    { label: '下載原始檔', url: `/api/documents/${row.id}/download/` },
-    { label: '版本歷史', command: () => router.push({ name: 'app-document', params: { id: row.id }, query: { panel: 'versions' } }) },
+    // A notebook's questions are not in its versions: nothing to download, compare, replace or publish.
+    ...(isNotebook(row) ? [] : [
+      { label: '下載原始檔', url: `/api/documents/${row.id}/download/` },
+      { label: '版本歷史', command: () => router.push({ name: 'app-document', params: { id: row.id }, query: { panel: 'versions' } }) },
+    ]),
   ]
   if (session.canEdit) {
     items.push(
       { separator: true },
       { label: '編輯資料', command: () => { editing.value = row } },
-      { label: '新增版本', command: () => openUpload(row) },
+      isNotebook(row) ? { label: '加照片', command: () => router.push({ name: 'app-add-photos', params: { id: row.id } }) }
+        : { label: '新增版本', command: () => openUpload(row) },
     )
   }
-  if (session.isAdmin) items.push({ label: '發布管理', command: () => { publishing.value = row } })
+  if (session.isAdmin && !isNotebook(row)) items.push({ label: '發布管理', command: () => { publishing.value = row } })
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: () => moveToTrash(row) })
   return items
 })
@@ -338,6 +344,9 @@ function onSaved() {
         <Button class="create-button" @click="emit('create')">
           <UiIcon name="edit" :size="16" /><span>新增 Markdown</span>
         </Button>
+        <Button v-if="mistakes.canCreate" class="create-button" @click="emit('createNotebook')">
+          <UiIcon name="mistake" :size="16" /><span>新增錯題本</span>
+        </Button>
         <Button class="upload-button" @click="emit('upload')">
           <UiIcon name="upload" :size="16" /><span>上傳</span>
         </Button>
@@ -410,7 +419,7 @@ function onSaved() {
             </td>
             <td class="cell-doc">
               <div class="doc">
-                <span class="format" :class="row.format" :title="formatLabel(row.format)">{{ row.format === 'html' ? 'HTML' : 'MD' }}</span>
+                <span class="format" :class="badgeOf(row).kind" :title="badgeOf(row).title">{{ badgeOf(row).text }}</span>
                 <div class="doc-text">
                   <RouterLink :to="documentLink(row.id)" class="doc-title"><HighlightText :text="row.title" :terms="terms" /></RouterLink>
                   <span class="doc-path">{{ taxonomy.pathLabel(row.category) }}</span>
@@ -432,7 +441,7 @@ function onSaved() {
                 <span class="dot" aria-hidden="true" />{{ visibilityOf(row).kind === 'lagging' ? `落後 ${row.current_version.number - (row.published_version ?? 0)} 版` : visibilityOf(row).label }}
               </span>
             </td>
-            <td class="num">v{{ row.current_version.number }}</td>
+            <td class="num">{{ !isNotebook(row) ? `v${row.current_version.number}` : row.question_count === undefined ? '—' : `${row.question_count} 題` }}</td>
             <td class="date">
               <time :datetime="row.viewed_at ?? row.updated_at" :title="longDateTime(row.viewed_at ?? row.updated_at)">{{ shortDate(row.viewed_at ?? row.updated_at) }}</time>
             </td>
@@ -523,6 +532,7 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .format { flex: none; display: grid; place-items: center; min-width: 2.25rem; height: 2rem; padding: 0 .25rem; box-sizing: border-box; border-radius: var(--ui-radius-md); font-size: .65625rem; font-weight: 700; letter-spacing: .02em; }
 .format.md { background: var(--ui-accent-selected); color: var(--ui-accent-on-soft); }
 .format.html { background: var(--ui-format-html-bg); color: var(--ui-format-html-text); }
+.format.mistakes { background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); }
 .doc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .doc-title { color: var(--ui-text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .doc-title:hover { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .18em; }

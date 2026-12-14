@@ -9,15 +9,17 @@ import { useTaxonomy } from '../stores/taxonomy'
 import { useWorkspace } from '../stores/workspace'
 import { activityDetail, activityVerb, initialOf, type ActivityItem, type ActivityPage } from './activity'
 import UiIcon from './components/UiIcon.vue'
-import { longDateTime, shortDate, type DocumentRow } from './types'
+import { badgeOf, longDateTime, shortDate, type DocumentRow } from './types'
 import { useSite } from '../stores/site'
+import { useMistakes } from '../stores/mistakes'
 import { useAttention } from '../stores/attention'
 
 const site = useSite()
-const emit = defineEmits<{ upload: []; create: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
 const session = useSession()
 const taxonomy = useTaxonomy()
 const workspace = useWorkspace()
+const mistakes = useMistakes()
 
 const today = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 const greeting = computed(() => {
@@ -93,6 +95,9 @@ onMounted(async () => {
         <Button class="create" @click="emit('create')">
           <UiIcon name="edit" :size="16" /><span>新增 Markdown</span>
         </Button>
+        <Button v-if="mistakes.canCreate" class="create" @click="emit('createNotebook')">
+          <UiIcon name="mistake" :size="16" /><span>新增錯題本</span>
+        </Button>
         <Button class="upload" @click="emit('upload')">
           <UiIcon name="upload" :size="16" /><span>上傳文件</span>
         </Button>
@@ -110,7 +115,7 @@ onMounted(async () => {
       <div v-else-if="recent.length" class="cards">
         <RouterLink v-for="doc in recent" :key="doc.id" :to="{ name: 'app-document', params: { id: doc.id } }" class="card">
           <span class="card-top">
-            <span class="format" :class="doc.format">{{ doc.format === 'html' ? 'HTML' : 'MD' }}</span>
+            <span class="format" :class="badgeOf(doc).kind">{{ badgeOf(doc).text }}</span>
             <UiIcon v-if="doc.is_favorite" name="star" filled :size="15" class="star" />
           </span>
           <span class="card-title">{{ doc.title }}</span>
@@ -230,6 +235,7 @@ h2 { margin: 0; font-size: .9375rem; font-weight: 600; }
 .format { display: grid; place-items: center; min-width: 2.25rem; height: 1.75rem; padding: 0 .25rem; box-sizing: border-box; border-radius: var(--ui-radius-sm); font-size: .65625rem; font-weight: 700; }
 .format.md { background: var(--ui-accent-selected); color: var(--ui-accent-on-soft); }
 .format.html { background: var(--ui-format-html-bg); color: var(--ui-format-html-text); }
+.format.mistakes { background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); }
 .star { color: #d99a00; }
 .card-title { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-meta { margin-top: auto; color: var(--ui-text-muted); font-size: var(--ui-text-xs); }

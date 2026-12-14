@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { api, ApiError, getCsrfToken, isAuthError, upload } from '../../api'
-import type { Format, Label } from '../types'
+import type { Format, Label, Presentation } from '../types'
 
 export type VersionInfo = {
   id: string
@@ -23,8 +23,8 @@ export type DocumentDetails = {
   tags: Label[]
   current_version: VersionInfo
   updated_at: string
-  /** P11c: 'gallery' reads as a photo album; gallery_layout '' follows the system default. */
-  presentation: 'article' | 'gallery'
+  /** P11c: 'gallery' reads as a photo album, 'mistakes' is a mistake notebook; gallery_layout '' follows the system default. */
+  presentation: Presentation
   gallery_layout: string
   /** P22: the picture shown on cards and as og:image (one of the document's own pictures). */
   cover_image: {

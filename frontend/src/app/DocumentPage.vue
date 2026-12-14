@@ -23,6 +23,7 @@ import { UNCATEGORIZED, useTaxonomy } from '../stores/taxonomy'
 import MetadataDialog from './components/MetadataDialog.vue'
 import UiIcon from './components/UiIcon.vue'
 import { currentPublicArticle, openPublic } from './publicLink'
+import { isNotebook } from './types'
 import UploadDialog from './components/UploadDialog.vue'
 import { useDocument, type DocumentDetails, type PublicationStatus } from './composables/useDocument'
 import { incomingLinks } from './links'
@@ -56,6 +57,9 @@ const versionId = computed(() => typeof route.query.version === 'string' ? route
 const doc = useDocument(documentId, versionId)
 const { file, historical, shownVersion, draft, dirty, loading, error, saving, saveError } = doc
 
+const NotebookView = defineAsyncComponent(() => import('./mistakes/NotebookView.vue'))
+/** A mistake notebook keeps this page's frame, but has no editor, versions or publishing. */
+const notebook = computed(() => isNotebook(file.value))
 const Monaco = defineAsyncComponent({
   loader: () => import('../MarkdownEditor.vue'),
   loadingComponent: () => h(ProgressSpinner, { 'aria-label': '正在載入編輯器', style: 'width: 2rem; height: 2rem' }),
@@ -65,7 +69,7 @@ const Monaco = defineAsyncComponent({
 // ---- Modes and rendering ---------------------------------------------------
 const mode = ref<Mode>('read')
 const note = ref('')
-const canEdit = computed(() => session.canEdit && file.value?.format === 'md' && !historical.value)
+const canEdit = computed(() => session.canEdit && file.value?.format === 'md' && !notebook.value && !historical.value)
 const modes: { value: Mode; label: string }[] = [
   { value: 'read', label: '閱讀' }, { value: 'edit', label: '編輯' }, { value: 'split', label: '分割預覽' },
 ]
@@ -424,7 +428,7 @@ const publicationError = ref('')
 async function loadPublication() {
   publication.value = undefined
   publicationError.value = ''
-  if (!session.isAdmin || !file.value) return
+  if (!session.isAdmin || !file.value || notebook.value) return
   try {
     publication.value = await api<PublicationStatus>(`/api/documents/${encodeURIComponent(file.value.id)}/publication/`)
   } catch (cause) {
@@ -514,10 +518,9 @@ function pickTab(next: Tab) {
 const tabs = computed(() => [
   ...(hasOutline.value ? [{ value: 'outline' as const, label: '目錄' }] : []),
   { value: 'info' as const, label: '資訊' },
-  { value: 'versions' as const, label: '版本' },
-  { value: 'links' as const, label: '連結' },
+  ...(notebook.value ? [] : [{ value: 'versions' as const, label: '版本' }, { value: 'links' as const, label: '連結' }]),
   { value: 'activity' as const, label: '活動' },
-  ...(session.isAdmin ? [{ value: 'publish' as const, label: '發布' }] : []),
+  ...(session.isAdmin && !notebook.value ? [{ value: 'publish' as const, label: '發布' }] : []),
 ])
 function setInspector(open: boolean) {
   inspectorOpen.value = open
@@ -547,6 +550,12 @@ const asRow = computed<DocumentRow | undefined>(() => file.value as DocumentRow 
 
 const menuItems = computed<MenuItem[]>(() => {
   if (!file.value) return []
+  if (notebook.value) {
+    return session.canEdit ? [
+      { label: '編輯標題與標籤', command: () => { editing.value = asRow.value } },
+      { separator: true }, { label: '移入回收桶', class: 'danger-item', command: moveToTrash },
+    ] : []
+  }
   const items: MenuItem[] = [{ label: historical.value ? `下載 v${historical.value.number}` : '下載原始檔', url: doc.downloadUrl.value }]
   if (publicPath.value) items.push({ label: '在公開站查看', command: () => openPublic(publicPath.value!) })
   if (session.canEdit) {
@@ -566,7 +575,7 @@ async function moveToTrash() {
   const linked = (await incomingLinks([current.id]))[current.id] ?? 0
   confirm.require({
     header: '移入回收桶',
-    message: `「${current.title}」與所有版本會移入回收桶${publishedNumber.value ? '，公開網址也會立即失效' : ''}。之後可從回收桶還原。`
+    message: `「${current.title}」與${notebook.value ? '裡面的題目' : '所有版本'}會移入回收桶${publishedNumber.value ? '，公開網址也會立即失效' : ''}。之後可從回收桶還原。`
       + (linked ? `\n有 ${linked} 份文件連到這份文件，移入回收桶後這些連結會失效。` : ''),
     acceptProps: { label: '移入回收桶', severity: 'danger' },
     rejectProps: { label: '取消', severity: 'secondary', text: true },
@@ -650,13 +659,13 @@ onBeforeUnmount(() => {
           :aria-label="file.is_favorite ? '取消收藏' : '加入收藏'" :disabled="favoriteBusy" @click="toggleFavorite">
           <UiIcon name="star" :size="18" :filled="file.is_favorite" />
         </button>
-        <Button v-if="session.isAdmin" outlined severity="secondary" size="small" class="action-button" @click="openTab('publish')">
+        <Button v-if="session.isAdmin && !notebook" outlined severity="secondary" size="small" class="action-button" @click="openTab('publish')">
           <UiIcon name="globe" :size="16" /><span>發布管理</span>
         </Button>
         <Button v-if="canEdit && mode === 'read'" size="small" class="action-button" @click="setMode('split')">
           <UiIcon name="edit" :size="16" /><span>編輯</span>
         </Button>
-        <button type="button" class="icon-button" aria-label="更多操作" aria-haspopup="menu" aria-controls="doc-menu"
+        <button v-if="menuItems.length" type="button" class="icon-button" aria-label="更多操作" aria-haspopup="menu" aria-controls="doc-menu"
           @click="moreMenu?.toggle($event)">
           <UiIcon name="more" :size="18" />
         </button>
@@ -687,6 +696,8 @@ onBeforeUnmount(() => {
             <Button label="回到文件清單" text @click="router.push({ name: 'app-library' })" />
           </div>
         </div>
+
+        <NotebookView v-else-if="file && notebook" :document="file" @changed="doc.applyMetadata" />
 
         <template v-else-if="file && shownVersion">
           <div class="head">
