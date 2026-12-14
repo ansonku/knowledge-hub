@@ -21,7 +21,8 @@ export const isAlbum = (item: { cover?: AlbumCover }) => item.cover?.count != nu
 
 export function kindCounts(nav: PublicNav) {
   const albums = nav.articles.filter(isAlbum).length
-  return { articles: nav.articles.length - albums, albums }
+  const notebooks = nav.articles.filter(item => item.questions !== undefined).length
+  return { articles: nav.articles.length - albums - notebooks, albums }
 }
 
 /** "8 篇文章、4 本相簿" when both are there, else "12 篇公開文章" (the words of whichever there is). */

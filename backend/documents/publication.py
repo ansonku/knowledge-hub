@@ -248,11 +248,11 @@ def album_filter(prefix=""):
 
 
 def by_kind(query, kind, prefix=""):
-    """?kind=article|album narrows a list; anything else leaves it whole."""
+    """?kind=article|album narrows a list; anything else leaves it whole. A mistake notebook (reading portal) is neither."""
     if kind == "album":
         return query.filter(album_filter(prefix))
     if kind == "article":
-        return query.exclude(album_filter(prefix))
+        return query.exclude(album_filter(prefix)).exclude(**{f"{prefix}presentation": Document.Presentation.MISTAKES})
     return query
 
 

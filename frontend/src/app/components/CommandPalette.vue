@@ -43,6 +43,7 @@ const navigation = computed<Command[]>(() => [
   { id: 'nav-library', group: '前往', label: '全部文件', icon: 'files', run: () => go({ name: 'app-library' }) },
   { id: 'nav-recent', group: '前往', label: '最近閱讀', icon: 'clock', run: () => go({ name: 'app-recent' }) },
   { id: 'nav-favorites', group: '前往', label: '收藏', icon: 'star', run: () => go({ name: 'app-favorites' }) },
+  ...(mistakes.enabled ? [{ id: 'nav-find-mistakes', group: '前往', label: '找錯題', keywords: '錯題本 複習', icon: 'mistake' as const, run: () => go({ name: 'app-find-mistakes' }) }] : []),
   { id: 'nav-published', group: '前往', label: '已公開文章', icon: 'globe', run: () => go({ name: 'app-published' }) },
   ...(session.canEdit ? [{ id: 'nav-trash', group: '前往', label: '回收桶', icon: 'trash' as const, run: () => go({ name: 'app-trash' }) }] : []),
   { id: 'nav-portal', group: '前往', label: '閱讀入口', icon: 'book', run: () => { open.value = false; window.location.assign('/read/') } },

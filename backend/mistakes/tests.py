@@ -394,6 +394,19 @@ class RestOfTheSiteTests(NotebookFixture):
             self.assertEqual(self.client.get(address, {"q": "移除的祕密"}).json()["count"], 0)
         self.assertEqual(self.client.get("/api/documents/", {"q": "段考 頂點"}).json()["count"], 1)
 
+    def test_the_reading_portal_tells_them_apart(self):
+        self.add()
+        self.remove(self.add())
+        listed = {row["title"]: row for row in self.client.get("/api/read/articles/").json()["results"]}
+        self.assertEqual((listed["第二次段考錯題"]["questions"], listed["第二次段考錯題"]["excerpt"]), (1, "錯題本 · 1 題"))
+        self.assertTrue(all("questions" not in row for title, row in listed.items() if title != "第二次段考錯題"))
+        found = {row["document_id"]: row.get("questions") for row in self.client.get("/api/read/nav/").json()["articles"]}
+        self.assertEqual((found[self.book], found[self.doc]), (1, None))
+        for kind in ("article", "album"):
+            rows = self.client.get("/api/read/articles/", {"kind": kind}).json()["results"]
+            self.assertNotIn(self.book, [row["document_id"] for row in rows])
+        self.assertEqual(self.client.get(f"/api/read/articles/{self.book}/").json()["presentation"], "mistakes")
+
     def test_telegram_does_not_offer_them_as_albums(self):
         self.client.patch(f"/api/documents/{self.doc}/", {"presentation": "gallery"}, **JSON)
         self.assertEqual([str(album.pk) for album in uploads.albums()], [self.doc])

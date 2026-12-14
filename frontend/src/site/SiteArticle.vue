@@ -49,6 +49,11 @@ async function load() {
   try {
     const result = await publicApi<PublicArticle>(names.article(id.value), request.signal)
     if (request.signal.aborted) return
+    if (member && result.presentation === 'mistakes') {
+      // Stars, notes and 學會了 live in the workspace.
+      void router.replace({ name: 'app-document', params: { id: id.value }, query: route.query })
+      return
+    }
     article.value = result
     if (!member) recordView(id.value)
     site.setTitle(result.title)

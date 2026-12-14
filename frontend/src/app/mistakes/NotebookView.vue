@@ -6,16 +6,18 @@ import Skeleton from 'primevue/skeleton'
 import Toast from 'primevue/toast'
 import { useToast } from 'primevue/usetoast'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api } from '../../api'
 import { useMistakes } from '../../stores/mistakes'
 import { useSession } from '../../stores/session'
 import { useSite } from '../../stores/site'
 import UiIcon from '../components/UiIcon.vue'
 import type { DocumentDetails } from '../composables/useDocument'
+import { searchTerms } from '../../searchTerms'
 import { shortDate } from '../types'
-import { leavePhotos, pastedFiles, problemOf, type MistakeItem, type Notebook, type RemovedItem } from './mistakes'
+import { enlarge, leavePhotos, pastedFiles, problemOf, type MistakeItem, type Notebook, type RemovedItem } from './mistakes'
 import QuestionCard from './QuestionCard.vue'
+import { useItemChanges } from './saving'
 
 const props = defineProps<{ document: DocumentDetails }>()
 const emit = defineEmits<{ changed: [part: Partial<DocumentDetails>] }>()
@@ -24,6 +26,8 @@ const session = useSession()
 const site = useSite()
 const toast = useToast()
 const router = useRouter()
+const route = useRoute()
+const { change, noted, failed } = useItemChanges()
 
 const items = ref<MistakeItem[]>([])
 const removed = ref<RemovedItem[]>([])
@@ -51,58 +55,34 @@ async function load(quiet = false) {
   }
 }
 
-function failed(summary: string, cause: unknown) {
-  toast.add({ severity: 'error', summary, detail: problemOf(cause), life: 6000 })
-}
-
 // ---- Filters --------------------------------------------------------------------------------------------------
-type Filter = 'all' | 'top' | 'todo'
-const filters: { value: Filter; label: string }[] = [{ value: 'all', label: '全部' }, { value: 'top', label: '四星以上' }, { value: 'todo', label: '還沒學會' }]
+type Filter = 'all' | 'top' | 'todo' | 'found'
+// Opened from a search (?hl=): the questions whose note has one of the words, if any has.
+const words = computed(() => searchTerms(typeof route.query.hl === 'string' ? route.query.hl : ''))
+const has = (item: MistakeItem) => words.value.some(word => item.note.toLowerCase().includes(word.toLowerCase()))
+const filters = computed<{ value: Filter; label: string }[]>(() => [
+  ...(items.value.some(has) || filter.value === 'found' ? [{ value: 'found' as const, label: `筆記有「${words.value.join(' ')}」` }] : []),
+  { value: 'all', label: '全部' }, { value: 'top', label: '四星以上' }, { value: 'todo', label: '還沒學會' },
+])
 const filter = ref<Filter>('all')
 // Who matches is decided when the filter is picked: a question just ticked or starred stays where it is, so a slip
 // can be put right and a note half written does not vanish.
 const matching = ref(new Set<string>())
 function choose(next: Filter) {
   filter.value = next
-  matching.value = new Set(items.value.filter(item => next === 'top' ? item.stars >= 4 : !item.learned).map(item => item.id))
+  matching.value = new Set(items.value.filter(item => next === 'top' ? item.stars >= 4 : next === 'found' ? has(item) : !item.learned).map(item => item.id))
 }
 const shown = computed(() => filter.value === 'all' ? items.value : items.value.filter(item => matching.value.has(item.id)))
-watch(() => props.document.id, () => { filter.value = 'all'; items.value = []; void load() }, { immediate: true })
-
-// ---- Stars, 為什麼錯, 學會了: shown at once, saved one after another, put back when refused --------------------
-type Part = Partial<Pick<MistakeItem, 'stars' | 'reason' | 'learned'>>
-const queues = new Map<string, Promise<void>>()
-const latest = new Map<string, number>()
-/** What the server is known to hold while a choice is on its way. */
-const confirmed = new Map<string, unknown>()
-let clicks = 0
-
-function change(item: MistakeItem, part: Part) {
-  const field = Object.keys(part)[0] as keyof Part
-  const key = `${item.id}:${field}`
-  if (!confirmed.has(key)) confirmed.set(key, item[field])
-  const click = ++clicks
-  latest.set(key, click)
-  Object.assign(item, part)
-  const url = `/api/mistakes/items/${item.id}/`
-  const send = async () => {
-    try {
-      const saved = field === 'learned' ? await api<MistakeItem>(`${url}learned/`, 'PUT', part) : await api<MistakeItem>(url, 'PATCH', part)
-      confirmed.set(key, saved[field])
-    } catch (cause) {
-      failed(`第 ${item.number} 題沒有存成功`, cause)
-    }
-    if (latest.get(key) !== click) return  // another choice for the same thing is waiting
-    Object.assign(item, { [field]: confirmed.get(key) })
-    confirmed.delete(key)
-  }
-  const run = (queues.get(item.id) ?? Promise.resolve()).then(send)
-  queues.set(item.id, run)
+async function begin() {
+  filter.value = 'all'
+  items.value = []
+  await load()
+  if (items.value.some(has)) choose('found')
+  // Back from a question (#q-…): to where it is in the list.
+  const spot = route.hash.startsWith('#q-') ? route.hash.slice(1) : ''
+  if (spot) void nextTick(() => document.getElementById(spot)?.closest('article')?.scrollIntoView({ block: 'start' }))
 }
-function noted(item: MistakeItem, saved: MistakeItem) {
-  item.note = saved.note
-  item.note_revision = saved.note_revision
-}
+watch([() => props.document.id, () => route.query.hl], () => void begin(), { immediate: true })
 
 // ---- Order, removing and bringing back ------------------------------------------------------------------------
 const renumber = () => items.value.forEach((item, index) => { item.number = index + 1 })
@@ -165,19 +145,7 @@ async function restore(id: string) {
   }
 }
 
-// ---- A photo, large -------------------------------------------------------------------------------------------
-async function enlarge(item: MistakeItem) {
-  // Just this one: the lightbox loads every picture it is given, and a notebook may hold hundreds of photos.
-  const photo = new Image()
-  photo.alt = `第 ${item.number} 題`
-  photo.src = item.image.url
-  try {
-    const { openLightbox } = await import('../../lightbox')
-    await openLightbox([photo], 0, { download: true, look: site.lightboxLook })
-  } catch (cause) {
-    failed('無法放大照片', cause)
-  }
-}
+const open = (item: MistakeItem) => enlarge(item, site.lightboxLook).catch(cause => failed('無法放大照片', cause))
 
 // ---- Photos dropped or pasted here go to the page that adds them --------------------------------------------------------
 const over = ref(false)
@@ -249,7 +217,7 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
         <QuestionCard v-for="item in shown" :key="item.id" :item="item" :editable="session.canEdit"
           :fixed="filter === 'all' ? '' : '切換到「全部」才能調整順序'" :last="item.number === items.length"
           @change="part => change(item, part)" @learned="learned => change(item, { learned })" @noted="saved => noted(item, saved)"
-          @open="enlarge(item)" @move="by => move(item, by)" @remove="remove(item)" />
+          @open="open(item)" @move="by => move(item, by)" @remove="remove(item)" />
         <p v-if="!shown.length" class="none">沒有符合的題目</p>
       </div>
     </template>

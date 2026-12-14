@@ -1,5 +1,6 @@
 // What the mistake notebook's pages share (docs/docs/MISTAKES_PLAN.md).
 import { ApiError } from '../../api'
+import type { LightboxLook } from '../../lightbox'
 import type { DocumentDetails } from '../composables/useDocument'
 
 export type MistakeItem = {
@@ -59,4 +60,37 @@ export function takePhotos() {
   const files = waiting
   waiting = []
   return files
+}
+
+// ---- A photo, large -------------------------------------------------------------------------------------------
+/** A turned copy for the lightbox, which shows files as they are. */
+async function turnedCopy(item: MistakeItem) {
+  const photo = new Image()
+  photo.src = item.image.url
+  await photo.decode()
+  const canvas = document.createElement('canvas')
+  const aside = item.rotation % 180 !== 0
+  canvas.width = aside ? photo.naturalHeight : photo.naturalWidth
+  canvas.height = aside ? photo.naturalWidth : photo.naturalHeight
+  const pen = canvas.getContext('2d')!
+  pen.translate(canvas.width / 2, canvas.height / 2)
+  pen.rotate(item.rotation * Math.PI / 180)
+  pen.drawImage(photo, -photo.naturalWidth / 2, -photo.naturalHeight / 2)
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+  if (!blob) throw new Error('The photo could not be turned')
+  return URL.createObjectURL(blob)
+}
+
+/** Just this one: the lightbox loads every picture it is given, and a notebook may hold hundreds of photos. */
+export async function enlarge(item: MistakeItem, look?: LightboxLook) {
+  const turned = item.rotation ? await turnedCopy(item) : ''
+  const photo = new Image()
+  photo.alt = `第 ${item.number} 題`
+  photo.src = turned || item.image.url
+  try {
+    const { openLightbox } = await import('../../lightbox')
+    await openLightbox([photo], 0, { download: true, look })
+  } finally {
+    if (turned) URL.revokeObjectURL(turned)
+  }
 }
