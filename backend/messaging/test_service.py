@@ -24,6 +24,7 @@ class FakeClient:
         self.updates = []
         self.sent = []
         self.send_errors = []
+        self.poll_errors = []
         self.me = {"username": "hub_test_bot"}
         FakeClient.instances.append(self)
 
@@ -33,6 +34,8 @@ class FakeClient:
         return self.me
 
     def get_updates(self, offset, timeout):
+        if self.poll_errors:
+            raise self.poll_errors.pop(0)
         batch = [update for update in self.updates if update["update_id"] >= offset]
         self.updates = []
         return batch
@@ -68,6 +71,15 @@ class MessengerTests(TestCase):
         self.client.updates = list(updates)
         self.messenger.receive()
         self.messenger.send_due()
+
+    def test_a_lost_connection_is_forgotten_once_it_is_back(self):
+        self.client.poll_errors = [TelegramError(0, "無法連線到 Telegram：reset")]
+        self.messenger.receive()
+        state = MessengerState.current()
+        self.assertEqual((state.bot_status, state.last_error), ("error", "無法連線到 Telegram：reset"))
+        self.messenger.receive()
+        state = MessengerState.current()
+        self.assertEqual((state.bot_status, state.last_error), ("ok", ""))
 
     def test_reload_reads_the_bot_and_reports_problems(self):
         self.assertEqual(MessengerState.current().bot_status, "ok")

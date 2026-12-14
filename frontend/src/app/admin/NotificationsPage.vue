@@ -19,7 +19,7 @@ import IdentityField from './IdentityField.vue'
 
 type Link = { display_name: string; username: string; linked_at: string }
 type Overview = {
-  bot: { state: 'missing' | 'ok' | 'undecryptable' | 'invalid' | 'error'; source: '' | 'env' | 'site'; tail: string; username: string; error: string }
+  bot: { state: 'missing' | 'ok' | 'undecryptable' | 'invalid' | 'offline' | 'error'; source: '' | 'env' | 'site'; tail: string; username: string; error: string }
   messenger: { online: boolean; seen_at: string | null; pending: number; ignored: number }
   admins: { id: number; name: string; me: boolean; link: Link | null }[]
   categories: { key: string; label: string }[]
@@ -60,11 +60,12 @@ const BOT_STATES: Record<Overview['bot']['state'], { tone: 'ok' | 'warn' | 'off'
   missing: { tone: 'off', text: '尚未設定' },
   undecryptable: { tone: 'warn', text: '無法解密' },
   invalid: { tone: 'warn', text: 'Telegram 不接受這個 token' },
+  offline: { tone: 'warn', text: '服務沒有回應' },
   error: { tone: 'warn', text: '連線有問題' },
 }
 const botState = computed(() => data.value ? BOT_STATES[data.value.bot.state] : undefined)
 const me = computed(() => data.value?.admins.find(admin => admin.me))
-const ready = computed(() => data.value?.bot.state === 'ok' || data.value?.bot.state === 'error')
+const ready = computed(() => ['ok', 'offline', 'error'].includes(data.value?.bot.state ?? ''))
 const grouped = computed(() => (data.value?.categories ?? []).map(category => ({
   ...category, events: (data.value?.events ?? []).filter(event => event.category === category.key),
 })))
