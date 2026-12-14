@@ -73,6 +73,7 @@ const auditLabels: Record<string, string> = {
   site_cover_ratio_updated: '更改卡片封面比例',
   site_wording_updated: '更改公開站用詞',
   comment_settings_updated: '更改留言設定',
+  mistake_settings_updated: '更改錯題本設定',
   notifications_updated: '更改通知設定',
   comments_approve: '核准留言',
   comments_approve_trust: '核准留言，之後免審核',
