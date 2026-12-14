@@ -29,6 +29,10 @@ class TelegramConfig(models.Model):
 
 class TelegramLink(models.Model):
     """An admin's own Telegram account. One each way: a site account has one, a Telegram account one site account."""
+    class Target(models.TextChoices):
+        ALBUM = "album"
+        MISTAKES = "mistakes"
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_link")
     telegram_user_id = models.BigIntegerField(unique=True)
     chat_id = models.BigIntegerField()
@@ -37,9 +41,13 @@ class TelegramLink(models.Model):
     # The bot it was made with: a different bot cannot message this chat until the person starts it.
     bot_username = models.CharField(max_length=64, blank=True)
     linked_at = models.DateTimeField(auto_now_add=True)
-    # C3: the album photos go into, what the bot is waiting for ("album_name", "album_search") and until when,
+    # C3: the album photos go into, what the bot is waiting for ("album_name", "album_search", "mistake_search") and until when,
     # and how many photos came in today.
     current_album = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Where photos go: an album, or the mistake notebook chosen with /mistake. Kept apart from the notebook itself, so
+    # that photos do not turn to an album when it is deleted.
+    uploads_to = models.CharField(max_length=8, choices=Target.choices, default=Target.ALBUM)
+    current_notebook = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     awaiting = models.CharField(max_length=16, blank=True)
     awaiting_until = models.DateTimeField(null=True, blank=True)
     uploads_day = models.DateField(null=True, blank=True)

@@ -9,8 +9,9 @@ from django.db import OperationalError, close_old_connections, connections, tran
 from django.utils import timezone
 
 from comments.services import purge as purge_comments
+from mistakes import hooks as mistakes
 
-from . import comments, config, linking, notify, uploads
+from . import comments, config, linking, notebooks, notify, uploads
 from .channels.telegram import Client, TelegramError
 from .events import EVENTS
 from .models import MessengerState, Outbox, PendingPhoto, TelegramLink
@@ -30,6 +31,7 @@ STRANGER_PER_MINUTE = 20
 STRANGER_REPLY = "這個 bot 不對外開放。"
 HELP = ("直接傳相片，就會加到目前的相簿（以「檔案」方式傳送可保留原圖）。\n"
         "/album　切換相簿，或建立新相簿\n/album 關鍵字　搜尋相簿")
+HELP_MISTAKES = "\n/mistake　改放進錯題本，一張就是一題\n/mistake 關鍵字　搜尋錯題本"
 CHECK_SECONDS = 60
 
 
@@ -232,7 +234,7 @@ class Messenger:
         if link is None or not linking.is_linkable(link.user):
             self.stranger(sender, now)
             return
-        # C3: photos, /album and the answer to a question the bot asked.
+        # C3: photos, /album, /mistake and the answer to a question the bot asked.
         if text.startswith("/"):
             uploads.cancel_wait(link)
         if uploads.is_media(message):
@@ -240,10 +242,17 @@ class Messenger:
         elif text.startswith("/album"):
             parts = text.split(maxsplit=1)
             uploads.show_albums(link, parts[1].strip()[:60] if len(parts) == 2 else "")
-        elif text and not text.startswith("/") and uploads.awaited(link, text, now):
+        elif text.split(maxsplit=1)[:1] in (["/mistake"], ["/mistakes"]):
+            notebooks.show(link, text.partition(" ")[2].strip()[:60])
+        elif text and not text.startswith("/") and self.answered(link, text, now):
             pass
         else:
-            notify.queue(link, "reply", "Knowledge Hub", HELP)
+            notify.queue(link, "reply", "Knowledge Hub", HELP + (HELP_MISTAKES if mistakes.enabled() else ""))
+
+    def answered(self, link, text, now):
+        if link.awaiting == "album_name":  # a new album is where photos go from then on
+            uploads.settle(self.client, link)
+        return uploads.awaited(link, text, now)
 
     def handle_button(self, callback, now=None):
         """A press on one of the bot's buttons. Strangers' presses are counted like their messages."""
@@ -263,7 +272,13 @@ class Messenger:
             uploads.wait_for(link, "album_search")
         elif data == "album:new":
             uploads.wait_for(link, "album_name")
+        elif data == "mistake:search":
+            uploads.wait_for(link, "mistake_search")
+        elif data.startswith("mistake:"):
+            uploads.settle(self.client, link)
+            notebooks.choose(link, data.removeprefix("mistake:"))
         elif data.startswith("album:"):
+            uploads.settle(self.client, link)
             uploads.choose(link, data.removeprefix("album:"))
         elif data.startswith("layout:"):
             document_id, _, key = data.removeprefix("layout:").partition(":")

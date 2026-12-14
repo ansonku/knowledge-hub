@@ -14,8 +14,8 @@ from rest_framework.exceptions import APIException
 from documents import images, publication, services
 from documents.models import Category, Document, SiteSettings
 
-from . import notify
-from .models import PendingPhoto, TelegramConfig
+from . import notebooks, notify
+from .models import PendingPhoto, TelegramConfig, TelegramLink
 
 # Bot API: getFile only serves files up to 20 MB.
 MAX_BYTES = 20 * 1024 * 1024
@@ -64,10 +64,10 @@ def album_of(link):
 
 
 # ---- choosing -----------------------------------------------------------------------------------------
-def button(document, current=None):
+def button(document, current=None, kind="album"):
     mark = "（目前）" if current and document.pk == current.pk else ""
     title = document.title if len(document.title) <= 36 else f"{document.title[:35]}…"
-    return {"text": f"{title}{mark}", "callback_data": f"album:{document.pk}"}
+    return {"text": f"{title}{mark}", "callback_data": f"{kind}:{document.pk}"}
 
 
 def keyboard(documents, current=None, extras=True):
@@ -78,7 +78,8 @@ def keyboard(documents, current=None, extras=True):
 
 
 def show_albums(link, query=""):
-    current = album_of(link)
+    to_notebook = notebooks.chosen(link)
+    current = None if to_notebook else album_of(link)
     if query:
         found = list(albums(query)[:FOUND])
         if not found:
@@ -88,7 +89,7 @@ def show_albums(link, query=""):
     found = list(albums()[:RECENT])
     if current and current not in found:
         found.insert(0, current)
-    title = f"目前：〈{current.title}〉" if current else "還沒有選相簿"
+    title = f"目前：〈{current.title}〉" if current else ("目前放進錯題本" if to_notebook else "還沒有選相簿")
     body = "要換到哪一本？" if found else "還沒有任何相簿。按「新相簿…」建立一本。"
     return notify.queue(link, "reply", title, body, markup=keyboard(found, current))
 
@@ -97,16 +98,20 @@ def choose(link, document_id):
     document = usable(find(document_id))
     if document is None:
         return notify.queue(link, "reply", "這本相簿已經不存在", "用 /album 重新選擇。")
-    link.current_album = document
-    link.save(update_fields=["current_album"])
+    use(link, document)
     return notify.queue(link, "reply", "已切換", f"之後的相片會放進〈{document.title}〉。", url=f"/app/docs/{document.pk}/",
                         link_text="開啟相簿")
+
+
+def use(link, album):
+    link.current_album, link.uploads_to = album, TelegramLink.Target.ALBUM
+    link.save(update_fields=["current_album", "uploads_to"])
 
 
 def wait_for(link, what):
     link.awaiting, link.awaiting_until = what, timezone.now() + AWAIT
     link.save(update_fields=["awaiting", "awaiting_until"])
-    prompt = "新相簿的名稱？" if what == "album_name" else "要搜尋的相簿名稱？"
+    prompt = {"album_name": "新相簿的名稱？", "album_search": "要搜尋的相簿名稱？", "mistake_search": "要搜尋的錯題本名稱？"}[what]
     return notify.queue(link, "reply", prompt, "直接回覆這則訊息，5 分鐘內有效。", markup={"force_reply": True})
 
 
@@ -125,6 +130,8 @@ def awaited(link, text, now=None):
         return False
     if what == "album_search":
         show_albums(link, text.strip()[:60])
+    elif what == "mistake_search":
+        notebooks.show(link, text.strip()[:60])
     else:
         create_album(link, text)
     return True
@@ -156,8 +163,7 @@ def create_album(link, title):
             services.change_document(link.user, document.pk, {"presentation": Document.Presentation.GALLERY})
     except (APIException, DjangoPermissionDenied) as failure:
         return notify.queue(link, "reply", "無法建立相簿", reason(failure))
-    link.current_album = document
-    link.save(update_fields=["current_album"])
+    use(link, document)
     return notify.queue(link, "reply", "已建立相簿",
                         f"〈{document.title}〉在「{document.category.name}」，之後的相片會放進這本。\n要用哪種版面？不選就跟隨系統預設。",
                         url=f"/app/docs/{document.pk}/", link_text="開啟相簿", markup=layout_keyboard(document))
@@ -242,19 +248,39 @@ def alt(caption):
     return " ".join(re.sub(r"[\[\]\r\n]+", " ", caption).split())[:200]
 
 
-def flush(client, now=None):
-    """Add every ready group to its album. Returns how many groups were handled."""
+def settle(client, link):
+    """Before photos go somewhere else: those already sent go where they were meant to, without waiting for more."""
+    flush(client, timezone.now() + QUIET, link)
+
+
+def flush(client, now=None, only=None):
+    """Add every ready group (`only` one account's) to its album or notebook. Returns how many groups were handled."""
     handled = 0
     for link_id, group in ready_groups(now):
+        if only and link_id != only.pk:
+            continue
         items = list(PendingPhoto.objects.select_related("link__user").filter(link_id=link_id, group=group).order_by("message_id", "pk"))
         if not items:
             continue
         try:
-            add_group(client, items[0].link, items)
+            link = items[0].link
+            if notebooks.chosen(link):
+                notebooks.add_group(client, link, items)
+            else:
+                add_group(client, link, items)
         finally:
             PendingPhoto.objects.filter(pk__in=[item.pk for item in items]).delete()
         handled += 1
     return handled
+
+
+def fetch(client, item):
+    return client.download(client.get_file(item.file_id)["file_path"], MAX_BYTES)
+
+
+def told(failure):
+    """Why one photo did not go in, in words for the person who sent it."""
+    return (failure.description or "下載失敗") if hasattr(failure, "description") else reason(failure)
 
 
 def add_group(client, link, items):
@@ -264,11 +290,9 @@ def add_group(client, link, items):
     added, failed = [], []
     for item in items:
         try:
-            info = client.get_file(item.file_id)
-            data = client.download(info["file_path"], MAX_BYTES)
-            image, _ = images.add_image(link.user, album.pk, SimpleUploadedFile("telegram-photo", data))
+            image, _ = images.add_image(link.user, album.pk, SimpleUploadedFile("telegram-photo", fetch(client, item)))
         except Exception as failure:  # noqa: BLE001 — every reason is told back, the rest still go in
-            failed.append(reason(failure) if not hasattr(failure, "description") else (failure.description or "下載失敗"))
+            failed.append(told(failure))
             continue
         added.append((image, alt(item.caption), item.as_file))
     if added:

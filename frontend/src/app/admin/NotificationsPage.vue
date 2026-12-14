@@ -30,6 +30,8 @@ type Overview = {
   unlinked?: number
   uploads: {
     enabled: boolean; default_album: string | null; new_album_category: string | null
+    /** The site has the mistake notebook switched on: /mistake works. */
+    notebooks: boolean
     albums: { id: string; title: string }[]; categories: { id: string; name: string }[]
     daily: number; max_mb: number; collection: string
   }
@@ -345,6 +347,7 @@ const statusText = (row: Overview['recent'][number]) => row.status === 'pending'
           <div>
             <h2 id="uploads-h">用 Telegram 上傳相片</h2>
             <p class="note">傳相片給 bot，就會加到相簿最後面（存成一個新版本）。在 Telegram 用 <code>/album</code> 切換要放進哪一本，或建立新相簿。</p>
+            <p v-if="data.uploads.notebooks" class="note">要放進錯題本，用 <code>/mistake</code> 選一本：一張相片就是一題，說明文字會存成筆記。改回相簿再用 <code>/album</code>。</p>
           </div>
           <label class="switch-line" for="uploads-enabled">
             <ToggleSwitch :model-value="data.uploads.enabled" input-id="uploads-enabled" :disabled="saving" @update:model-value="value => saveUploads({ enabled: value })" />
@@ -368,7 +371,7 @@ const statusText = (row: Overview['recent'][number]) => row.status === 'pending'
         <ul class="facts-list">
           <li>只接受相片，影片不支援。以「相片」方式傳送會被 Telegram 壓縮；要原圖請用「檔案」方式傳送。</li>
           <li>每張上限 {{ data.uploads.max_mb }} MB（Telegram 的限制），同時套用網站的單檔上限與儲存空間檢查。</li>
-          <li>一次傳多張會合併成一個版本，bot 只回覆一次。每天最多 {{ data.uploads.daily }} 張。</li>
+          <li>一次傳多張，bot 只回覆一次；放進相簿時合併成一個版本。每天最多 {{ data.uploads.daily }} 張。</li>
         </ul>
       </section>
 

@@ -88,7 +88,16 @@ async function replace(event: Event) {
     progress.value = undefined
   }
 }
-const open = (target: MistakeItem) => enlarge(target, site.lightboxLook).catch(cause => failed('無法放大照片', cause))
+/** The arrows go through the whole notebook; closing leads to the question seen last. */
+async function open(target: MistakeItem) {
+  const id = bookId.value
+  try {
+    const last = await enlarge(book.value!.items, target, site.lightboxLook)
+    if (last && last !== target && id === bookId.value && item.value === target) void go(last)
+  } catch (cause) {
+    failed('無法放大照片', cause)
+  }
+}
 </script>
 
 <template>
