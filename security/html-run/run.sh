@@ -25,8 +25,7 @@ cleanup() {
     # The data folders belong to container users; remove them from a container.
     docker run --rm -v "$work:/work" alpine:3 sh -c 'rm -rf /work/* /work/.env' >/dev/null 2>&1
     rmdir "$work" 2>/dev/null
-    docker image rm ghcr.io/ansonku/knowledge-hub-backend:gate ghcr.io/ansonku/knowledge-hub-nginx:gate \
-        ghcr.io/ansonku/knowledge-hub-ai:gate >/dev/null 2>&1
+    docker image rm ghcr.io/ansonku/knowledge-hub-backend:gate ghcr.io/ansonku/knowledge-hub-nginx:gate >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -72,8 +71,6 @@ fi
 step "building images"
 docker build -q -t ghcr.io/ansonku/knowledge-hub-backend:gate "$repo/backend" >/dev/null
 docker build -q -t ghcr.io/ansonku/knowledge-hub-nginx:gate -f "$repo/nginx/Dockerfile" "$repo" >/dev/null
-# The NAS compose runs the ai service too (it stays idle: face recognition is off in this copy).
-docker build -q -t ghcr.io/ansonku/knowledge-hub-ai:gate "$repo/ai" >/dev/null
 
 step "starting the throwaway site"
 cp "$repo/deploy/nas/compose.yaml" "$work/"
@@ -93,11 +90,14 @@ docker run --rm -v "$work:/work" alpine:3 sh -c '
     install -d -m 700 -o 999 -g 2101 /work/documents
     install -d -m 750 -o 999 -g 2101 /work/documents/videos
     install -d -m 700 /work/caddy'
-compose up -d --wait --wait-timeout 300 >/dev/null
+# Only what serves pages. The others are not needed, and a container that starts or stops meanwhile changes the
+# host's network interfaces, which makes Chromium drop a request in flight (ERR_NETWORK_CHANGED).
+services=(db backend nginx)
+compose up -d --wait --wait-timeout 300 "${services[@]}" >/dev/null
 # Run HTML in this copy whatever the checkout says, then make the fixtures.
 compose exec -T -u 0 backend sed -i 's/^GATE_PASSED = False$/GATE_PASSED = True/' documents/htmlrun.py
 compose restart backend >/dev/null
-compose up -d --wait --wait-timeout 120 >/dev/null
+compose up -d --wait --wait-timeout 120 "${services[@]}" >/dev/null
 compose exec -T backend python manage.py shell < "$here/fixtures.py"
 
 step "starting the TLS front"
