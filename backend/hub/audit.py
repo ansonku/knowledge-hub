@@ -32,9 +32,10 @@ CATEGORIES = ("account", "signin", "document", "publish", "trash", "deletion")
 # "maintenance" holds counts only (see hub.maintenance), never paths.
 # "backup" is a backup name and "error" the reason a backup failed, shown to admins on the backup page too.
 # "comments" holds numbers and document titles, "comment_settings" what changed; never a comment or a blocked word.
+# "mistakes" is whether notebooks were switched on.
 ACCOUNT_DETAIL_KEYS = (
     "reason", "role", "old_role", "identity_verified", "maintenance", "gallery", "backup", "error", "comments", "comment_settings",
-    "backup_schedule")
+    "backup_schedule", "mistakes")
 
 
 class AuditQuery(serializers.Serializer):

@@ -29,6 +29,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
+from mistakes import hooks as mistakes
 from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
@@ -192,16 +193,20 @@ def lock_storage(*, shared):
 
 
 def unused_images(now=None):
-    """Images that no version refers to and that were last uploaded more than the grace period ago."""
+    """Images that no version, cover or mistake notebook uses and that were last uploaded more than the grace period ago."""
     referenced = VersionImage.objects.filter(image=OuterRef("pk"))
     cover = Document.objects.filter(cover_image=OuterRef("pk"))  # P22: a cover is in use
-    return DocumentImage.objects.filter(uploaded_at__lt=(now or timezone.now()) - GRACE).exclude(Exists(referenced)).exclude(Exists(cover))
+    return DocumentImage.objects.filter(uploaded_at__lt=(now or timezone.now()) - GRACE)\
+        .exclude(Exists(referenced)).exclude(Exists(cover)).exclude(pk__in=mistakes.image_ids())
 
 
 def collect_unused_images(*, dry_run=False):
     """Remove unused images past the grace period. Returns (count, bytes)."""
+    from mistakes.services import purge  # it imports this module
     with transaction.atomic():
         lock_storage(shared=False)
+        if not dry_run:
+            purge()  # questions removed a day ago stop holding their photos
         victims = list(unused_images().values_list("pk", "document_id", "format", "size"))
         if dry_run or not victims:
             return len(victims), sum(row[3] for row in victims)
@@ -299,6 +304,8 @@ def can_read(user, image):
     document = image.document
     if document.is_trashed:
         return False
+    if mistakes.is_notebook(document):  # never public, and members see them only while the site has them on
+        return has_role(user, *User.Role.values) and mistakes.enabled()
     if has_role(user, *User.Role.values):
         return True
     publication = ArticlePublication.objects.filter(document_id=document.pk).only("version_id").first()

@@ -14,6 +14,7 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from mistakes import hooks as mistakes
 from users.permissions import CanReadLibrary
 
 from . import htmlrun, search
@@ -36,6 +37,17 @@ def readable():
     )
 
 
+def mark_notebooks(cards, presentations):
+    """Mistake notebooks say so, and how many questions they hold. The portal opens them in the workspace."""
+    counts = mistakes.counts([pk for pk, presentation in presentations.items() if presentation == mistakes.NOTEBOOK])
+    for card in cards:
+        if presentations.get(card["document_id"]) == mistakes.NOTEBOOK:
+            card["questions"] = counts.get(card["document_id"], 0)
+            if "excerpt" in card:
+                card["excerpt"] = f"錯題本 · {card['questions']} 題"
+    return cards
+
+
 def collection_ref(category_id, index):
     if not category_id or category_id not in index:
         return None
@@ -51,12 +63,16 @@ def read_nav(request):
     direct = dict(
         active_documents().filter(category__isnull=False).values_list("category_id").annotate(count=Count("pk"))
     )
+    rows = list(active_documents().order_by("-updated_at", "pk")
+                .values_list("pk", "title", "category_id", "updated_at", "presentation")[:NAV_LIMIT])
     articles = [
         {"document_id": pk, "title": title, "collection_id": category, "updated_at": updated}
-        for pk, title, category, updated in active_documents().order_by("-updated_at", "pk")
-        .values_list("pk", "title", "category_id", "updated_at")[:NAV_LIMIT]
+        for pk, title, category, updated, _ in rows
     ]
-    return Response({"collections": collection_tree(direct, index), "articles": add_covers(articles, public=False)})
+    return Response({
+        "collections": collection_tree(direct, index),
+        "articles": mark_notebooks(add_covers(articles, public=False), {row[0]: row[4] for row in rows}),
+    })
 
 
 @never_cache
@@ -75,12 +91,12 @@ def read_articles(request):
         if terms else documents.order_by("-updated_at", "pk")
     rows = documents.annotate(
         sample=Left("current_version__search_text", SAMPLE_LENGTH), text_length=Length("current_version__search_text"),
-    ).values("pk", "title", "format", "updated_at", "category_id", "public", "sample", "text_length")
+    ).values("pk", "title", "format", "updated_at", "category_id", "public", "sample", "text_length", "presentation")
     paginator = Paginator(rows, PAGE_SIZE)
     page = paginator.get_page(request.query_params.get("page"))
     matches = search.document_matches([row["pk"] for row in page], terms)
     return Response({
-        "results": add_covers([
+        "results": mark_notebooks(add_covers([
             {
                 "document_id": row["pk"], "title": row["title"], "format": row["format"], "updated_at": row["updated_at"],
                 "excerpt": summarise(row["sample"] or "", row["title"], row["format"]),
@@ -90,7 +106,7 @@ def read_articles(request):
                 **({"matches": matches.get(row["pk"], {"fields": [], "snippets": []})} if terms else {}),
             }
             for row in page
-        ], public=False),
+        ], public=False), {row["pk"]: row["presentation"] for row in page}),
         "page": page.number, "pages": paginator.num_pages, "count": paginator.count,
     })
 

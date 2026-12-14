@@ -19,6 +19,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from mistakes import hooks as mistakes
 from users.permissions import IsAdmin
 
 from . import activity, htmlrun, search, storage
@@ -72,6 +73,8 @@ def publication_body(version, document_format):
 
 
 def publish(document, actor, data):
+    if mistakes.is_notebook(document):
+        raise ValidationError({"detail": "錯題本不能公開。"})
     if data["title"] != document.title:
         raise ValidationError("文件標題已變更，請重新開啟發布設定後確認。")
     version = get_object_or_404(document.versions.defer("search_text"), pk=data["version"])
@@ -91,7 +94,7 @@ def publish(document, actor, data):
 @permission_classes([IsAdmin])
 @transaction.atomic
 def manage_publication(request, document_id):
-    documents = Document.objects.filter(is_trashed=False)
+    documents = Document.objects.filter(mistakes.visible(), is_trashed=False)
     if request.method != "GET":
         documents = documents.select_for_update()
     document = get_object_or_404(documents, pk=document_id)
@@ -245,11 +248,11 @@ def album_filter(prefix=""):
 
 
 def by_kind(query, kind, prefix=""):
-    """?kind=article|album narrows a list; anything else leaves it whole."""
+    """?kind=article|album narrows a list; anything else leaves it whole. A mistake notebook (reading portal) is neither."""
     if kind == "album":
         return query.filter(album_filter(prefix))
     if kind == "article":
-        return query.exclude(album_filter(prefix))
+        return query.exclude(album_filter(prefix)).exclude(**{f"{prefix}presentation": Document.Presentation.MISTAKES})
     return query
 
 

@@ -110,7 +110,7 @@ hub.example.org {
 sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt
 ```
 
-透過 Cloudflare 時，在管理中心把影片上限設為 100 MB（Cloudflare 免費方案單一請求的上限）。SMTP、Google 登入、Telegram 通知、留言與人臉辨識可以之後再設定，見 [部署操作說明](docs/docs/DEPLOY.md)。
+透過 Cloudflare 時，在管理中心把影片上限設為 100 MB（Cloudflare 免費方案單一請求的上限）。SMTP、Google 登入、Telegram 通知、留言、錯題本與人臉辨識可以之後再設定，見 [部署操作說明](docs/docs/DEPLOY.md)。
 
 **更新**：
 

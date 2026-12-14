@@ -27,7 +27,8 @@ const isPublic = computed(() => props.card.public ?? true)
       <span v-if="card.path.length" class="tag" :class="colorClass(card.collection)">{{ path }}</span>
       <span v-if="member" class="visibility" :class="{ public: isPublic }">{{ isPublic ? '公開' : '內部' }}</span>
       <time v-if="!featured" :datetime="cardDate(card)">{{ publicDate(cardDate(card)) }}</time>
-      <span>約 {{ card.reading_minutes }} 分鐘</span>
+      <span v-if="card.questions !== undefined" class="notebook">錯題本</span>
+      <span v-else>約 {{ card.reading_minutes }} 分鐘</span>
     </span>
     <span class="card-title"><HighlightText :text="card.title" :terms="terms ?? []" /></span>
     <!-- P16b: a search shows where each result matched instead of its opening lines. -->
@@ -54,6 +55,7 @@ const isPublic = computed(() => props.card.public ?? true)
 .tag { padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-sm); font-weight: 600; }
 .visibility { padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-sm); background: var(--ui-private-bg); color: var(--ui-private-text); font-weight: 600; }
 .visibility.public { background: var(--ui-public-bg); color: var(--ui-public-text); }
+.notebook { padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-sm); background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); font-weight: 600; }
 .card-title { font-size: 1.0625rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .card-excerpt { color: var(--ui-text-secondary); font-size: .90625rem; line-height: 1.7; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 </style>

@@ -2,7 +2,7 @@ import { followMaintenance, followSetup } from '../api'
 import type { SearchMatches } from '../searchTerms'
 import { computed, ref, type Ref } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
-import type { CollectionColor, Format } from '../app/types'
+import type { CollectionColor, Format, Presentation } from '../app/types'
 
 /** Shapes returned by the public (visitor) API; see backend/documents/publication.py. */
 export type PublicCollection = { id: string; name: string; color: CollectionColor | '' }
@@ -12,7 +12,7 @@ export type PublicNode = PublicCollection & { parent: string | null; depth: numb
 /** P21b: an article's cover (a thumbnail; url is null for an album without pictures). P22: count is null unless an album. */
 // P29: width and height are the original picture's; a cover without a picture (url null) has none.
 export type AlbumCover = { url: string | null; count: number | null; width?: number; height?: number }
-export type PublicNavArticle = { document_id: string; title: string; collection_id: string | null; date: string; cover?: AlbumCover }
+export type PublicNavArticle = { document_id: string; title: string; collection_id: string | null; date: string; cover?: AlbumCover; questions?: number }
 export type PublicNav = { collections: PublicNode[]; articles: PublicNavArticle[] }
 export type PublicCard = {
   document_id: string
@@ -24,6 +24,8 @@ export type PublicCard = {
   public?: boolean
   excerpt: string
   cover?: AlbumCover
+  /** Member portal: set for a mistake notebook, which opens in the workspace. */
+  questions?: number
   /** P16: present when the list was searched. */
   matches?: SearchMatches
   reading_minutes: number
@@ -37,7 +39,7 @@ export type PublicArticle = {
   body: string
   /** Sizes of this site's pictures the article shows, for gallery layouts. */
   image_sizes?: Record<string, [number, number]>
-  presentation?: 'article' | 'gallery'
+  presentation?: Presentation
   gallery_layout?: string
   /** Linked documents the reader may open (published ones on the public site). */
   linked_documents?: string[]

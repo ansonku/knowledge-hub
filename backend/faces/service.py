@@ -12,7 +12,7 @@ from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
 from documents import storage
-from documents.models import DocumentImage
+from documents.models import Document, DocumentImage
 
 from . import changes, packages
 from .client import Client, Refused, Unreachable
@@ -64,8 +64,9 @@ def prepared(image):
 
 
 def waiting():
-    """The next picture to look at: never looked at (newest first), then retries that are due."""
-    fresh = DocumentImage.objects.filter(face_state__isnull=True).order_by("-created_at").first()
+    """The next picture to look at: never looked at (newest first), then retries that are due.
+    Photos of exam questions are left out: whoever is printed on them is nobody to name."""
+    fresh = DocumentImage.objects.filter(face_state__isnull=True).exclude(document__presentation=Document.Presentation.MISTAKES).order_by("-created_at").first()
     if fresh:
         return fresh
     due = (ImageFaceState.objects.filter(status=ImageFaceState.Status.RETRY, next_attempt_at__lte=timezone.now())

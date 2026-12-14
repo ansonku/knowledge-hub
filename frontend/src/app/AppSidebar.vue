@@ -12,6 +12,7 @@ import { useSite } from '../stores/site'
 import { newCollection } from './collectionEditor'
 import { groupOf, groupsFor, lastAdminPage } from './admin/adminNav'
 import { useAttention } from '../stores/attention'
+import { useMistakes } from '../stores/mistakes'
 import { useFaces } from '../stores/faces'
 
 const site = useSite()
@@ -24,6 +25,7 @@ const theme = useTheme()
 const route = useRoute()
 const router = useRouter()
 const faces = useFaces()
+const mistakes = useMistakes()
 watch(() => session.isAdmin, () => { void faces.load() }, { immediate: true })
 
 type NavItem = { name: string; label: string; icon: IconName; to: RouteLocationRaw; badge?: string; tone?: 'warn' }
@@ -32,6 +34,7 @@ const primary = computed<NavItem[]>(() => [
   { name: 'app-library', label: '全部文件', icon: 'files', to: { name: 'app-library' } },
   { name: 'app-recent', label: '最近閱讀', icon: 'clock', to: { name: 'app-recent' } },
   { name: 'app-favorites', label: '收藏', icon: 'star', to: { name: 'app-favorites' } },
+  ...(mistakes.enabled ? [{ name: 'app-find-mistakes', label: '找錯題', icon: 'mistake' as const, to: { name: 'app-find-mistakes' } }] : []),
   // F5: 人物, admins only, once face recognition was turned on.
   ...(faces.visible ? [{
     name: 'app-people', label: '人物', icon: 'face' as const, to: { name: 'app-people' },

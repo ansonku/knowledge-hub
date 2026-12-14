@@ -5,7 +5,7 @@ import ConfirmDialog from 'primevue/confirmdialog'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import Toast from 'primevue/toast'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useSession } from '../stores/session'
 import { useTaxonomy } from '../stores/taxonomy'
@@ -20,6 +20,9 @@ import UploadTray from './components/UploadTray.vue'
 import NewMarkdownDialog from './components/NewMarkdownDialog.vue'
 import { useUploads } from '../stores/uploads'
 import { useSite } from '../stores/site'
+import { useMistakes } from '../stores/mistakes'
+
+const NewNotebookDialog = defineAsyncComponent(() => import('./mistakes/NewNotebookDialog.vue'))
 
 const site = useSite()
 const session = useSession()
@@ -34,6 +37,7 @@ const failed = ref(false)
 const drawerOpen = ref(false)
 const paletteOpen = ref(false)
 const uploads = useUploads()
+const mistakes = useMistakes()
 const chooser = ref<HTMLInputElement>()
 const dragDepth = ref(0)
 
@@ -52,6 +56,7 @@ async function start() {
     await taxonomy.load()
     ready.value = true
     void workspace.refresh(true)
+    void mistakes.load()
   } catch {
     failed.value = true
   }
@@ -73,6 +78,13 @@ function newMarkdown() {
   if (!session.canEdit) return
   createCategory.value = uploadCategory()
   creating.value = true
+}
+
+const creatingNotebook = ref(false)
+function newNotebook() {
+  if (!mistakes.canCreate) return
+  createCategory.value = uploadCategory()
+  creatingNotebook.value = true
 }
 
 function chooseFiles() {
@@ -186,10 +198,11 @@ onBeforeUnmount(() => {
       </aside>
       <main id="app-main" class="main" tabindex="-1">
         <SiteNotice />
-        <RouterView @upload="chooseFiles" @create="newMarkdown" />
+        <RouterView @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" />
       </main>
-      <CommandPalette v-model:open="paletteOpen" @upload="chooseFiles" @create="newMarkdown" />
+      <CommandPalette v-model:open="paletteOpen" @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" />
       <NewMarkdownDialog v-model:visible="creating" :default-category="createCategory" />
+      <NewNotebookDialog v-if="mistakes.canCreate" v-model:visible="creatingNotebook" :default-category="createCategory" />
       <input ref="chooser" type="file" :accept="session.isAdmin ? '.md,.html' : '.md'" multiple hidden @change="onChosen">
       <UploadTray />
       <CollectionDialog />

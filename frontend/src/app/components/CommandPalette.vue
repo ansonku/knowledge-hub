@@ -8,17 +8,19 @@ import { currentPublicArticle, openPublic } from '../publicLink'
 import { api } from '../../api'
 import { useSession } from '../../stores/session'
 import { useTaxonomy } from '../../stores/taxonomy'
+import { useMistakes } from '../../stores/mistakes'
 import { useTheme } from '../../stores/theme'
 import type { DocumentPage, DocumentRow } from '../types'
 import UiIcon, { type IconName } from './UiIcon.vue'
 
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ upload: []; create: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
 
 const router = useRouter()
 const session = useSession()
 const taxonomy = useTaxonomy()
 const theme = useTheme()
+const mistakes = useMistakes()
 
 type Command = { id: string; group: string; label: string; hint?: string; snippet?: string; keywords?: string; icon: IconName; run: () => void }
 
@@ -41,6 +43,7 @@ const navigation = computed<Command[]>(() => [
   { id: 'nav-library', group: '前往', label: '全部文件', icon: 'files', run: () => go({ name: 'app-library' }) },
   { id: 'nav-recent', group: '前往', label: '最近閱讀', icon: 'clock', run: () => go({ name: 'app-recent' }) },
   { id: 'nav-favorites', group: '前往', label: '收藏', icon: 'star', run: () => go({ name: 'app-favorites' }) },
+  ...(mistakes.enabled ? [{ id: 'nav-find-mistakes', group: '前往', label: '找錯題', keywords: '錯題本 複習', icon: 'mistake' as const, run: () => go({ name: 'app-find-mistakes' }) }] : []),
   { id: 'nav-published', group: '前往', label: '已公開文章', icon: 'globe', run: () => go({ name: 'app-published' }) },
   ...(session.canEdit ? [{ id: 'nav-trash', group: '前往', label: '回收桶', icon: 'trash' as const, run: () => go({ name: 'app-trash' }) }] : []),
   { id: 'nav-portal', group: '前往', label: '閱讀入口', icon: 'book', run: () => { open.value = false; window.location.assign('/read/') } },
@@ -54,6 +57,7 @@ const actions = computed<Command[]>(() => [
   ...(session.canEdit ? [
     { id: 'act-upload', group: '動作', label: '上傳文件', icon: 'upload' as const, run: () => { open.value = false; emit('upload') } },
     { id: 'act-create', group: '動作', label: '新增 Markdown 文件', icon: 'edit' as const, run: () => { open.value = false; emit('create') } },
+    ...(mistakes.canCreate ? [{ id: 'act-create-notebook', group: '動作', label: '新增錯題本', icon: 'mistake' as const, run: () => { open.value = false; emit('createNotebook') } }] : []),
   ] : []),
   {
     id: 'act-theme', group: '動作', label: theme.isDark ? '切換為淺色模式' : '切換為深色模式',
@@ -78,6 +82,7 @@ const SETTINGS: { label: string; page: string; hash: string; keywords: string }[
   { label: '公告橫幅', page: 'app-site-settings', hash: '#notice', keywords: '公告 橫幅 notice banner' },
   { label: '留言開關與審核方式', page: 'app-site-settings', hash: '#comments', keywords: '留言 開關 審核 comment' },
   { label: '防垃圾留言', page: 'app-site-settings', hash: '#comment-spam', keywords: '留言 垃圾 封鎖詞 上限 spam' },
+  { label: '錯題本開關', page: 'app-site-settings', hash: '#mistakes', keywords: '錯題本 開關 mistakes' },
   { label: '相簿與燈箱', page: 'app-site-settings', hash: '#gallery', keywords: '相簿 燈箱 gallery lightbox 動畫' },
   { label: '自動備份', page: 'app-maintenance', hash: '#backup-schedule', keywords: '備份 自動 排程 週期 backup schedule' },
   { label: '立即執行維護', page: 'app-maintenance', hash: '#jobs', keywords: '維護 清理 索引 一致性 maintenance 備份 backup' },

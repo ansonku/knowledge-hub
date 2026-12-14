@@ -1,6 +1,7 @@
 import type { Limits } from '../fileLimits'
 import type { SearchMatches } from '../searchTerms'
 export type Format = 'html' | 'md'
+export type Presentation = 'article' | 'gallery' | 'mistakes'
 export type Label = { id: string; name: string }
 /** A tag from /api/tags/, with the number of non-trashed documents carrying it. */
 export type TagItem = Label & { document_count?: number }
@@ -21,6 +22,10 @@ export type DocumentRow = {
   category_name: string | null
   tags: Label[]
   current_version: { number: number }
+  /** 'mistakes' is a mistake notebook: a Markdown document whose questions live beside its versions. */
+  presentation?: Presentation
+  /** Questions in a mistake notebook (document list only). */
+  question_count?: number
   is_public?: boolean
   is_favorite?: boolean
   /** Published version number, or null when the document is private. */
@@ -50,6 +55,13 @@ export type DocumentPage = {
   limits: Limits
   /** The order the server used (relevance only when searching). */
   ordering?: string
+}
+
+export const isNotebook = (row?: { presentation?: Presentation }) => row?.presentation === 'mistakes'
+/** The small mark in front of a document: its format, or that it is a mistake notebook. */
+export function badgeOf(row: { format: Format; presentation?: Presentation }) {
+  if (isNotebook(row)) return { kind: 'mistakes', text: '錯題本', title: '錯題本' }
+  return { kind: row.format, text: row.format === 'html' ? 'HTML' : 'MD', title: formatLabel(row.format) }
 }
 
 export const formatLabel = (format: Format) => (format === 'html' ? 'HTML' : 'Markdown')
