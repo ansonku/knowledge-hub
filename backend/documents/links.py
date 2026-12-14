@@ -16,6 +16,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from mistakes import hooks as mistakes
 from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
@@ -65,11 +66,12 @@ def resolve(ids, user):
     """{id: {status, …}} for documents a member asks about: ok (with title), trashed or missing.
     Titles of trashed documents are for Editors and Admins, who can open the trash."""
     found = {str(document.pk): document for document in Document.objects.select_related("category").filter(pk__in=ids)}
+    hidden = set(Document.objects.filter(pk__in=ids).exclude(mistakes.visible()).values_list("pk", flat=True))
     sees_trash = has_role(user, User.Role.ADMIN, User.Role.EDITOR)
     result = {}
     for pk in ids:
         document = found.get(pk)
-        if document is None:
+        if document is None or document.pk in hidden:
             result[pk] = {"status": "missing"}
         elif document.is_trashed:
             result[pk] = {"status": "trashed", **({"title": document.title} if sees_trash else {})}

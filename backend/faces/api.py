@@ -11,7 +11,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from backups.api import confirm_identity, has_mfa
-from documents.models import DocumentImage
+from documents.models import Document, DocumentImage
 from users.lifecycle import audit
 from users.permissions import IsAdmin
 
@@ -50,7 +50,7 @@ def model_info(package):
 
 def progress():
     states = ImageFaceState.objects
-    total = DocumentImage.objects.count()
+    total = DocumentImage.objects.exclude(document__presentation=Document.Presentation.MISTAKES).count()
     done = states.filter(status=ImageFaceState.Status.DONE).count()
     failed = states.filter(status=ImageFaceState.Status.FAILED).count()
     retrying = states.filter(status=ImageFaceState.Status.RETRY).count()

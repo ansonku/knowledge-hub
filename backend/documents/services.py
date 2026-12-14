@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
 from users.models import User
+from mistakes import hooks as mistakes
 from users.permissions import ensure_admin_mfa, has_role
 
 from . import activity, cover_crop, limits, quota, search, storage
@@ -51,7 +52,14 @@ def require_html_uploader(actor):
 
 
 def active_documents():
-    return Document.objects.filter(is_trashed=False)
+    """Documents members can open: not in the trash, and mistake notebooks only while the site has them on."""
+    return Document.objects.filter(mistakes.visible(), is_trashed=False)
+
+
+def require_versions(document):
+    """A mistake notebook has no text of its own: no editor, no new versions."""
+    if mistakes.is_notebook(document):
+        raise ValidationError({"file": "錯題本不能編輯內文或上傳新版本。"})
 
 
 def add_upload(actor, data, document_id=None):
@@ -84,6 +92,7 @@ def add_upload(actor, data, document_id=None):
             number = 1
         else:
             document = get_object_or_404(active_documents().select_for_update(), pk=document_id)
+            require_versions(document)
             if document.format != suffix:
                 raise ValidationError({"file": "新版本必須維持原始文件格式。"})
             current = Version.objects.defer("search_text").get(pk=document.current_version_id)
@@ -115,7 +124,7 @@ def markdown_filename(title):
     return f"{name or 'document'}.md"
 
 
-def create_markdown(actor, data):
+def create_markdown(actor, data, *, presentation=Document.Presentation.ARTICLE):
     """Create a Markdown document whose v1 is just its title, ready to be written in the editor.
 
     No duplicate-content check: new documents with the same title start out identical.
@@ -130,6 +139,7 @@ def create_markdown(actor, data):
         lock_storage(sha256)
         document = Document.objects.create(
             title=title, format=Document.Format.MARKDOWN, category=data.get("category"), created_by=actor,
+            presentation=presentation,
         )
         document.tags.set(data.get("tags", []))
         publish_version(document, actor, temporary, sha256, size, 1, filename, "", "create")
@@ -152,6 +162,9 @@ def change_document(actor, document_id, data=None):
         if "presentation" in data and data["presentation"] != document.presentation \
                 and document.format != Document.Format.MARKDOWN:
             raise ValidationError({"presentation": "只有 Markdown 文件可以使用相簿模式。"})
+        if data.get("presentation", document.presentation) != document.presentation \
+                and mistakes.NOTEBOOK in (data["presentation"], document.presentation):
+            raise ValidationError({"presentation": "錯題本和其他文件不能互相轉換。"})
         if "cover_image" in data:
             # Only this document's own pictures (P22).
             cover = data["cover_image"]
@@ -264,6 +277,7 @@ def restore_version(actor, document_id, version_id, *, base_version, note=""):
             raise ValidationError({"detail": "舊版檔案完整性檢查失敗。"})
         lock_storage(sha256)
         document = get_object_or_404(active_documents().select_for_update(), pk=document_id)
+        require_versions(document)
         previous = Version.objects.defer("search_text").get(pk=document.current_version_id)
         if previous.pk != base_version:
             raise VersionConflict()

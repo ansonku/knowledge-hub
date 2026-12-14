@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from comments.models import CommentSettings
+from mistakes import hooks as mistakes
 from users.lifecycle import audit
 from users.models import User
 from users.permissions import CanReadLibrary, IsAdmin, acts_as_admin
@@ -138,6 +139,10 @@ def documents(request):
     size = 25
     count = query.count()
     results = DocumentListSerializer(query[(page - 1) * size:page * size], many=True).data
+    questions = mistakes.counts([row["id"] for row in results if row["presentation"] == mistakes.NOTEBOOK])
+    for row in results:
+        if row["presentation"] == mistakes.NOTEBOOK:
+            row["question_count"] = questions.get(UUID(str(row["id"])), 0)
     if terms:
         matches = search.document_matches([row["id"] for row in results], terms)
         for row in results:
@@ -215,7 +220,7 @@ def record_view(request, document_id):
 @permission_classes([CanReadLibrary])
 def recent(request):
     limit = serializers.IntegerField(min_value=1, max_value=RECENT_LIMIT).run_validation(request.query_params.get("limit", 10))
-    views = DocumentView.objects.filter(user=request.user, document__is_trashed=False).order_by("-viewed_at")[:limit]
+    views = DocumentView.objects.filter(mistakes.visible("document__"), user=request.user, document__is_trashed=False).order_by("-viewed_at")[:limit]
     viewed = {view.document_id: view.viewed_at for view in views}
     documents = {doc.pk: doc for doc in with_member_fields(document_list(), request.user).filter(pk__in=viewed)}
     ordered = [documents[pk] for pk in viewed if pk in documents]
@@ -227,7 +232,7 @@ def recent(request):
 def activity_page(request, query):
     page = serializers.IntegerField(min_value=1, max_value=10_000).run_validation(request.query_params.get("page", 1))
     size = 20
-    rows = list(query.select_related("actor", "document").filter(document__is_trashed=False)[(page - 1) * size:page * size + 1])
+    rows = list(query.select_related("actor", "document").filter(mistakes.visible("document__"), document__is_trashed=False)[(page - 1) * size:page * size + 1])
     return Response({"page": page, "has_more": len(rows) > size, "results": ActivitySerializer(rows[:size], many=True).data})
 
 
@@ -295,7 +300,7 @@ def new_version(request, document_id, edit=False):
 
 
 def document_versions(document_id):
-    return Version.objects.filter(document_id=document_id, document__is_trashed=False).select_related(
+    return Version.objects.filter(mistakes.visible("document__"), document_id=document_id, document__is_trashed=False).select_related(
         "created_by",
     ).defer("search_text")
 
@@ -516,7 +521,7 @@ class CategoryViewSet(TaxonomyViewSet):
 
     def get_queryset(self):
         # Django leaves out Meta.ordering once a query is grouped, so the order is spelled out.
-        counted = Category.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        counted = Category.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents())))
         return counted.order_by(*Category._meta.ordering)
 
     @staticmethod
@@ -580,7 +585,7 @@ class TagViewSet(TaxonomyViewSet):
     serializer_class = TagSerializer
 
     def get_queryset(self):
-        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__is_trashed=False)))
+        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents())))
         return counted.order_by(*Tag._meta.ordering)
 
     @action(detail=False, methods=["post"], permission_classes=[IsAdmin])

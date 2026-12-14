@@ -17,6 +17,7 @@ INSTALLED_APPS = [
     "messaging",
     "faces",
     "comments",
+    "mistakes",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

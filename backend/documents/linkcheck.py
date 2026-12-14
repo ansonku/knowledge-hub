@@ -11,6 +11,7 @@ from django.db.models import Count, Exists, OuterRef, Sum
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from mistakes import hooks as mistakes
 from users.permissions import CanReadLibrary
 
 from . import images, services, storage, videos
@@ -170,6 +171,8 @@ def storage_report():
                 "kind": kind, "id": str(row.pk), "size": row.size, "versions": numbers,
                 "document": {"id": str(row.document_id), "title": row.document.title},
             })
+        if kind == "image":
+            rows = rows.exclude(pk__in=mistakes.image_ids())
         none = rows.exclude(Exists(any_version)).aggregate(count=Count("pk"), bytes=Sum("size"))
         unused["images" if kind == "image" else "videos"] = none["count"]
         unused["bytes"] += none["bytes"] or 0

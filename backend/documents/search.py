@@ -7,6 +7,8 @@ from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.db.models import Case, Exists, IntegerField, OuterRef, Q, TextField, Value, When
 from django.db.models.functions import Coalesce, Left
 
+from mistakes import hooks as mistakes
+
 SKIPPED = {"script", "style", "template", "head"}
 BLOCKS = {"p", "div", "article", "section", "li", "br", "td", "th", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "hr"}
 
@@ -76,6 +78,7 @@ def filter_documents(query, keywords):
             | Q(category__name__icontains=term)
             | Q(tags__name__icontains=term)
             | Q(current_version__search_text__icontains=term)
+            | Q(mistakes.note_contains(term))
             | Q(full_text=SearchQuery(term, config="simple")),
         )
     return query.distinct()
@@ -99,7 +102,7 @@ def document_relevance(terms, *, prefix=""):
         tagged = Exists(Tag.objects.filter(document=OuterRef(f"{prefix}pk"), name__icontains=term))
         score = score + hit(Q(**{f"{prefix}title__icontains": term}), TITLE_POINTS) \
             + hit(Q(**{f"{prefix}category__name__icontains": term}) | Q(tagged), LABEL_POINTS) \
-            + hit(Q(**{f"{prefix}current_version__search_text__icontains": term}), BODY_POINTS)
+            + hit(Q(**{f"{prefix}current_version__search_text__icontains": term}) | Q(mistakes.note_contains(term, prefix)), BODY_POINTS)
     return score
 
 
@@ -208,7 +211,13 @@ def document_matches(ids, terms):
         return {}
     rows = Document.objects.filter(pk__in=ids).annotate(
         body=Left(Coalesce("current_version__search_text", Value("", output_field=TextField())), SNIPPET_SOURCE),
-    ).values("pk", "title", "format", "category__name", "body")
+    ).values("pk", "title", "format", "category__name", "body", "presentation")
+    # A notebook's body is the notes on its questions.
+    notebooks = [row["pk"] for row in rows if row["presentation"] == mistakes.NOTEBOOK]
+    notes = mistakes.notes(notebooks) if notebooks else {}
+    for row in rows:
+        if row["presentation"] == mistakes.NOTEBOOK:
+            row["body"], row["format"] = notes.get(row["pk"], "")[:SNIPPET_SOURCE], "text"
     tags = {}
     for document_id, name in Document.tags.through.objects.filter(document_id__in=ids).values_list("document_id", "tag__name"):
         tags.setdefault(document_id, []).append(name)

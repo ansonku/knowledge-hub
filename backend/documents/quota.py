@@ -6,7 +6,7 @@ not counted; the free-disk check below covers them."""
 import logging
 import shutil
 
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 from django.conf import settings
 from django.db import transaction
 from django.views.decorators.cache import never_cache
@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from mistakes import hooks as mistakes
 from users.lifecycle import audit
 from users.permissions import IsAdmin
 
@@ -42,16 +43,20 @@ def database_bytes():
     return database_size() or 0
 
 
-def media_breakdown(model, through, field):
-    """Bytes of a document's images or videos: used by the current version, by old versions only, or by none; trashed apart."""
+def media_breakdown(model, through, field, also_used=None):
+    """Bytes of a document's images or videos: used by the current version, by old versions only, or by none; trashed apart.
+    `also_used`: ids in use without any version, which count as current."""
     live = model.objects.filter(document__is_trashed=False)
     current_ids = through.objects.filter(version_id=F("version__document__current_version_id")).values(field)
     any_ids = through.objects.values(field)
+    current, unused = Q(pk__in=current_ids), ~Q(pk__in=any_ids)
+    if also_used is not None:
+        current, unused = current | Q(pk__in=also_used), unused & ~Q(pk__in=also_used)
     total = lambda rows: rows.aggregate(total=Sum("size"))["total"] or 0  # noqa: E731
     return {
-        "current": total(live.filter(pk__in=current_ids)),
-        "old": total(live.filter(pk__in=any_ids).exclude(pk__in=current_ids)),
-        "unused": total(live.exclude(pk__in=any_ids)),
+        "current": total(live.filter(current)),
+        "old": total(live.filter(pk__in=any_ids).exclude(current)),
+        "unused": total(live.filter(unused)),
         "trash": total(model.objects.filter(document__is_trashed=True)),
     }
 
@@ -62,7 +67,7 @@ def usage():
     current = versions.filter(pk=F("document__current_version_id"), document__is_trashed=False).aggregate(s=Sum("size"))["s"] or 0
     old = versions.filter(document__is_trashed=False).exclude(pk=F("document__current_version_id")).aggregate(s=Sum("size"))["s"] or 0
     trashed = versions.filter(document__is_trashed=True).aggregate(s=Sum("size"))["s"] or 0
-    images = media_breakdown(DocumentImage, VersionImage, "image")
+    images = media_breakdown(DocumentImage, VersionImage, "image", mistakes.image_ids())
     videos = media_breakdown(DocumentVideo, VersionVideo, "video")
     parts = {
         "database": database_bytes(),
