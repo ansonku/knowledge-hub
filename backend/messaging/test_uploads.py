@@ -72,7 +72,7 @@ def press(update_id, data, user_id=5001):
 
 
 @override_settings(TELEGRAM_BOT_TOKEN="123456789:AAH" + "x" * 32)
-class UploadTests(TestCase):
+class UploadFixture(TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -110,6 +110,8 @@ class UploadTests(TestCase):
         self.link.current_album = self.album
         self.link.save()
 
+
+class UploadTests(UploadFixture):
     # ---- choosing ----
     def test_album_lists_buttons_and_switches(self):
         other = self.make_album("風景")

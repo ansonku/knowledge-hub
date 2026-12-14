@@ -19,6 +19,7 @@ from users.models import User
 from users.permissions import IsAdmin
 
 from documents.models import Category, Document
+from mistakes import hooks as mistakes
 
 from . import config, linking, notify, service, uploads
 from .channels.telegram import Client, TelegramError
@@ -117,6 +118,7 @@ def uploads_data():
         "new_album_category": str(config_row.new_album_category_id) if config_row.new_album_category_id else None,
         "albums": [{"id": str(row.pk), "title": row.title} for row in uploads.albums()[:200]],
         "categories": category_paths(),
+        "notebooks": mistakes.enabled(),
         "daily": uploads.DAILY, "max_mb": uploads.MAX_BYTES // (1024 * 1024), "collection": uploads.NEW_COLLECTION,
     }
 

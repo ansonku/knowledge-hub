@@ -53,15 +53,29 @@ function onScreen(element: Element | undefined) {
   return !!box && box.width > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth
 }
 
-type Item = SlideData & { element: HTMLImageElement; alt: string; path: string }
+/** A picture that is not (or not whole) on the page. Only those near the one shown are loaded, so there may be hundreds. */
+export type LightboxPicture = {
+  src: string; thumb: string; alt: string
+  /** As shown, so after turning. */
+  width: number; height: number
+  /** Clockwise degrees. `turned` then makes the picture to show, when its turn is near. */
+  rotation?: number
+  turned?: () => Promise<string>
+}
+type Item = SlideData & { element?: HTMLImageElement; alt: string; path: string; picture?: LightboxPicture }
 
-/** Opens the pictures of one group (in page order) at `index`. Resolves once the lightbox is closed. */
-export async function openLightbox(images: HTMLImageElement[], index: number, options: LightboxOptions) {
+/** Opens the pictures of one group (in page order) at `index`. Resolves once the lightbox is closed, with the index
+ *  of the picture shown last. */
+export async function openLightbox(images: (HTMLImageElement | LightboxPicture)[], index: number, options: LightboxOptions) {
   const look = options.look ?? STANDARD_LOOK
   // Browsers on virtual desktops often report reduced motion although nobody asked for it; Admins can
   // choose to animate anyway (system setting).
   const still = look.respectReducedMotion !== false && matchMedia('(prefers-reduced-motion: reduce)').matches
   const items: Item[] = images.map(element => {
+    if (!(element instanceof HTMLImageElement)) {
+      const { src, thumb, alt, width, height, turned } = element
+      return { src, msrc: turned ? undefined : thumb, alt, width, height, path: new URL(src, location.href).pathname, picture: element }
+    }
     const src = element.currentSrc || element.src
     const known = element.complete && element.naturalWidth
     return {
@@ -70,7 +84,8 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
     }
   })
   // The opened picture needs its real size before the animation; the others catch up while browsing.
-  Object.assign(items[index], await measure(images[index]))
+  const opened = items[index].element
+  if (opened) Object.assign(items[index], await measure(opened))
   const speed = (ms: number) => Math.round(ms * look.speed)
   const effect = still ? 'none' : look.effect
   const pswp = new PhotoSwipe({
@@ -87,8 +102,21 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
   })
 
   // Only animate from or to a thumbnail the reader can see; otherwise the lightbox fades.
-  pswp.addFilter('thumbEl', (element, data) => onScreen((data as Item).element) ? (data as Item).element : undefined as never)
+  pswp.addFilter('thumbEl', (element, data) => (onScreen((data as Item).element) ? (data as Item).element : undefined) as HTMLElement)
   pswp.addFilter('placeholderSrc', (src, content) => (content.data as Item).msrc || src)
+
+  pswp.on('contentLoadImage', event => {
+    const { content } = event
+    const turned = (content.data as Item).picture?.turned
+    if (!turned) return
+    event.preventDefault()
+    const image = content.element as HTMLImageElement
+    content.state = 'loading'
+    image.alt = (content.data as Item).alt
+    image.onload = () => content.onLoaded()
+    image.onerror = () => content.onError()
+    turned().then(url => { image.src = url }, () => content.onError())
+  })
 
   const holder = () => pswp.currSlide?.holderElement
   const hideThumb = (hidden: boolean) => {
@@ -109,7 +137,7 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
     holder()?.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: (1 + CENTER.scale) / 2 }],
       { duration: speed(CENTER.close * 0.7), easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' })
   })
-  pswp.on('destroy', () => { for (const item of items) item.element.style.visibility = '' })
+  pswp.on('destroy', () => { for (const item of items) if (item.element) item.element.style.visibility = '' })
 
   pswp.on('uiRegister', () => {
     pswp.ui?.registerElement({
@@ -159,7 +187,12 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
           const thumb = document.createElement('img')
           thumb.alt = ''
           thumb.referrerPolicy = 'no-referrer'
-          thumb.src = item.src ?? ''
+          thumb.loading = 'lazy'
+          if (item.picture?.rotation) {
+            thumb.style.rotate = `${item.picture.rotation}deg`
+            if (item.picture.rotation % 180) thumb.style.scale = '1.5'  // still fills the wide button
+          }
+          thumb.src = item.picture?.thumb ?? item.src ?? ''
           button.append(thumb)
           return button
         })
@@ -184,7 +217,7 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
 
   // Sizes of pictures the page has not loaded yet arrive while the reader browses.
   items.forEach((item, position) => {
-    if (position === index || (item.element.complete && item.element.naturalWidth)) return
+    if (!item.element || position === index || (item.element.complete && item.element.naturalWidth)) return
     void measure(item.element).then(size => {
       Object.assign(item, size)
       if (!pswp.isDestroying) pswp.refreshSlideContent(position)
@@ -193,7 +226,7 @@ export async function openLightbox(images: HTMLImageElement[], index: number, op
 
   if (items.length > 1) slideshow(pswp, items.length, (look.interval ?? 5) * 1000, still)
 
-  const closed = new Promise<void>(resolve => pswp.on('destroy', () => resolve()))
+  const closed = new Promise<number>(resolve => pswp.on('destroy', () => resolve(pswp.currIndex)))
   pswp.init()
   return closed
 }

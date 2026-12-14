@@ -1,6 +1,6 @@
 // What the mistake notebook's pages share (docs/docs/MISTAKES_PLAN.md).
 import { ApiError } from '../../api'
-import type { LightboxLook } from '../../lightbox'
+import type { LightboxLook, LightboxPicture } from '../../lightbox'
 import type { DocumentDetails } from '../composables/useDocument'
 
 export type MistakeItem = {
@@ -81,16 +81,27 @@ async function turnedCopy(item: MistakeItem) {
   return URL.createObjectURL(blob)
 }
 
-/** Just this one: the lightbox loads every picture it is given, and a notebook may hold hundreds of photos. */
-export async function enlarge(item: MistakeItem, look?: LightboxLook) {
-  const turned = item.rotation ? await turnedCopy(item) : ''
-  const photo = new Image()
-  photo.alt = `第 ${item.number} 題`
-  photo.src = turned || item.image.url
+/** Opens the photo of `item`; the arrows go through `items`. Returns the question shown last. */
+export async function enlarge(items: MistakeItem[], item: MistakeItem, look?: LightboxLook) {
+  const copies = new Map<string, Promise<string>>()
+  const copyOf = (row: MistakeItem) => {
+    let copy = copies.get(row.id)
+    if (!copy) copies.set(row.id, copy = turnedCopy(row))
+    return copy
+  }
+  const rows = [...items]
+  const pictures = rows.map<LightboxPicture>(row => {
+    const { url, thumb, width, height } = row.image
+    const aside = row.rotation % 180 !== 0
+    return {
+      src: url, thumb, alt: `第 ${row.number} 題`, width: aside ? height : width, height: aside ? width : height,
+      rotation: row.rotation, turned: row.rotation ? () => copyOf(row) : undefined,
+    }
+  })
   try {
     const { openLightbox } = await import('../../lightbox')
-    await openLightbox([photo], 0, { download: true, look })
+    return rows[await openLightbox(pictures, rows.indexOf(item), { download: true, look })]
   } finally {
-    if (turned) URL.revokeObjectURL(turned)
+    for (const copy of copies.values()) void copy.then(url => URL.revokeObjectURL(url), () => undefined)
   }
 }

@@ -145,7 +145,18 @@ async function restore(id: string) {
   }
 }
 
-const open = (item: MistakeItem) => enlarge(item, site.lightboxLook).catch(cause => failed('無法放大照片', cause))
+/** The arrows go through the questions listed now; closing leaves the list at the one seen last. */
+async function open(item: MistakeItem) {
+  try {
+    const last = await enlarge(shown.value, item, site.lightboxLook)
+    if (!last || last === item) return
+    const card = document.getElementById(`q-${last.id}`)?.closest('article')
+    card?.scrollIntoView({ block: 'start' })
+    card?.querySelector<HTMLElement>('.photo')?.focus({ preventScroll: true })
+  } catch (cause) {
+    failed('無法放大照片', cause)
+  }
+}
 
 // ---- Photos dropped or pasted here go to the page that adds them --------------------------------------------------------
 const over = ref(false)
