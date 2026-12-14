@@ -5,16 +5,13 @@
 # with a TLS front (Caddy, https://hub.test:8443, CF-Connecting-IP like cloudflared), turns HTML running on in that
 # copy only, and runs test_attacks.py in Playwright's image. Everything is removed afterwards.
 # Needs Docker without sudo, ports 18095 and 8443 free, and network access to pull caddy and Playwright images.
-# Playwright's Python package is kept in $GATE_WHEELS (default ~/.cache/knowledge-hub/gate-wheels) for the next run.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 browsers=${1:-chromium,firefox}
 project=kmgate
 port=18095
-playwright=1.49.0
-playwright_image=mcr.microsoft.com/playwright/python:v$playwright-noble
-wheels=${GATE_WHEELS:-$HOME/.cache/knowledge-hub/gate-wheels}/playwright-$playwright-$(uname -m)
+source "$repo/scripts/playwright.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/kmgate.XXXXXX")
 compose() { docker compose -p "$project" --project-directory "$work" -f "$work/compose.yaml" "$@"; }
 
@@ -29,44 +26,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Each step says how long the one before it took, so a slow run shows where the time went.
-step_name="" step_start=0
-step() {
-    [[ -z "$step_name" ]] || echo "    $step_name: $((SECONDS - step_start))s"
-    step_name=$1 step_start=$SECONDS
-    [[ -z "$step_name" ]] || echo "==> $step_name"
-}
-
-# A download can crawl for many minutes without failing: stop it and connect again, with more time each round.
-# The command gets the limit in seconds as its last argument.
-retry() {
-    local limit
-    for limit in 60 120 240; do
-        "$@" "$limit" && return 0
-        echo "    not finished within ${limit}s, or failed"
-    done
-    return 1
-}
-pull_image() { timeout -k 10 "$1" docker pull -q "$playwright_image"; }
-# The limit is inside the container: stopping the docker client would leave the container running.
-download_wheels() {
-    docker run --rm --user "$(id -u):$(id -g)" -v "$partial:/wheels" "$playwright_image" timeout -k 5 "$1" \
-        pip download -q --no-cache-dir --disable-pip-version-check -d /wheels "playwright==$playwright"
-}
-
-step "fetching Playwright's image"
-docker image inspect "$playwright_image" >/dev/null 2>&1 || retry pull_image
-
-step "fetching Playwright's Python package"
-if [[ -d "$wheels" ]]; then
-    echo "    kept from an earlier run"
-else
-    mkdir -p "$(dirname "$wheels")"
-    partial=$(mktemp -d "$wheels.XXXXXX")
-    retry download_wheels || { rm -rf "$partial"; echo "could not download playwright==$playwright from PyPI" >&2; exit 1; }
-    chmod 755 "$partial"
-    mv "$partial" "$wheels"  # only a complete download gets the final name
-fi
+fetch_playwright
 
 step "building images"
 docker build -q -t ghcr.io/ansonku/knowledge-hub-backend:gate "$repo/backend" >/dev/null
@@ -110,5 +70,5 @@ done
 
 step "attacking ($browsers)"
 docker run --rm --network host --ipc=host --add-host hub.test:127.0.0.1 -v "$here:/gate:ro" -v "$work:/work" -v "$wheels:/wheels:ro" "$playwright_image" \
-    bash -c "pip install -q --no-index --find-links /wheels --root-user-action ignore --disable-pip-version-check playwright==$playwright && python /gate/test_attacks.py /work $browsers"
+    bash -c "$playwright_install && python /gate/test_attacks.py /work $browsers"
 step ""
