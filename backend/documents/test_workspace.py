@@ -242,6 +242,7 @@ class WorkspaceTests(TransactionTestCase):
         # A missing document rejects the whole request.
         self.assertEqual(post(admin, [public, "00000000-0000-0000-0000-000000000000"]).status_code, 400)
         self.assertEqual(ArticlePublication.objects.count(), 2)
+        self.assertEqual(Client().get(f"/api/public/articles/{public}/").status_code, 200)
 
         self.assertEqual(post(admin, [public, featured, private]).json(), {"count": 2})
         self.assertFalse(ArticlePublication.objects.exists())
@@ -250,7 +251,7 @@ class WorkspaceTests(TransactionTestCase):
         withdrawn = DocumentActivity.objects.filter(action="withdrawn").values_list("document_id", flat=True)
         self.assertEqual({str(pk) for pk in withdrawn}, {public, featured})
         self.assertEqual(ArticlePublicationAudit.objects.filter(action="withdrawn").count(), 2)
-        self.assertEqual(Client().get(f"/api/articles/{public}/").status_code, 404)
+        self.assertEqual(Client().get(f"/api/public/articles/{public}/").status_code, 404)
         self.assertEqual(post(admin, [public]).json(), {"count": 0})
 
     # ---- trash list ------------------------------------------------------------
