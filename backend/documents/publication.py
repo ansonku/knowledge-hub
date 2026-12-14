@@ -47,6 +47,7 @@ def record_action(publication, actor, action):
 
 
 def withdraw_publication(document, actor):
+    """Take the document off the public site; False when it was not published."""
     publication = ArticlePublication.objects.filter(document=document).select_related("version").first()
     if publication:
         record_action(publication, actor, "withdrawn")
@@ -54,6 +55,7 @@ def withdraw_publication(document, actor):
         # Withdrawn (or trashed) articles leave the public home's featured list for good (P6b).
         if FeaturedArticle.objects.filter(document=document).delete()[0]:
             activity.record(document.pk, actor, activity.Action.UNFEATURED, automatic=True)
+    return publication is not None
 
 
 def version_body(version):
