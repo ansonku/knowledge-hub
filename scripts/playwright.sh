@@ -1,8 +1,11 @@
 # Sourced by security/html-run/run.sh and tests/ui/run.sh: Playwright's image and its Python package.
-# The package is kept in $PLAYWRIGHT_WHEELS (default ~/.cache/knowledge-hub/playwright) for the next run.
+# The package is kept in ~/.cache/knowledge-hub/playwright for the next run. On GitHub, where every run starts on an
+# empty machine, the image (about 900 MB) is kept there too: from its registry it can take 20 minutes on a bad day.
 playwright=1.49.0
 playwright_image=mcr.microsoft.com/playwright/python:v$playwright-noble
-wheels=${PLAYWRIGHT_WHEELS:-$HOME/.cache/knowledge-hub/playwright}/playwright-$playwright-$(uname -m)
+playwright_cache=${PLAYWRIGHT_CACHE:-$HOME/.cache/knowledge-hub/playwright}
+wheels=$playwright_cache/playwright-$playwright-$(uname -m)
+kept_image=$playwright_cache/image-$playwright-$(uname -m).tar
 # Run in the container before the tests, with $wheels mounted at /wheels.
 playwright_install="pip install -q --no-index --find-links /wheels --root-user-action ignore --disable-pip-version-check playwright==$playwright"
 
@@ -15,10 +18,11 @@ step() {
 }
 
 # A download can crawl for many minutes without failing: stop it and connect again, with more time each round.
-# The command gets the limit in seconds as its last argument.
+#   retry "<limits in seconds>" command ...     the command gets the limit as its last argument
 retry() {
-    local limit
-    for limit in 60 120 240; do
+    local limit limits=$1
+    shift
+    for limit in $limits; do
         "$@" "$limit" && return 0
         echo "    not finished within ${limit}s, or failed"
     done
@@ -33,7 +37,19 @@ download_wheels() {
 
 fetch_playwright() {
     step "fetching Playwright's image"
-    docker image inspect "$playwright_image" >/dev/null 2>&1 || retry pull_image
+    if docker image inspect "$playwright_image" >/dev/null 2>&1; then
+        echo "    already here"
+    elif [[ -f "$kept_image" ]] && docker load -q -i "$kept_image"; then
+        echo "    loaded from the cache"
+    else
+        # Finished layers are kept between rounds.
+        retry "180 300 420" pull_image || { echo "could not pull $playwright_image" >&2; exit 1; }
+        if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+            mkdir -p "$playwright_cache"
+            docker save -o "$kept_image.part" "$playwright_image" && mv "$kept_image.part" "$kept_image" \
+                || rm -f "$kept_image.part"
+        fi
+    fi
     step "fetching Playwright's Python package"
     if [[ -d "$wheels" ]]; then
         echo "    kept from an earlier run"
@@ -41,7 +57,7 @@ fetch_playwright() {
     fi
     mkdir -p "$(dirname "$wheels")"
     partial=$(mktemp -d "$wheels.XXXXXX")
-    retry download_wheels || { rm -rf "$partial"; echo "could not download playwright==$playwright from PyPI" >&2; exit 1; }
+    retry "60 120 240" download_wheels || { rm -rf "$partial"; echo "could not download playwright==$playwright from PyPI" >&2; exit 1; }
     chmod 755 "$partial"
     mv "$partial" "$wheels"  # only a complete download gets the final name
 }
