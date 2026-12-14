@@ -37,9 +37,30 @@ jobs:
       # Playwright's Python package, so a slow PyPI cannot hold the gate up.
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/knowledge-hub/gate-wheels
-          key: gate-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('security/html-run/run.sh') }}
+          path: ~/.cache/knowledge-hub/playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/playwright.sh') }}
       - run: bash security/html-run/run.sh
+
+  # The main flows in a real browser (tests/ui/README.md). Not yet in publish's "needs": a failure shows here but
+  # does not hold the images back until these tests have proven steady.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/knowledge-hub/playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/playwright.sh') }}
+      - run: bash tests/ui/run.sh
+        env:
+          UI_OUT: ${{ runner.temp }}/ui
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}/ui
+          retention-days: 7
 
   # The ai service's own tests (its models are not in the repository; tests that need them are skipped).
   ai:
