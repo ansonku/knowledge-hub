@@ -200,8 +200,15 @@ BULK_LIMIT = 100
 
 @transaction.atomic
 def bulk_change(actor, document_ids, action, *, category=None, tags=(), set_category=True):
-    """Apply one change to several documents atomically, each through change_document."""
+    """Apply one change to several documents atomically, each through change_document.
+
+    "withdraw" is for admins, like withdrawing one article; it skips documents that are not
+    published and returns how many it did withdraw."""
     require_editor(actor)
+    if action == "withdraw":
+        if not has_role(actor, User.Role.ADMIN):
+            raise PermissionDenied("只有 Admin 可以下架文章。")
+        ensure_admin_mfa(actor)
     ids = list(dict.fromkeys(document_ids))
     if not ids or len(ids) > BULK_LIMIT:
         raise ValidationError({"ids": f"請選擇 1 至 {BULK_LIMIT} 份文件。"})
@@ -209,6 +216,9 @@ def bulk_change(actor, document_ids, action, *, category=None, tags=(), set_cate
     found = set(active_documents().select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
     if missing := [str(pk) for pk in ids if pk not in found]:
         raise ValidationError({"ids": "部分文件已不存在或已移入回收桶，請重新整理後再試。", "missing": missing})
+    if action == "withdraw":
+        documents = Document.objects.in_bulk(ids)
+        return sum(withdraw_publication(documents[pk], actor) for pk in ids)
     tag_ids = {tag.pk for tag in tags}
     for document_id in ids:
         if action == "trash":

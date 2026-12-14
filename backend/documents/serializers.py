@@ -110,7 +110,7 @@ class ActivitySerializer(serializers.ModelSerializer):
 class BulkChange(serializers.Serializer):
     ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=100)
     # "organize": set the collection (when given) and add tags in one step, e.g. for a finished upload batch.
-    action = serializers.ChoiceField(["move", "add_tags", "remove_tags", "trash", "organize"])
+    action = serializers.ChoiceField(["move", "add_tags", "remove_tags", "trash", "organize", "withdraw"])
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all(), allow_null=True, required=False)
     tags = serializers.PrimaryKeyRelatedField(queryset=Tag.objects.all(), many=True, required=False)
 

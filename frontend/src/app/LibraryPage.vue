@@ -302,6 +302,29 @@ async function bulkTrash() {
   })
 }
 
+/** The selected documents that are on the public site; the others have nothing to withdraw. */
+const selectedPublic = computed(() => rows.value.filter(row => selected.value.includes(row.id) && visibilityOf(row).kind !== 'private'))
+function bulkWithdraw() {
+  const ids = selectedPublic.value.map(row => row.id)
+  const skipped = selected.value.length - ids.length
+  confirm.require({
+    header: '下架公開文章',
+    message: `${ids.length} 篇公開文章會下架，公開網址立即失效，首頁精選也會移出。文件和所有版本會保留，之後可以再發布。`
+      + (skipped ? `\n另外 ${skipped} 份沒有公開，不受影響。` : ''),
+    acceptProps: { label: `下架 ${ids.length} 篇`, severity: 'danger' },
+    rejectProps: { label: '取消', severity: 'secondary', text: true },
+    accept: async () => {
+      try {
+        const result = await api<{ count: number }>('/api/documents/bulk/', 'POST', { ids, action: 'withdraw' })
+        toast.add({ severity: 'success', summary: `已下架 ${result.count} 篇文章`, life: 3000 })
+        bulkDone()
+      } catch (cause) {
+        toast.add({ severity: 'error', summary: '無法下架', detail: cause instanceof Error ? cause.message : '', life: 5000 })
+      }
+    },
+  })
+}
+
 function openRowMenu(event: Event, row: DocumentRow) {
   menuRow.value = row
   rowMenu.value?.toggle(event)
@@ -376,6 +399,8 @@ function onSaved() {
       <button type="button" class="bulk-button" @click="bulkAction = 'move'">移動到集合</button>
       <button type="button" class="bulk-button" @click="bulkAction = 'add_tags'">加標籤</button>
       <button type="button" class="bulk-button" @click="bulkAction = 'remove_tags'">移除標籤</button>
+      <button v-if="session.isAdmin" type="button" class="bulk-button" :disabled="!selectedPublic.length"
+        :title="selectedPublic.length ? undefined : '選取的文件都沒有公開'" @click="bulkWithdraw">下架{{ selectedPublic.length ? `（${selectedPublic.length}）` : '' }}</button>
       <button type="button" class="bulk-button danger" @click="bulkTrash">移入回收桶</button>
       <button type="button" class="bulk-button ghost" @click="selected = []">取消選取</button>
     </div>
@@ -576,6 +601,7 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .bulk-button { min-height: 2rem; padding: 0 var(--ui-space-3); border: 0; border-radius: var(--ui-radius-md); background: rgb(255 255 255 / .12); color: inherit; font: inherit; font-size: var(--ui-text-sm); cursor: pointer; }
 .hub-dark .bulk-button { background: rgb(16 24 40 / .1); }
 .bulk-button:hover { background: rgb(255 255 255 / .2); }
+.bulk-button:disabled { opacity: .5; cursor: not-allowed; }
 .bulk-button.danger { color: #fecdca; }
 .hub-dark .bulk-button.danger { color: #b42318; }
 .bulk-button.ghost { margin-left: auto; background: transparent; opacity: .85; }

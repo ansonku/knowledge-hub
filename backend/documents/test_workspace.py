@@ -6,10 +6,14 @@ from unittest.mock import patch
 from django.apps import apps
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TransactionTestCase, override_settings
+from rest_framework.exceptions import PermissionDenied
 
 from users.models import User
 
-from .models import ArticlePublication, Category, Document, DocumentActivity, DocumentView, Favorite, Tag
+from .models import (
+    ArticlePublication, ArticlePublicationAudit, Category, Document, DocumentActivity, DocumentView, Favorite,
+    FeaturedArticle, Tag,
+)
 
 backfill = importlib.import_module("documents.migrations.0008_backfill_document_activity").backfill
 
@@ -218,6 +222,36 @@ class WorkspaceTests(TransactionTestCase):
         self.assertEqual(post(self.client, ids=[first, second], action="trash").json(), {"count": 2})
         self.assertEqual(Document.objects.filter(is_trashed=True).count(), 2)
         self.assertFalse(ArticlePublication.objects.filter(document_id=first).exists())
+
+    def test_bulk_withdraw_is_for_admins_and_skips_private_documents(self):
+        public, featured, private = self.upload(b"public"), self.upload(b"featured"), self.upload(b"private")
+        admin = self.as_user(self.admin)
+        for pk in (public, featured):
+            document = Document.objects.get(pk=pk)
+            response = admin.post(f"/api/documents/{pk}/publication/", {"version": str(document.current_version_id), "title": document.title}, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+        FeaturedArticle.objects.create(document_id=featured, position=0)
+
+        def post(client, ids):
+            return client.post("/api/documents/bulk/", {"ids": ids, "action": "withdraw"}, content_type="application/json")
+
+        for client in (self.client, self.as_user(self.viewer), Client()):
+            self.assertEqual(post(client, [public]).status_code, 403)
+        with patch("documents.services.ensure_admin_mfa", side_effect=PermissionDenied()):
+            self.assertEqual(post(admin, [public]).status_code, 403)
+        # A missing document rejects the whole request.
+        self.assertEqual(post(admin, [public, "00000000-0000-0000-0000-000000000000"]).status_code, 400)
+        self.assertEqual(ArticlePublication.objects.count(), 2)
+
+        self.assertEqual(post(admin, [public, featured, private]).json(), {"count": 2})
+        self.assertFalse(ArticlePublication.objects.exists())
+        self.assertFalse(FeaturedArticle.objects.exists())
+        self.assertEqual(Document.objects.filter(is_trashed=False).count(), 3)
+        withdrawn = DocumentActivity.objects.filter(action="withdrawn").values_list("document_id", flat=True)
+        self.assertEqual({str(pk) for pk in withdrawn}, {public, featured})
+        self.assertEqual(ArticlePublicationAudit.objects.filter(action="withdrawn").count(), 2)
+        self.assertEqual(Client().get(f"/api/articles/{public}/").status_code, 404)
+        self.assertEqual(post(admin, [public]).json(), {"count": 0})
 
     # ---- trash list ------------------------------------------------------------
 
