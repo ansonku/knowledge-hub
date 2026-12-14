@@ -1,7 +1,14 @@
 name: Knowledge Hub checks
+# A branch is checked once its pull request is open; on push as well, every commit there would be checked twice.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer commit in a pull request stops the checks of the one before. Runs on main publish images: each finishes.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -16,7 +23,8 @@ jobs:
       - run: docker compose up --build --wait
       - run: docker compose exec -T backend ruff check .
       - run: docker compose exec -T backend python manage.py makemigrations --check --dry-run
-      - run: docker compose exec -T backend python manage.py test
+      # One process per core, each with its own database. tblib lets a failure there show its traceback.
+      - run: docker compose exec -T backend python manage.py test --parallel
       - run: bash scripts/smoke.sh
       - name: deploy/nas/compose.yaml passes the same backend settings as compose.yaml
         run: |

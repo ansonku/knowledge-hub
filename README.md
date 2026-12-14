@@ -138,7 +138,7 @@ sudo ./start.sh stop                   # 停止服務，資料留在資料夾裡
 docker compose config --quiet
 docker compose exec -T backend ruff check .
 docker compose exec -T backend python manage.py makemigrations --check --dry-run
-docker compose exec -T backend python manage.py test
+docker compose exec -T backend python manage.py test --parallel
 bash scripts/smoke.sh
 ```
 
