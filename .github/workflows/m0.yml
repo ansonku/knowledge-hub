@@ -1,9 +1,13 @@
 name: Knowledge Hub checks
 # A branch is checked once its pull request is open; on push as well, every commit there would be checked twice.
+# Changes to documentation alone are not checked and publish no images; mixed with any other file, everything runs.
+# Not every .md is documentation: backend/hub/terms.md is part of the site.
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**/README.md']
   pull_request:
+    paths-ignore: ['docs/**', '**/README.md']
 
 # A newer commit in a pull request stops the checks of the one before. Runs on main publish images: each finishes.
 concurrency:
