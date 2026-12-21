@@ -1,21 +1,37 @@
 {% extends "allauth/layouts/base.html" %}
-{# N1: every field works; how the page looks comes with N2. #}
 {% block head_title %}允許 {{ tool }} 連接？ · {{ site_name }}{% endblock %}
+{% block extra_head %}<script src="/assets/account-connect.js" defer></script>{% endblock %}
+{% block back_link %}{% endblock %}
 {% block content %}
-<section aria-labelledby="connect-title">
+<section class="mfa connect" aria-labelledby="connect-title">
   <div class="head"><h1 id="connect-title">允許 {{ tool }} 連接？</h1><p>它只能加連結，以及更新這個連線自己加的連結。</p></div>
-  {% if not room %}<p role="alert">已經有 {{ max }} 個連線，不能再加新的。請先到個人設定刪除不用的連線，再執行一次登入指令。</p>{% endif %}
-  <form method="post">
+  {% if not room %}<div class="callout warn" role="alert"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></svg><span>已經有 {{ max }} 個連線，不能再加新的。請先到<a href="/app/settings/#connections">個人設定</a>刪除不用的連線，再執行一次登入指令。</span></div>{% endif %}
+  <form method="post" class="mfa">
     {% csrf_token %}{{ form.request }}{{ form.scopes }}
     {{ form.non_field_errors }}
-    <p><label for="{{ form.connection.id_for_label }}">這是哪一個連線</label>{{ form.connection }}{{ form.connection.errors }}</p>
-    <p><label for="{{ form.name.id_for_label }}">連線名稱</label>{{ form.name }}{{ form.name.errors }}</p>
-    <p><label for="{{ form.books.id_for_label }}">可以放進哪些連結本</label>{{ form.books }}{{ form.books.errors }}</p>
-    <p><label for="{{ form.default_book.id_for_label }}">預設的連結本</label>{{ form.default_book }}{{ form.default_book.errors }}</p>
-    <p><label for="{{ form.days.id_for_label }}">多久到期</label>{{ form.days }}{{ form.days.errors }}</p>
-    {% if has_mfa %}<p><label for="{{ form.otp.id_for_label }}">驗證碼</label>{{ form.otp }}{{ form.otp.errors }}</p>
-    {% else %}<p><label for="{{ form.password.id_for_label }}">密碼</label>{{ form.password }}{{ form.password.errors }}</p>{% endif %}
-    <div class="actions"><button type="submit" class="secondary" name="action" value="deny" formnovalidate>不允許</button><button type="submit" name="action" value="grant">允許</button></div>
+    <fieldset>
+      <legend>這是哪一個連線</legend>
+      <div class="picks">
+        <label{% if not room %} class="is-off"{% endif %}><input type="radio" name="connection" value=""{% if not room %} disabled{% elif new_connection %} checked{% endif %}><span>新的連線</span>{% if not room %}<small class="tag">已滿</small>{% endif %}</label>
+        {% for row in form.rows_shown %}<label><input type="radio" name="connection" value="{{ row.id }}" data-books="{{ row.books }}" data-default="{{ row.default }}"{% if row.chosen %} checked{% endif %}><span>{{ row.name }}</span>{% if row.state == "expired" %}<small class="tag warn">已到期</small>{% elif row.state == "signed_out" %}<small class="tag">已登出</small>{% else %}<small class="tag on">使用中</small>{% endif %}</label>{% endfor %}
+      </div>
+      {{ form.connection.errors }}
+      {% if form.rows %}<p class="muted">重新登入時選原來那個連線，它的連結就能繼續更新。這裡只列出 {{ tool }} 的連線{% if not room %}，已到期和已登出的也算在 {{ max }} 個裡{% endif %}。</p>{% endif %}
+    </fieldset>
+    {% if room %}<div class="field" data-new-name><label for="id_name">連線名稱</label><input id="id_name" type="text" name="name" maxlength="40" autocomplete="off" placeholder="例如：公司筆電" value="{{ form.name.value|default_if_none:'' }}">{{ form.name.errors }}</div>{% endif %}
+    <fieldset>
+      <legend>可以放進哪些連結本</legend>
+      <div class="picks">
+        {% for book in form.books_shown %}<div class="pick"><label><input type="checkbox" name="books" value="{{ book.id }}"{% if book.ticked %} checked{% endif %}><span>{{ book.title }}</span></label><label class="default"><input type="radio" name="default_book" value="{{ book.id }}"{% if book.default %} checked{% endif %} aria-label="預設：{{ book.title }}"><span aria-hidden="true"></span></label></div>{% endfor %}
+      </div>
+      {{ form.books.errors }}{{ form.default_book.errors }}
+      <p class="muted">不確定放哪一本時，會放進預設的那一本。沒有勾的，它連名字都看不到。它不能自己新增連結本。</p>
+    </fieldset>
+    <div class="field"><label for="id_days">多久到期</label>{{ form.days }}{{ form.days.errors }}</div>
+    {% if has_mfa %}<div class="field"><label for="id_otp">驗證碼</label><input id="id_otp" type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="輸入驗證器上的 6 位數">{{ form.otp.errors }}</div>
+    {% else %}<div class="field"><label for="id_password">密碼</label><input id="id_password" type="password" name="password" autocomplete="current-password">{{ form.password.errors }}</div>{% endif %}
+    {# 允許 comes first, so that Enter means it; it is drawn last. #}
+    <div class="actions"><button type="submit" class="allow" name="action" value="grant">允許</button><button type="submit" class="secondary" name="action" value="deny" formnovalidate>不允許</button></div>
   </form>
 </section>
 {% endblock %}

@@ -89,9 +89,21 @@ class ConsentForm(AuthorizationForm):
         self.fields["scopes"].widget = forms.MultipleHiddenInput()
         books = services.books(self.user).order_by("title", "pk")
         self.fields["books"].queryset = self.fields["default_book"].queryset = books
-        self.fields["books"].label_from_instance = self.fields["default_book"].label_from_instance = lambda book: book.title
         self.rows = [row for row in connections.of(self.user) if row.client == client]
         self.fields["connection"].choices = [("", "新的連線"), *((str(row.pk), row.name) for row in self.rows)]
+
+    # ---- What the page draws itself, with what was sent (after a mistake) or a first guess
+    def rows_shown(self):
+        chosen, signed_in = self["connection"].value(), connections.signed_in(self.rows)
+        return [{"id": str(row.pk), "name": row.name, "state": connections.state_of(row, signed_in), "chosen": str(row.pk) == chosen,
+                 "books": " ".join(str(book.pk) for book in row.books.all()), "default": row.default_book_id or ""} for row in self.rows]
+
+    def books_shown(self):
+        books = list(self.fields["books"].queryset)
+        only = [str(book.pk) for book in books] if len(books) == 1 else []
+        ticked = self["books"].value() if self.is_bound else only
+        default = self["default_book"].value() if self.is_bound else "".join(only)
+        return [{"id": str(book.pk), "title": book.title, "ticked": str(book.pk) in ticked, "default": str(book.pk) == default} for book in books]
 
     def wanted(self):
         data = self.cleaned_data
@@ -152,7 +164,8 @@ class AuthorizationView(provider.AuthorizationView):
 
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "tool": connections.tool_name(self._request_info["client_id"]),
-                "has_mfa": has_mfa(self.request.user), "room": connections.room(self.request.user), "max": connections.MAX}
+                "has_mfa": has_mfa(self.request.user), "room": connections.room(self.request.user), "max": connections.MAX,
+                "new_connection": not kwargs.get("form") or not kwargs["form"]["connection"].value()}
 
     @transaction.atomic
     def form_valid(self, form):

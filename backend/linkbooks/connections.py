@@ -30,6 +30,13 @@ def tool_name(client):
     return TOOLS.get(client, client)
 
 
+def commands(url):
+    """What to run on the computer: the first time, and to sign in again. No secrets in either."""
+    login = "claude mcp login knowledge-hub"
+    return {"connect": f"claude mcp add --transport http --scope user --client-id claude-code --callback-port 47123 knowledge-hub {url} && {login}",
+            "login": login}
+
+
 def of(user):
     return LinkConnection.objects.filter(user=user).prefetch_related("books")
 

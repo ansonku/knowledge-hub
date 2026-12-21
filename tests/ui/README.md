@@ -22,6 +22,7 @@ tests/ui/run.sh search drafts     # 只跑幾支
 | `bulk_withdraw` | 一次下架多篇公開文章 |
 | `mistakes` | 錯題本：加照片、筆記、篩選、Viewer、手機 |
 | `linkbooks` | 連結本：開關、加連結、重複、分組、星號、復原、搬到另一本、Editor 看不到、手機 |
+| `connections` | AI 工具連線：允許頁面、設定、停用、重新登入、刪除、上限、由哪個連線更新、稽核、手機 |
 
 ## 寫新的測試
 

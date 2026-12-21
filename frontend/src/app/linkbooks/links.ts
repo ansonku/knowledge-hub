@@ -18,6 +18,8 @@ export type LinkItem = {
   /** Goes up with updated_at: a save names the one it started from. */
   revision: number
   previous: { url: string; used_until: string }[]
+  /** The AI tool that may update it; none for a link given to nobody. */
+  connection: { id: string; name: string; tool: string } | null
 }
 /** A link that may be in another book. */
 export type PlacedLink = LinkItem & { book: string; group_name: string }

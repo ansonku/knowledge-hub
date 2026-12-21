@@ -158,8 +158,17 @@ class SignInTests(ConnectFixture, TestCase):
 
     def test_the_page_names_the_books(self):
         page = self.admin_client.get(self.asked()).content.decode()
-        self.assertIn(f'<option value="{self.book}">規格連結</option>', page)
+        self.assertRegex(page, f'name="books" value="{self.book}"[^>]*>\\s*<span>規格連結</span>')
         self.assertNotIn("Document object", page)
+
+    def test_the_page_after_a_mistake_keeps_what_was_chosen(self):
+        page = self.consent(password="wrong", books=[self.second], default_book=self.second, name="新筆電", days=365).content.decode()
+        self.assertRegex(page, f'name="books" value="{self.second}" checked')
+        self.assertRegex(page, f'name="default_book" value="{self.second}" checked')
+        self.assertNotRegex(page, f'name="books" value="{self.book}" checked')
+        self.assertIn('value="新筆電"', page)
+        self.assertIn('<option value="365" selected>', page)
+        self.assertNotIn("wrong", page)
 
     def test_the_other_callback(self):
         response = self.consent(asked={"redirect_uri": "http://127.0.0.1:47123/callback"})
@@ -530,6 +539,8 @@ class SettingsTests(ConnectFixture, TestCase):
         row = self.admin_client.get("/api/linkbooks/connections/").json()["connections"][0]
         self.assertEqual((row["name"], row["tool"], row["state"], row["links"], row["default_book"], row["books"]),
                          ("筆電", "Claude Code", "active", 1, self.book, [{"id": self.book, "title": "規格連結"}]))
+        self.assertEqual(row["links_in"], {self.book: 1})
+        self.assertIn(f"{RESOURCE} && claude mcp login", self.admin_client.get("/api/linkbooks/connections/").json()["commands"]["connect"])
         for client in (self.client, self.reader, Client()):
             self.assertIn(client.get("/api/linkbooks/connections/").status_code, (403, 404))
             self.assertIn(self.patch_connection(client, name="x").status_code, (403, 404))

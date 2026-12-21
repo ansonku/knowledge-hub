@@ -17,7 +17,7 @@ from users.lifecycle import audit
 from users.models import User
 from users.permissions import IsAdmin, has_role
 
-from . import connections, hooks, services
+from . import connections, hooks, oauth, services
 from .models import LinkItem, LinkSettings
 
 SEARCH_LIMIT = 20
@@ -262,15 +262,21 @@ class ConnectionChange(serializers.Serializer):
     password = serializers.CharField(max_length=512, allow_blank=True, required=False, trim_whitespace=False)
 
 
-def connections_payload(user):
-    rows = list(connections.of(user).annotate(links=Count("items", filter=Q(items__deleted_at=None))))
+def connections_payload(request):
+    user = request.user
+    rows = list(connections.of(user))
+    links = {}
+    for owner, book, count in hooks.active_items().filter(connection__in=rows).order_by().values_list("connection", "document").annotate(n=Count("pk")):
+        links.setdefault(owner, {})[str(book)] = count
     signed_in, open_books = connections.signed_in(rows), dict(services.books(user).values_list("pk", "title"))
-    return {"max": connections.MAX, "connections": [{
+    return {"max": connections.MAX, "commands": connections.commands(oauth.endpoint_url(request)), "connections": [{
         "id": str(row.pk), "name": row.name, "tool": connections.tool_name(row.client),
         "state": connections.state_of(row, signed_in),
         "books": [{"id": str(book.pk), "title": book.title} for book in row.books.all() if book.pk in open_books],
         "default_book": str(row.default_book_id) if row.default_book_id in open_books else None,
-        "links": row.links, "last_used_at": row.last_used_at, "expires_at": row.expires_at, "created_at": row.created_at,
+        # Books it may no longer use as well: what it added there is still its own.
+        "links": sum(links.get(row.pk, {}).values()), "links_in": links.get(row.pk, {}),
+        "last_used_at": row.last_used_at, "expires_at": row.expires_at, "created_at": row.created_at,
     } for row in rows]}
 
 
@@ -280,7 +286,7 @@ def connections_payload(user):
 def connection_list(request):
     """The admin's own; nobody sees another person's."""
     services.require_enabled()
-    return Response(connections_payload(request.user))
+    return Response(connections_payload(request))
 
 
 @never_cache
@@ -292,7 +298,7 @@ def connection_detail(request, connection_id):
         connections.remove(request.user, connection_id)
     else:
         connections.change(request.user, connection_id, checked(ConnectionChange, request.data), lambda: confirm_identity(request))
-    return Response(connections_payload(request.user))
+    return Response(connections_payload(request))
 
 
 @never_cache
@@ -301,7 +307,7 @@ def connection_detail(request, connection_id):
 def connection_stop(request, connection_id):
     services.require_enabled()
     connections.stop(request.user, connection_id)
-    return Response(connections_payload(request.user))
+    return Response(connections_payload(request))
 
 
 # ---- The switch -------------------------------------------------------------------------------------------------

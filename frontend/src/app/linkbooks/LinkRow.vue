@@ -16,6 +16,7 @@ defineEmits<{ star: []; edit: [] }>()
       <a :href="safeUrl(item.url)" target="_blank" rel="noopener noreferrer" class="title">{{ item.title }}<UiIcon name="external" :size="14" /><span class="ui-visually-hidden">（在新分頁打開）</span></a>
       <span v-if="statusLabel" class="status">{{ statusLabel }}</span>
       <p v-if="item.purpose" class="purpose">{{ item.purpose }}</p>
+      <p v-if="item.connection" class="by">由「{{ item.connection.name }}」更新</p>
     </div>
     <p class="times">
       <time :datetime="item.updated_at" :title="longDateTime(item.updated_at)">更新 {{ moment(item.updated_at) }}</time>
@@ -38,6 +39,7 @@ defineEmits<{ star: []; edit: [] }>()
 .title :deep(svg) { margin-left: .4rem; vertical-align: -.1em; }
 .status { margin-left: var(--ui-space-2); padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-sm); background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: var(--ui-text-sm); white-space: nowrap; }
 .purpose { margin: 2px 0 0; color: var(--ui-text-secondary); font-size: var(--ui-text-sm); overflow-wrap: anywhere; }
+.by { margin: 2px 0 0; color: var(--ui-text-muted); font-size: var(--ui-text-xs); overflow-wrap: anywhere; }
 .times { display: grid; gap: 2px; margin: 0; color: var(--ui-text-secondary); font-size: var(--ui-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .added { color: var(--ui-text-muted); }
 .edit { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 var(--ui-space-3); border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-md); background: var(--ui-bg-surface); color: var(--ui-text); font: inherit; font-size: var(--ui-text-sm); font-weight: 600; cursor: pointer; }

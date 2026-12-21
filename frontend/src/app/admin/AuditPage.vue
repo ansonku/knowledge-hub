@@ -144,6 +144,7 @@ function detailLine(row: AuditRow) {
     if (detail.comment_settings) return auditedSettings(detail.comment_settings as Record<string, { from: unknown; to: unknown }>)
     if (detail.mistakes) return `使用錯題本：${(detail.mistakes as { to: boolean }).to ? '關 → 開' : '開 → 關'}`
     if (detail.linkbooks) return `使用連結本：${(detail.linkbooks as { to: boolean }).to ? '關 → 開' : '開 → 關'}`
+    if (detail.link_connection) return `連線「${detail.link_connection}」`
     if (detail.backup_schedule) return auditedSchedule(detail.backup_schedule as Record<string, { from: unknown; to: unknown }>)
     const parts: string[] = []
     if (detail.old_role && detail.role) parts.push(`${roleLabels[detail.old_role as 'viewer'] ?? detail.old_role} → ${roleLabels[detail.role as 'viewer'] ?? detail.role}`)

@@ -10,6 +10,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { api } from '../../api'
 import { useLinkBooks } from '../../stores/linkbooks'
 import { longDateTime } from '../types'
+import type { Connection } from './connections'
 import { changedMeanwhile, plainUrl, problemOf, twinOf, type LinkGroup, type LinkItem, type LinkStatus, type PlacedLink, type Twin } from './links'
 
 const visible = defineModel<boolean>('visible', { required: true })
@@ -28,6 +29,9 @@ const status = ref<LinkStatus>('active')
 const starred = ref(false)
 const target = ref('')
 const revision = ref(0)
+const NOBODY = ''
+const updater = ref(NOBODY)
+const connections = ref<Connection[]>([])
 const shelf = ref<{ id: string; title: string; groups: string[] }[]>([])
 const twin = ref<Twin>()
 const latest = ref<LinkItem>()
@@ -45,6 +49,7 @@ function fill(item?: LinkItem) {
   starred.value = item?.starred ?? false
   target.value = props.book.id
   revision.value = item?.revision ?? 0
+  updater.value = item?.connection?.id ?? NOBODY
   twin.value = latest.value = undefined
   error.value = ''
 }
@@ -53,6 +58,7 @@ watch(visible, open => {
   fill(props.item)
   shelf.value = [{ ...props.book, groups: props.groups.map(row => row.name) }]
   if (props.item) void api<{ books: typeof shelf.value }>('/api/linkbooks/shelf/').then(answer => { shelf.value = answer.books }).catch(() => undefined)
+  if (props.item) void api<{ connections: Connection[] }>('/api/linkbooks/connections/').then(answer => { connections.value = answer.connections }).catch(() => undefined)
 }, { immediate: true })
 
 const groupNames = computed(() => {
@@ -63,6 +69,13 @@ const groupNames = computed(() => {
 const groupOptions = computed(() => [
   { value: UNGROUPED, label: '未分組' }, ...groupNames.value.map(name => ({ value: name, label: name })), { value: NEW_GROUP, label: '新的分組…' },
 ])
+/** Their own connections, the one it has now (which may be another admin's), and nobody. */
+const updaters = computed(() => {
+  const now = props.item?.connection
+  const rows = connections.value.map(row => ({ value: row.id, label: `${row.name}（${row.tool}）` }))
+  if (now && !rows.some(row => row.value === now.id)) rows.unshift({ value: now.id, label: `${now.name}（${now.tool}）` })
+  return rows.length ? [...rows, { value: NOBODY, label: '不指定' }] : []
+})
 const naming = computed(() => group.value === NEW_GROUP)
 const statuses = computed(() => linkBooks.statuses)
 const chosenGroup = computed(() => naming.value ? newGroup.value.trim() : group.value)
@@ -115,7 +128,8 @@ async function save() {
   const values = { url: url.value.trim(), title: title.value.trim(), purpose: purpose.value.trim(), group: chosenGroup.value, starred: starred.value }
   try {
     const saved = props.item
-      ? await api<LinkItem>(`/api/linkbooks/items/${props.item.id}/`, 'PATCH', { ...values, status: status.value, document: target.value, revision: revision.value })
+      ? await api<LinkItem>(`/api/linkbooks/items/${props.item.id}/`, 'PATCH', { ...values, status: status.value, document: target.value, revision: revision.value,
+          ...(updater.value === (props.item.connection?.id ?? NOBODY) ? {} : { connection: updater.value || null }) })
       : await api<LinkItem>(`/api/linkbooks/${props.book.id}/items/`, 'POST', values)
     visible.value = false
     emit('saved', saved)
@@ -205,6 +219,11 @@ async function remove() {
         <div v-if="item" class="field">
           <label for="link-status">狀態</label>
           <Select v-model="status" input-id="link-status" :options="statuses" option-label="label" option-value="value" :disabled="working" />
+        </div>
+        <div v-if="item && updaters.length" class="field">
+          <label for="link-updater">由哪個連線更新</label>
+          <Select v-model="updater" input-id="link-updater" :options="updaters" option-label="label" option-value="value" placeholder="不指定" :disabled="working" />
+          <p class="hint">「不指定」時，下一個登記這個網址的連線會接手，只要它可以用這本連結本。</p>
         </div>
         <div class="check">
           <Checkbox v-model="starred" input-id="link-starred" binary :disabled="working" /><label for="link-starred">加星號，同時放在最上面</label>
