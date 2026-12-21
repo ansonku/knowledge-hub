@@ -430,6 +430,8 @@ class BookTests(BookFixture):
         self.admin_client.put("/api/admin/linkbooks/", {"enabled": True}, **JSON)
         self.assertEqual(len(self.titles()), 1)
         self.assertEqual(AuditLog.objects.filter(action="linkbook_settings_updated").count(), 2)
+        feed = self.admin_client.get("/api/admin/audit/").json()["results"]
+        self.assertIn({"linkbooks": {"from": True, "to": False}}, [row["detail"] for row in feed])
 
     def test_is_off_until_an_admin_turns_it_on(self):
         LinkSettings.objects.all().delete()
