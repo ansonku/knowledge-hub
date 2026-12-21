@@ -21,6 +21,7 @@ tests/ui/run.sh search drafts     # 只跑幾支
 | `search` | 搜尋片段與標示、排序、指令面板、閱讀入口、公開站 |
 | `bulk_withdraw` | 一次下架多篇公開文章 |
 | `mistakes` | 錯題本：加照片、筆記、篩選、Viewer、手機 |
+| `linkbooks` | 連結本：開關、加連結、重複、分組、星號、復原、搬到另一本、Editor 看不到、手機 |
 
 ## 寫新的測試
 

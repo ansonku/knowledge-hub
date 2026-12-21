@@ -166,7 +166,7 @@ def run(b):
     call(pg, "DELETE", f"/api/mistakes/items/{pasted[3]['id']}/")
     # list
     pg.goto(f"{BASE}/app/collections/{ui['id']}/"); line = pg.locator("tr", has_text=title); line.wait_for()
-    check("list badge and count", lambda: "錯題本" in line.locator(".format").inner_text() and "3 題" in line.inner_text(), lambda: line.inner_text())
+    check("list badge and count", lambda: line.locator(".format svg").count() == 1 and line.locator(".format").get_attribute("title") == "錯題本" and "3 題" in line.inner_text(), lambda: line.inner_text())
     line.get_by_label("的更多操作").click(); pg.wait_for_timeout(300)
     menu = pg.locator(".p-menu").inner_text(); check("row menu fits", "加照片" in menu and "版本" not in menu and "下載" not in menu, menu)
     pg.screenshot(path=str(out / "list.png")); pg.keyboard.press("Escape")

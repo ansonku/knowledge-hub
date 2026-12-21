@@ -11,12 +11,14 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
 from users.models import User
+from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.permissions import ensure_admin_mfa, has_role
 
 from . import activity, cover_crop, limits, quota, search, storage
 from .models import ArticlePublication, Document, DocumentImage, DocumentTrashAudit, Tag, Version, VersionRestoreAudit
 from .publication import withdraw_publication
+from .visibility import visible
 
 
 logger = logging.getLogger(__name__)
@@ -51,9 +53,12 @@ def require_html_uploader(actor):
     ensure_admin_mfa(actor)
 
 
-def active_documents():
-    """Documents members can open: not in the trash, and mistake notebooks only while the site has them on."""
-    return Document.objects.filter(mistakes.visible(), is_trashed=False)
+def active_documents(user=None):
+    """Documents this person can open: not in the trash, and mistake notebooks only while the site has them on.
+
+    Link books are for admins. They are only included when the caller says who is asking, so pass the user where an
+    admin should meet them, and leave it out anywhere else."""
+    return Document.objects.filter(visible(user), is_trashed=False)
 
 
 def require_versions(document):
@@ -81,7 +86,7 @@ def add_upload(actor, data, document_id=None):
     with storage.stage(upload, max_bytes=limits.max_bytes(kind), too_big=limits.too_big(kind)) as (temporary, sha256, size), transaction.atomic():
         lock_storage(sha256)
         if document_id is None:
-            duplicate = Version.objects.filter(sha256=sha256, document__is_trashed=False).exists()
+            duplicate = Version.objects.filter(visible(actor, "document__"), sha256=sha256, document__is_trashed=False).exists()
             if duplicate and not data["force"]:
                 raise DuplicateContent()
             document = Document.objects.create(
@@ -149,7 +154,7 @@ def create_markdown(actor, data, *, presentation=Document.Presentation.ARTICLE):
 @transaction.atomic
 def change_document(actor, document_id, data=None):
     require_editor(actor)
-    document = get_object_or_404(active_documents().select_for_update(), pk=document_id)
+    document = get_object_or_404(active_documents(actor).select_for_update(), pk=document_id)
     if data is None:
         withdraw_publication(document, actor)
         document.is_trashed = True
@@ -165,6 +170,9 @@ def change_document(actor, document_id, data=None):
         if data.get("presentation", document.presentation) != document.presentation \
                 and mistakes.NOTEBOOK in (data["presentation"], document.presentation):
             raise ValidationError({"presentation": "錯題本和其他文件不能互相轉換。"})
+        if data.get("presentation", document.presentation) != document.presentation \
+                and linkbooks.BOOK in (data["presentation"], document.presentation):
+            raise ValidationError({"presentation": "連結本和其他文件不能互相轉換。"})
         if "cover_image" in data:
             # Only this document's own pictures (P22).
             cover = data["cover_image"]
@@ -213,7 +221,7 @@ def bulk_change(actor, document_ids, action, *, category=None, tags=(), set_cate
     if not ids or len(ids) > BULK_LIMIT:
         raise ValidationError({"ids": f"請選擇 1 至 {BULK_LIMIT} 份文件。"})
     # Lock in a stable order so concurrent bulk requests cannot deadlock.
-    found = set(active_documents().select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
+    found = set(active_documents(actor).select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
     if missing := [str(pk) for pk in ids if pk not in found]:
         raise ValidationError({"ids": "部分文件已不存在或已移入回收桶，請重新整理後再試。", "missing": missing})
     if action == "withdraw":

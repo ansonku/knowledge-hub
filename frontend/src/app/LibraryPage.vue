@@ -19,19 +19,23 @@ import { editCollection } from './collectionEditor'
 import HighlightText from '../HighlightText.vue'
 import { matchedFields, searchTerms } from '../searchTerms'
 import MetadataDialog from './components/MetadataDialog.vue'
+import FoundLinks from './linkbooks/FoundLinks.vue'
+import DocumentBadge from './components/DocumentBadge.vue'
 import UiIcon from './components/UiIcon.vue'
 import UploadDialog from './components/UploadDialog.vue'
-import { badgeOf, isNotebook, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Format, type Visibility } from './types'
+import { contentsOf, isCollectionOfItems, isLinkBook, isNotebook, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Format, type Visibility } from './types'
 import { useMistakes } from '../stores/mistakes'
+import { useLinkBooks } from '../stores/linkbooks'
 import { useSite } from '../stores/site'
 
 const site = useSite()
-const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: []; createLinkBook: [] }>()
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const taxonomy = useTaxonomy()
 const mistakes = useMistakes()
+const linkBooks = useLinkBooks()
 const confirm = useConfirm()
 const toast = useToast()
 
@@ -212,7 +216,7 @@ async function moveToTrash(row: DocumentRow) {
   const linked = (await incomingLinks([row.id]))[row.id] ?? 0
   confirm.require({
     header: '移入回收桶',
-    message: `「${row.title}」與${isNotebook(row) ? '裡面的題目' : '所有版本'}會移入回收桶，之後可以從回收桶還原。`
+    message: `「${row.title}」與${contentsOf(row)}會移入回收桶，之後可以從回收桶還原。`
       + (linked ? `\n有 ${linked} 份文件連到這份文件，移入回收桶後這些連結會失效。` : ''),
     acceptProps: { label: '移入回收桶', severity: 'danger' },
     rejectProps: { label: '取消', severity: 'secondary', text: true },
@@ -228,13 +232,20 @@ async function moveToTrash(row: DocumentRow) {
   })
 }
 
+/** The version, or how much is in it. Recent and favourite lists do not count. */
+function sizeOf(row: DocumentRow) {
+  if (!isCollectionOfItems(row)) return `v${row.current_version.number}`
+  if (isNotebook(row)) return row.question_count === undefined ? '—' : `${row.question_count} 題`
+  return row.link_count === undefined ? '—' : `${row.link_count} 個`
+}
+
 const menuItems = computed<MenuItem[]>(() => {
   const row = menuRow.value
   if (!row) return []
   const items: MenuItem[] = [
     { label: '開啟', command: () => router.push({ name: 'app-document', params: { id: row.id } }) },
-    // A notebook's questions are not in its versions: nothing to download, compare, replace or publish.
-    ...(isNotebook(row) ? [] : [
+    // What a notebook or a link book holds is not in its versions: nothing to download, compare, replace or publish.
+    ...(isCollectionOfItems(row) ? [] : [
       { label: '下載原始檔', url: `/api/documents/${row.id}/download/` },
       { label: '版本歷史', command: () => router.push({ name: 'app-document', params: { id: row.id }, query: { panel: 'versions' } }) },
     ]),
@@ -243,11 +254,11 @@ const menuItems = computed<MenuItem[]>(() => {
     items.push(
       { separator: true },
       { label: '編輯資料', command: () => { editing.value = row } },
-      isNotebook(row) ? { label: '加照片', command: () => router.push({ name: 'app-add-photos', params: { id: row.id } }) }
-        : { label: '新增版本', command: () => openUpload(row) },
+      ...(isNotebook(row) ? [{ label: '加照片', command: () => router.push({ name: 'app-add-photos', params: { id: row.id } }) }]
+        : isLinkBook(row) ? [] : [{ label: '新增版本', command: () => openUpload(row) }]),
     )
   }
-  if (session.isAdmin && !isNotebook(row)) items.push({ label: '發布管理', command: () => { publishing.value = row } })
+  if (session.isAdmin && !isCollectionOfItems(row)) items.push({ label: '發布管理', command: () => { publishing.value = row } })
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: () => moveToTrash(row) })
   return items
 })
@@ -370,6 +381,9 @@ function onSaved() {
         <Button v-if="mistakes.canCreate" class="create-button" @click="emit('createNotebook')">
           <UiIcon name="mistake" :size="16" /><span>新增錯題本</span>
         </Button>
+        <Button v-if="linkBooks.canCreate" class="create-button" @click="emit('createLinkBook')">
+          <UiIcon name="link" :size="16" /><span>新增連結本</span>
+        </Button>
         <Button class="upload-button" @click="emit('upload')">
           <UiIcon name="upload" :size="16" /><span>上傳</span>
         </Button>
@@ -410,7 +424,9 @@ function onSaved() {
       <Button label="重試" size="small" text @click="load" />
     </Message>
 
-    <div v-else class="table-wrap" role="region" aria-label="文件清單" tabindex="0">
+    <template v-else>
+    <FoundLinks v-if="linkBooks.canCreate && keywords && !preset && !format && !tag && !visibility && page === 1" :query="keywords" :category="category" />
+    <div class="table-wrap" role="region" aria-label="文件清單" tabindex="0">
       <table class="table" :aria-busy="loading">
         <thead>
           <tr>
@@ -444,7 +460,7 @@ function onSaved() {
             </td>
             <td class="cell-doc">
               <div class="doc">
-                <span class="format" :class="badgeOf(row).kind" :title="badgeOf(row).title">{{ badgeOf(row).text }}</span>
+                <DocumentBadge :document="row" />
                 <div class="doc-text">
                   <RouterLink :to="documentLink(row.id)" class="doc-title"><HighlightText :text="row.title" :terms="terms" /></RouterLink>
                   <span class="doc-path">{{ taxonomy.pathLabel(row.category) }}</span>
@@ -466,7 +482,7 @@ function onSaved() {
                 <span class="dot" aria-hidden="true" />{{ visibilityOf(row).kind === 'lagging' ? `落後 ${row.current_version.number - (row.published_version ?? 0)} 版` : visibilityOf(row).label }}
               </span>
             </td>
-            <td class="num">{{ !isNotebook(row) ? `v${row.current_version.number}` : row.question_count === undefined ? '—' : `${row.question_count} 題` }}</td>
+            <td class="num">{{ sizeOf(row) }}</td>
             <td class="date">
               <time :datetime="row.viewed_at ?? row.updated_at" :title="longDateTime(row.viewed_at ?? row.updated_at)">{{ shortDate(row.viewed_at ?? row.updated_at) }}</time>
             </td>
@@ -491,6 +507,7 @@ function onSaved() {
         <Button v-else-if="session.canEdit && !preset" label="上傳文件" size="small" @click="emit('upload')" />
       </div>
     </div>
+    </template>
 
     <nav v-if="pageCount > 1" class="pager" aria-label="分頁">
       <span>{{ rangeLabel }}</span>
@@ -554,10 +571,6 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .table tbody tr:hover td { background: var(--ui-bg-subtle); }
 .stale { opacity: .6; transition: opacity .15s; }
 .doc { display: flex; align-items: center; gap: var(--ui-space-3); }
-.format { flex: none; display: grid; place-items: center; min-width: 2.25rem; height: 2rem; padding: 0 .25rem; box-sizing: border-box; border-radius: var(--ui-radius-md); font-size: .65625rem; font-weight: 700; letter-spacing: .02em; }
-.format.md { background: var(--ui-accent-selected); color: var(--ui-accent-on-soft); }
-.format.html { background: var(--ui-format-html-bg); color: var(--ui-format-html-text); }
-.format.mistakes { background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); }
 .doc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .doc-title { color: var(--ui-text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .doc-title:hover { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .18em; }

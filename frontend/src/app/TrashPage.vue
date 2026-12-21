@@ -12,8 +12,9 @@ import { api, ApiError } from '../api'
 import { useSession } from '../stores/session'
 import { useTaxonomy } from '../stores/taxonomy'
 import { useWorkspace } from '../stores/workspace'
+import DocumentBadge from './components/DocumentBadge.vue'
 import UiIcon from './components/UiIcon.vue'
-import { badgeOf, longDateTime, shortDate, type Format, type Presentation } from './types'
+import { longDateTime, shortDate, type Format, type Presentation } from './types'
 import { useSite } from '../stores/site'
 
 const site = useSite()
@@ -184,7 +185,7 @@ onMounted(() => {
               </td>
               <td class="cell-doc">
                 <div class="doc">
-                  <span class="format" :class="badgeOf(row).kind">{{ badgeOf(row).text }}</span>
+                  <DocumentBadge :document="row" />
                   <div class="doc-text">
                     <span class="doc-title">{{ row.title }}</span>
                     <span class="doc-path">{{ collectionLabel(row) }}</span>
@@ -255,10 +256,6 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .col-by { width: 10rem; } .col-versions { width: 7rem; } .col-date { width: 8rem; } .col-actions { width: 8rem; }
 .check { width: 1rem; height: 1rem; margin: 0; accent-color: var(--ui-accent); }
 .doc { display: flex; align-items: center; gap: var(--ui-space-3); }
-.format { flex: none; display: grid; place-items: center; min-width: 2.25rem; height: 2rem; padding: 0 .25rem; box-sizing: border-box; border-radius: var(--ui-radius-md); font-size: .65625rem; font-weight: 700; }
-.format.md { background: var(--ui-accent-selected); color: var(--ui-accent-on-soft); }
-.format.html { background: var(--ui-format-html-bg); color: var(--ui-format-html-text); }
-.format.mistakes { background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); }
 .doc-text { display: grid; gap: 2px; min-width: 0; }
 .doc-title { color: var(--ui-text); font-weight: 600; overflow-wrap: anywhere; }
 .doc-path { color: var(--ui-text-muted); font-size: var(--ui-text-sm); }

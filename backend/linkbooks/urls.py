@@ -1,0 +1,17 @@
+from django.urls import path
+
+from . import api
+
+urlpatterns = [
+    path("linkbooks/", api.overview),
+    path("linkbooks/search/", api.search),
+    path("linkbooks/shelf/", api.shelf),
+    path("linkbooks/<uuid:document_id>/", api.book),
+    path("linkbooks/<uuid:document_id>/items/", api.new_item),
+    path("linkbooks/<uuid:document_id>/check/", api.check),
+    path("linkbooks/<uuid:document_id>/import/", api.import_items),
+    path("linkbooks/<uuid:document_id>/groups/", api.groups),
+    path("linkbooks/items/<uuid:item_id>/", api.item_detail),
+    path("linkbooks/items/<uuid:item_id>/restore/", api.item_restore),
+    path("admin/linkbooks/", api.site_settings),
+]

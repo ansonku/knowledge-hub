@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "faces",
     "comments",
     "mistakes",
+    "linkbooks",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

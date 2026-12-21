@@ -9,18 +9,21 @@ import { api } from '../../api'
 import { useSession } from '../../stores/session'
 import { useTaxonomy } from '../../stores/taxonomy'
 import { useMistakes } from '../../stores/mistakes'
+import { useLinkBooks } from '../../stores/linkbooks'
 import { useTheme } from '../../stores/theme'
-import type { DocumentPage, DocumentRow } from '../types'
+import { badgeOf, type DocumentPage, type DocumentRow } from '../types'
+import { plainUrl, safeUrl, type PlacedLink } from '../linkbooks/links'
 import UiIcon, { type IconName } from './UiIcon.vue'
 
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ upload: []; create: []; createNotebook: [] }>()
+const emit = defineEmits<{ upload: []; create: []; createNotebook: []; createLinkBook: [] }>()
 
 const router = useRouter()
 const session = useSession()
 const taxonomy = useTaxonomy()
 const theme = useTheme()
 const mistakes = useMistakes()
+const linkBooks = useLinkBooks()
 
 type Command = { id: string; group: string; label: string; hint?: string; snippet?: string; keywords?: string; icon: IconName; run: () => void }
 
@@ -58,6 +61,7 @@ const actions = computed<Command[]>(() => [
     { id: 'act-upload', group: '動作', label: '上傳文件', icon: 'upload' as const, run: () => { open.value = false; emit('upload') } },
     { id: 'act-create', group: '動作', label: '新增 Markdown 文件', icon: 'edit' as const, run: () => { open.value = false; emit('create') } },
     ...(mistakes.canCreate ? [{ id: 'act-create-notebook', group: '動作', label: '新增錯題本', icon: 'mistake' as const, run: () => { open.value = false; emit('createNotebook') } }] : []),
+    ...(linkBooks.canCreate ? [{ id: 'act-create-link-book', group: '動作', label: '新增連結本', keywords: '網址 書籤 link bookmark', icon: 'link' as const, run: () => { open.value = false; emit('createLinkBook') } }] : []),
   ] : []),
   {
     id: 'act-theme', group: '動作', label: theme.isDark ? '切換為淺色模式' : '切換為深色模式',
@@ -67,13 +71,23 @@ const actions = computed<Command[]>(() => [
 
 function documentCommand(row: DocumentRow, group: string, words: string[] = []): Command {
   return {
-    id: `doc-${group}-${row.id}`, group, label: row.title, hint: taxonomy.pathLabel(row.category), icon: 'files',
+    id: `doc-${group}-${row.id}`, group, label: row.title, hint: taxonomy.pathLabel(row.category), icon: badgeOf(row).icon ?? 'files',
     // P16b: a search result shows where it matched and opens with the words marked.
     snippet: row.matches?.snippets[0] ?? (matchedFields(row.matches) || undefined),
     run: () => go({ name: 'app-document', params: { id: row.id }, query: words.length ? { hl: words.join(' ') } : {} }),
   }
 }
 const words = computed(() => searchTerms(query.value))
+/** A link in a link book (admins only) opens straight away, in a new tab. */
+const links = ref<PlacedLink[]>([])
+const linkCommand = (item: PlacedLink): Command => ({
+  id: `link-${item.id}`, group: '連結', label: item.title, hint: item.book, icon: 'external', snippet: item.purpose || plainUrl(item.url),
+  run: () => {
+    open.value = false
+    const url = safeUrl(item.url)
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+  },
+})
 
 // P19 (E2＋): every management page this member may open, and the settings inside them (with an anchor).
 const SETTINGS: { label: string; page: string; hash: string; keywords: string }[] = [
@@ -83,6 +97,7 @@ const SETTINGS: { label: string; page: string; hash: string; keywords: string }[
   { label: '留言開關與審核方式', page: 'app-site-settings', hash: '#comments', keywords: '留言 開關 審核 comment' },
   { label: '防垃圾留言', page: 'app-site-settings', hash: '#comment-spam', keywords: '留言 垃圾 封鎖詞 上限 spam' },
   { label: '錯題本開關', page: 'app-site-settings', hash: '#mistakes', keywords: '錯題本 開關 mistakes' },
+  { label: '連結本開關', page: 'app-site-settings', hash: '#linkbooks', keywords: '連結本 開關 書籤 網址 links' },
   { label: '相簿與燈箱', page: 'app-site-settings', hash: '#gallery', keywords: '相簿 燈箱 gallery lightbox 動畫' },
   { label: '自動備份', page: 'app-maintenance', hash: '#backup-schedule', keywords: '備份 自動 排程 週期 backup schedule' },
   { label: '立即執行維護', page: 'app-maintenance', hash: '#jobs', keywords: '維護 清理 索引 一致性 maintenance 備份 backup' },
@@ -118,6 +133,7 @@ const results = computed<Command[]>(() => {
   // not open a document that merely mentions the words.
   return [
     ...[...actions.value, ...navigation.value, ...admin.value].filter(command => matches(`${command.label} ${command.keywords ?? ''}`)),
+    ...links.value.map(linkCommand),
     ...documents.value.map(row => documentCommand(row, '文件', words.value)),
     ...collections,
   ]
@@ -136,15 +152,21 @@ const groups = computed(() => {
 watch(query, (value, _, onCleanup) => {
   active.value = 0
   const term = value.trim()
-  if (!term) { documents.value = []; searching.value = false; return }
+  if (!term) { documents.value = []; links.value = []; searching.value = false; return }
   searching.value = true
   const timer = setTimeout(async () => {
     const current = ++request
     try {
-      const page = await api<DocumentPage>(`/api/documents/?${new URLSearchParams({ q: term })}`)
-      if (current === request) documents.value = page.results.slice(0, 8)
+      const search = new URLSearchParams({ q: term })
+      const [page, found] = await Promise.all([
+        api<DocumentPage>(`/api/documents/?${search}`),
+        linkBooks.canCreate ? api<{ results: PlacedLink[] }>(`/api/linkbooks/search/?${search}`).catch(() => undefined) : undefined,
+      ])
+      if (current !== request) return
+      documents.value = page.results.slice(0, 8)
+      links.value = found?.results.slice(0, 5) ?? []
     } catch {
-      if (current === request) documents.value = []
+      if (current === request) documents.value = links.value = []
     } finally {
       if (current === request) searching.value = false
     }
@@ -202,7 +224,7 @@ watch(active, async index => {
           <UiIcon name="search" :size="18" />
           <input ref="input" v-model="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true"
             aria-controls="palette-list" :aria-activedescendant="results.length ? `cmd-${active}` : undefined"
-            placeholder="搜尋文件、集合或指令…" autocomplete="off" spellcheck="false" @keydown="onKeydown">
+            :placeholder="linkBooks.canCreate ? '搜尋文件、連結、集合或指令…' : '搜尋文件、集合或指令…'" autocomplete="off" spellcheck="false" @keydown="onKeydown">
           <kbd>Esc</kbd>
         </div>
         <ul id="palette-list" class="list" role="listbox" aria-label="結果">
@@ -222,7 +244,7 @@ watch(active, async index => {
             </li>
           </template>
           <li v-if="!results.length" class="empty" role="presentation">
-            {{ searching ? '搜尋中…' : '找不到符合的文件或指令' }}
+            {{ searching ? '搜尋中…' : '找不到符合的結果' }}
           </li>
         </ul>
         <div class="footer" aria-hidden="true">

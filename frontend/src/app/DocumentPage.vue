@@ -23,7 +23,7 @@ import { UNCATEGORIZED, useTaxonomy } from '../stores/taxonomy'
 import MetadataDialog from './components/MetadataDialog.vue'
 import UiIcon from './components/UiIcon.vue'
 import { currentPublicArticle, openPublic } from './publicLink'
-import { isNotebook } from './types'
+import { contentsOf, isLinkBook, isNotebook } from './types'
 import UploadDialog from './components/UploadDialog.vue'
 import { useDocument, type DocumentDetails, type PublicationStatus } from './composables/useDocument'
 import { incomingLinks } from './links'
@@ -60,6 +60,10 @@ const { file, historical, shownVersion, draft, dirty, loading, error, saving, sa
 const NotebookView = defineAsyncComponent(() => import('./mistakes/NotebookView.vue'))
 /** A mistake notebook keeps this page's frame, but has no editor, versions or publishing. */
 const notebook = computed(() => isNotebook(file.value))
+const BookView = defineAsyncComponent(() => import('./linkbooks/BookView.vue'))
+/** So does a link book. */
+const linkBook = computed(() => isLinkBook(file.value))
+const plain = computed(() => !notebook.value && !linkBook.value)
 const Monaco = defineAsyncComponent({
   loader: () => import('../MarkdownEditor.vue'),
   loadingComponent: () => h(ProgressSpinner, { 'aria-label': '正在載入編輯器', style: 'width: 2rem; height: 2rem' }),
@@ -69,7 +73,7 @@ const Monaco = defineAsyncComponent({
 // ---- Modes and rendering ---------------------------------------------------
 const mode = ref<Mode>('read')
 const note = ref('')
-const canEdit = computed(() => session.canEdit && file.value?.format === 'md' && !notebook.value && !historical.value)
+const canEdit = computed(() => session.canEdit && file.value?.format === 'md' && plain.value && !historical.value)
 const modes: { value: Mode; label: string }[] = [
   { value: 'read', label: '閱讀' }, { value: 'edit', label: '編輯' }, { value: 'split', label: '分割預覽' },
 ]
@@ -79,7 +83,7 @@ const imageSizesReady = ref(false)
 watch(() => [file.value?.id, file.value?.format] as const, async ([id, format]) => {
   imageSizes.value = {}
   imageSizesReady.value = false
-  if (!id || format !== 'md') return
+  if (!id || format !== 'md' || isLinkBook(file.value)) return
   try {
     const sizes = await api<Record<string, [number, number]>>(`/api/documents/${encodeURIComponent(id)}/image-sizes/`)
     if (file.value?.id === id) {
@@ -428,7 +432,7 @@ const publicationError = ref('')
 async function loadPublication() {
   publication.value = undefined
   publicationError.value = ''
-  if (!session.isAdmin || !file.value || notebook.value) return
+  if (!session.isAdmin || !file.value || !plain.value) return
   try {
     publication.value = await api<PublicationStatus>(`/api/documents/${encodeURIComponent(file.value.id)}/publication/`)
   } catch (cause) {
@@ -518,22 +522,28 @@ function pickTab(next: Tab) {
 const tabs = computed(() => [
   ...(hasOutline.value ? [{ value: 'outline' as const, label: '目錄' }] : []),
   { value: 'info' as const, label: '資訊' },
-  ...(notebook.value ? [] : [{ value: 'versions' as const, label: '版本' }, { value: 'links' as const, label: '連結' }]),
+  ...(!plain.value ? [] : [{ value: 'versions' as const, label: '版本' }, { value: 'links' as const, label: '連結' }]),
   { value: 'activity' as const, label: '活動' },
-  ...(session.isAdmin && !notebook.value ? [{ value: 'publish' as const, label: '發布' }] : []),
+  ...(session.isAdmin && plain.value ? [{ value: 'publish' as const, label: '發布' }] : []),
 ])
 function setInspector(open: boolean) {
   inspectorOpen.value = open
-  if (!narrow.matches) {
+  if (!narrow.matches && !linkBook.value) {
     try { localStorage.setItem(inspectorKey, open ? 'open' : 'closed') } catch { /* storage may be disabled */ }
   }
 }
+// A link book is a list, not something to read: it takes the width of the other lists, with the panel closed until
+// asked for. That leaves the choice made for documents alone.
+watch(linkBook, book => {
+  if (book) inspectorOpen.value = Boolean(route.query.panel)
+  else if (file.value) inspectorOpen.value = !narrow.matches && storedInspector()
+}, { flush: 'sync' })
 function openTab(next: Tab) {
   tab.value = next
   setInspector(true)
 }
 function onNarrowChange(event: MediaQueryListEvent) {
-  inspectorOpen.value = !event.matches && storedInspector()
+  inspectorOpen.value = !event.matches && !linkBook.value && storedInspector()
 }
 
 function jump(id: string) {
@@ -550,7 +560,7 @@ const asRow = computed<DocumentRow | undefined>(() => file.value as DocumentRow 
 
 const menuItems = computed<MenuItem[]>(() => {
   if (!file.value) return []
-  if (notebook.value) {
+  if (!plain.value) {
     return session.canEdit ? [
       { label: '編輯標題與標籤', command: () => { editing.value = asRow.value } },
       { separator: true }, { label: '移入回收桶', class: 'danger-item', command: moveToTrash },
@@ -575,7 +585,7 @@ async function moveToTrash() {
   const linked = (await incomingLinks([current.id]))[current.id] ?? 0
   confirm.require({
     header: '移入回收桶',
-    message: `「${current.title}」與${notebook.value ? '裡面的題目' : '所有版本'}會移入回收桶${publishedNumber.value ? '，公開網址也會立即失效' : ''}。之後可從回收桶還原。`
+    message: `「${current.title}」與${contentsOf(current)}會移入回收桶${publishedNumber.value ? '，公開網址也會立即失效' : ''}。之後可從回收桶還原。`
       + (linked ? `\n有 ${linked} 份文件連到這份文件，移入回收桶後這些連結會失效。` : ''),
     acceptProps: { label: '移入回收桶', severity: 'danger' },
     rejectProps: { label: '取消', severity: 'secondary', text: true },
@@ -659,7 +669,7 @@ onBeforeUnmount(() => {
           :aria-label="file.is_favorite ? '取消收藏' : '加入收藏'" :disabled="favoriteBusy" @click="toggleFavorite">
           <UiIcon name="star" :size="18" :filled="file.is_favorite" />
         </button>
-        <Button v-if="session.isAdmin && !notebook" outlined severity="secondary" size="small" class="action-button" @click="openTab('publish')">
+        <Button v-if="session.isAdmin && plain" outlined severity="secondary" size="small" class="action-button" @click="openTab('publish')">
           <UiIcon name="globe" :size="16" /><span>發布管理</span>
         </Button>
         <Button v-if="canEdit && mode === 'read'" size="small" class="action-button" @click="setMode('split')">
@@ -678,7 +688,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="layout">
-      <section class="content" :class="{ editing: mode !== 'read' }" aria-label="文件內容">
+      <section class="content" :class="{ editing: mode !== 'read', wide: linkBook }" aria-label="文件內容">
         <div v-if="loading" class="skeleton" aria-busy="true">
           <Skeleton width="60%" height="2.25rem" />
           <Skeleton width="40%" />
@@ -698,6 +708,7 @@ onBeforeUnmount(() => {
         </div>
 
         <NotebookView v-else-if="file && notebook" :document="file" @changed="doc.applyMetadata" />
+        <BookView v-else-if="file && linkBook" :document="file" @changed="doc.applyMetadata" />
 
         <template v-else-if="file && shownVersion">
           <div class="head">
@@ -885,6 +896,9 @@ onBeforeUnmount(() => {
 .content { flex: 1; min-width: 0; padding: var(--ui-space-6) clamp(1rem, 4vw, 3.5rem) var(--ui-space-7); box-sizing: border-box; }
 /* Markdown and HTML read in the same 74rem column as the public article page, title included (Markdown was 48rem until 2026-11-24). */
 .content > * { max-width: 74rem; margin-inline: auto; }
+/* A link book lines up with the document lists. */
+.content.wide { padding: var(--ui-space-6) var(--ui-gutter) var(--ui-space-7); }
+.content.wide > * { max-width: calc(100rem - 2 * var(--ui-gutter)); margin-inline: 0; }
 /* Writing Markdown uses all the room there is (the inspector is closed while editing). */
 .content.editing > * { max-width: 120rem; }
 .skeleton { display: grid; gap: var(--ui-space-3); }
