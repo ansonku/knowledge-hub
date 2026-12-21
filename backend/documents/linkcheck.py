@@ -11,6 +11,7 @@ from django.db.models import Count, Exists, OuterRef, Sum
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.permissions import CanReadLibrary
 
@@ -65,7 +66,10 @@ def issue(kind, severity, reason, target, text, line, **extra):
     return {"kind": kind, "severity": severity, "reason": reason, "target": target, "text": text, "line": line, **extra}
 
 
-def scan():
+def scan(user=None):
+    """`user` is who reads the report: only admins may learn the title of a link book that a document links to. To
+    anybody else such a link leads nowhere, which is what it does when they follow it."""
+    known = Document.objects.filter(linkbooks.allowed(user))
     documents = list(services.active_documents().filter(format=Document.Format.MARKDOWN, current_version__isnull=False)
                      .select_related("current_version", "category").order_by("title", "pk"))
     found = {}
@@ -76,7 +80,7 @@ def scan():
     for _, refs in found.values():
         for kind, target, _ in refs:
             targets[kind].add(target)
-    linked = {str(row.pk): row for row in Document.objects.filter(pk__in=targets["document"]).only("pk", "title", "is_trashed")}
+    linked = {str(row.pk): row for row in known.filter(pk__in=targets["document"]).only("pk", "title", "is_trashed")}
     media = {
         kind: {str(row.pk): row for row in model.objects.filter(pk__in=targets[kind]).select_related("document")
                .only("id", "document__id", "document__title", "document__is_trashed")}
@@ -122,7 +126,7 @@ def scan():
         if publication is None:
             continue
         linked_out = {str(pk) for pk in VersionLink.objects.filter(version=publication.version).values_list("target_id", flat=True)}
-        titles = {str(pk): title for pk, title in Document.objects.filter(pk__in=linked_out, is_trashed=False)
+        titles = {str(pk): title for pk, title in known.filter(pk__in=linked_out, is_trashed=False)
                   .exclude(pk=document.pk).values_list("pk", "title") if str(pk) not in published}
         if not titles:
             continue
@@ -183,4 +187,4 @@ def storage_report():
 @permission_classes([CanReadLibrary])
 def broken_links(request):
     services.require_editor(request.user)
-    return Response(scan())
+    return Response(scan(request.user))

@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from comments.models import CommentSettings
+from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.lifecycle import audit
 from users.models import User
@@ -45,11 +46,12 @@ from .serializers import (
     VersionSerializer,
     VersionUpload,
 )
+from .visibility import visible
 
 
-def document_list():
+def document_list(user=None):
     return (
-        services.active_documents()
+        services.active_documents(user)
         .select_related("category", "current_version__created_by", "current_version__restored_from", "cover_image")
         .defer("current_version__search_text", "current_version__restored_from__search_text")
         .prefetch_related("tags")
@@ -105,7 +107,7 @@ def documents(request):
     # P16a: with search words the default order is relevance; any order can still be asked for.
     ordering = serializers.ChoiceField([*ORDERING, "relevance"]).run_validation(
         filters.get("ordering") or ("relevance" if terms else "-updated_at"))
-    query = with_member_fields(document_list(), request.user)
+    query = with_member_fields(document_list(request.user), request.user)
     if terms:
         query = search.filter_documents(query, keywords)
     if ordering == "relevance" and terms:
@@ -143,6 +145,10 @@ def documents(request):
     for row in results:
         if row["presentation"] == mistakes.NOTEBOOK:
             row["question_count"] = questions.get(UUID(str(row["id"])), 0)
+    links = linkbooks.counts([row["id"] for row in results if row["presentation"] == linkbooks.BOOK])
+    for row in results:
+        if row["presentation"] == linkbooks.BOOK:
+            row["link_count"] = links.get(UUID(str(row["id"])), 0)
     if terms:
         matches = search.document_matches([row["id"] for row in results], terms)
         for row in results:
@@ -170,7 +176,7 @@ def document_detail(request, document_id):
         form.is_valid(raise_exception=True)
         document = services.change_document(request.user, document_id, form.validated_data)
     else:
-        document = get_object_or_404(with_member_fields(document_list(), request.user), pk=document_id)
+        document = get_object_or_404(with_member_fields(document_list(request.user), request.user), pk=document_id)
     payload = DocumentSerializer(document).data
     if request.method == "GET":
         payload |= {
@@ -195,7 +201,7 @@ RECENT_LIMIT = 50
 @api_view(["PUT", "DELETE"])
 @permission_classes([CanReadLibrary])
 def favorite(request, document_id):
-    document = get_object_or_404(services.active_documents(), pk=document_id)
+    document = get_object_or_404(services.active_documents(request.user), pk=document_id)
     if request.method == "PUT":
         Favorite.objects.get_or_create(user=request.user, document=document)
     else:
@@ -208,7 +214,7 @@ def favorite(request, document_id):
 @permission_classes([CanReadLibrary])
 @transaction.atomic
 def record_view(request, document_id):
-    document = get_object_or_404(services.active_documents(), pk=document_id)
+    document = get_object_or_404(services.active_documents(request.user), pk=document_id)
     DocumentView.objects.update_or_create(user=request.user, document=document, defaults={"viewed_at": timezone.now()})
     stale = DocumentView.objects.filter(user=request.user).order_by("-viewed_at").values_list("pk", flat=True)[RECENT_LIMIT:]
     DocumentView.objects.filter(pk__in=list(stale)).delete()
@@ -220,9 +226,9 @@ def record_view(request, document_id):
 @permission_classes([CanReadLibrary])
 def recent(request):
     limit = serializers.IntegerField(min_value=1, max_value=RECENT_LIMIT).run_validation(request.query_params.get("limit", 10))
-    views = DocumentView.objects.filter(mistakes.visible("document__"), user=request.user, document__is_trashed=False).order_by("-viewed_at")[:limit]
+    views = DocumentView.objects.filter(visible(request.user, "document__"), user=request.user, document__is_trashed=False).order_by("-viewed_at")[:limit]
     viewed = {view.document_id: view.viewed_at for view in views}
-    documents = {doc.pk: doc for doc in with_member_fields(document_list(), request.user).filter(pk__in=viewed)}
+    documents = {doc.pk: doc for doc in with_member_fields(document_list(request.user), request.user).filter(pk__in=viewed)}
     ordered = [documents[pk] for pk in viewed if pk in documents]
     return Response({"results": [
         {**DocumentListSerializer(doc).data, "viewed_at": viewed[doc.pk]} for doc in ordered
@@ -232,7 +238,7 @@ def recent(request):
 def activity_page(request, query):
     page = serializers.IntegerField(min_value=1, max_value=10_000).run_validation(request.query_params.get("page", 1))
     size = 20
-    rows = list(query.select_related("actor", "document").filter(mistakes.visible("document__"), document__is_trashed=False)[(page - 1) * size:page * size + 1])
+    rows = list(query.select_related("actor", "document").filter(visible(request.user, "document__"), document__is_trashed=False)[(page - 1) * size:page * size + 1])
     return Response({"page": page, "has_more": len(rows) > size, "results": ActivitySerializer(rows[:size], many=True).data})
 
 
@@ -240,7 +246,7 @@ def activity_page(request, query):
 @api_view(["GET"])
 @permission_classes([CanReadLibrary])
 def document_activity(request, document_id):
-    get_object_or_404(services.active_documents(), pk=document_id)
+    get_object_or_404(services.active_documents(request.user), pk=document_id)
     return activity_page(request, DocumentActivity.objects.filter(document_id=document_id))
 
 
@@ -300,7 +306,7 @@ def new_version(request, document_id, edit=False):
 
 
 def document_versions(document_id):
-    return Version.objects.filter(mistakes.visible("document__"), document_id=document_id, document__is_trashed=False).select_related(
+    return Version.objects.filter(visible(prefix="document__"), document_id=document_id, document__is_trashed=False).select_related(
         "created_by",
     ).defer("search_text")
 
@@ -432,7 +438,7 @@ def trash_list(request):
     last_trash = DocumentActivity.objects.filter(
         document_id=OuterRef("pk"), action=DocumentActivity.Action.TRASHED,
     ).order_by("-created_at", "-id")
-    documents = Document.objects.filter(is_trashed=True).select_related("category").annotate(
+    documents = Document.objects.filter(linkbooks.allowed(request.user), is_trashed=True).select_related("category").annotate(
         version_count=Count("versions"), trashed_by_id=Subquery(last_trash.values("actor_id")[:1]),
     ).order_by("-trashed_at", "-updated_at", "id")
     rows = list(documents[(page - 1) * size:page * size])
@@ -521,7 +527,7 @@ class CategoryViewSet(TaxonomyViewSet):
 
     def get_queryset(self):
         # Django leaves out Meta.ordering once a query is grouped, so the order is spelled out.
-        counted = Category.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents())))
+        counted = Category.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents(self.request.user))))
         return counted.order_by(*Category._meta.ordering)
 
     @staticmethod
@@ -585,7 +591,7 @@ class TagViewSet(TaxonomyViewSet):
     serializer_class = TagSerializer
 
     def get_queryset(self):
-        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents())))
+        counted = Tag.objects.annotate(document_count=Count("document", filter=Q(document__in=services.active_documents(self.request.user))))
         return counted.order_by(*Tag._meta.ordering)
 
     @action(detail=False, methods=["post"], permission_classes=[IsAdmin])

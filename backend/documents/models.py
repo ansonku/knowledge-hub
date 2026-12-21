@@ -83,6 +83,8 @@ class Document(models.Model):
         GALLERY = "gallery", "相簿"
         # A notebook of questions (mistakes app). Chosen when it is made and never changed.
         MISTAKES = "mistakes", "錯題本"
+        # A book of links (linkbooks app), for admins only. Chosen when it is made and never changed.
+        LINKS = "links", "連結本"
 
     class GalleryLayout(models.TextChoices):
         DEFAULT = "", "跟隨系統預設"

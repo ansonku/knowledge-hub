@@ -5,6 +5,7 @@ from django.db import connection, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from linkbooks import hooks as linkbooks
 from users.models import User
 from users.permissions import ensure_admin_mfa, has_role
 
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 @transaction.atomic
 def restore_document(actor, document_id):
     require_editor(actor)
-    document = get_object_or_404(Document.objects.select_for_update(), pk=document_id, is_trashed=True)
+    document = get_object_or_404(Document.objects.filter(linkbooks.allowed(actor)).select_for_update(), pk=document_id, is_trashed=True)
     document.is_trashed = False
     document.trashed_at = None
     document.save(update_fields=["is_trashed", "trashed_at", "updated_at"])
@@ -34,7 +35,7 @@ def queue_permanent_deletion(actor, document_id, *, confirm, title):
     ensure_admin_mfa(actor)
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock_shared(hashtext(%s), 0)", [STORAGE_LOCK_KEY])
-    document = get_object_or_404(Document.objects.select_for_update(), pk=document_id, is_trashed=True)
+    document = get_object_or_404(Document.objects.filter(linkbooks.allowed(actor)).select_for_update(), pk=document_id, is_trashed=True)
     if not confirm or title != document.title:
         raise ValidationError({"detail": "請確認永久刪除並輸入完整文件標題。"})
     record_trash_action(document, actor, "permanent")

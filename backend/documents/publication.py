@@ -19,6 +19,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.permissions import IsAdmin
 
@@ -27,6 +28,7 @@ from .covers import add_covers
 from .image_sizes import version_image_sizes
 from .models import ArticlePublication, ArticlePublicationAudit, Category, Document, FeaturedArticle, SiteSettings
 from .public_html import readable_html
+from .visibility import visible
 
 
 class PublishArticleInput(serializers.Serializer):
@@ -77,6 +79,8 @@ def publication_body(version, document_format):
 def publish(document, actor, data):
     if mistakes.is_notebook(document):
         raise ValidationError({"detail": "錯題本不能公開。"})
+    if linkbooks.is_book(document):
+        raise ValidationError({"detail": "連結本不能公開。"})
     if data["title"] != document.title:
         raise ValidationError("文件標題已變更，請重新開啟發布設定後確認。")
     version = get_object_or_404(document.versions.defer("search_text"), pk=data["version"])
@@ -96,7 +100,7 @@ def publish(document, actor, data):
 @permission_classes([IsAdmin])
 @transaction.atomic
 def manage_publication(request, document_id):
-    documents = Document.objects.filter(mistakes.visible(), is_trashed=False)
+    documents = Document.objects.filter(visible(request.user), is_trashed=False)
     if request.method != "GET":
         documents = documents.select_for_update()
     document = get_object_or_404(documents, pk=document_id)

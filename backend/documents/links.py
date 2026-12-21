@@ -16,12 +16,12 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from mistakes import hooks as mistakes
 from users.models import User
 from users.permissions import CanReadLibrary, has_role
 
 from . import services
 from .models import Document, VersionLink
+from .visibility import visible
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PATH = re.compile(rf"(?<![\w/])((?:https?://[^\s/)<>\"']+)?)/(?:app/docs|read|articles)/({UUID})(?=[/?#)\s>\"']|$)", re.I)
@@ -66,7 +66,7 @@ def resolve(ids, user):
     """{id: {status, …}} for documents a member asks about: ok (with title), trashed or missing.
     Titles of trashed documents are for Editors and Admins, who can open the trash."""
     found = {str(document.pk): document for document in Document.objects.select_related("category").filter(pk__in=ids)}
-    hidden = set(Document.objects.filter(pk__in=ids).exclude(mistakes.visible()).values_list("pk", flat=True))
+    hidden = set(Document.objects.filter(pk__in=ids).exclude(visible(user)).values_list("pk", flat=True))
     sees_trash = has_role(user, User.Role.ADMIN, User.Role.EDITOR)
     result = {}
     for pk in ids:

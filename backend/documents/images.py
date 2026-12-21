@@ -202,11 +202,13 @@ def unused_images(now=None):
 
 def collect_unused_images(*, dry_run=False):
     """Remove unused images past the grace period. Returns (count, bytes)."""
+    from linkbooks.services import purge as purge_links
     from mistakes.services import purge  # it imports this module
     with transaction.atomic():
         lock_storage(shared=False)
         if not dry_run:
             purge()  # questions removed a day ago stop holding their photos
+            purge_links()
         victims = list(unused_images().values_list("pk", "document_id", "format", "size"))
         if dry_run or not victims:
             return len(victims), sum(row[3] for row in victims)

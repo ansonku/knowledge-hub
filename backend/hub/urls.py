@@ -77,5 +77,6 @@ urlpatterns = [
     path("", include("users.urls")),
     path("api/", include("documents.urls")),
     path("api/", include("mistakes.urls")),
+    path("api/", include("linkbooks.urls")),
     path("preview/<slug:token>/", html_preview, name="html-preview"),
 ]
