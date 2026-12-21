@@ -10,6 +10,7 @@ export const useLinkBooks = defineStore('linkbooks', () => {
   const session = useSession()
   const enabled = ref(false)
   const statuses = ref<Overview['statuses']>([])
+  const maxImport = ref(200)
   const canCreate = computed(() => enabled.value && session.isAdmin)
   let pending: Promise<void> | undefined
 
@@ -20,9 +21,10 @@ export const useLinkBooks = defineStore('linkbooks', () => {
     pending ??= api<Overview>('/api/linkbooks/').then(status => {
       enabled.value = status.enabled
       statuses.value = status.statuses
+      maxImport.value = status.max_import
     }).catch(() => { pending = undefined })
     return pending
   }
 
-  return { enabled, canCreate, statuses, load }
+  return { enabled, canCreate, statuses, maxImport, load }
 })

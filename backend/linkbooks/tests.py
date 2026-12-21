@@ -403,10 +403,20 @@ class BookTests(BookFixture):
         self.add(title="舊的燒錄流程", status="old")
         self.add(title="別的", url="https://example.test/燒錄")
         find = lambda q: [row["title"] for row in self.admin_client.get("/api/linkbooks/search/", {"q": q}).json()["results"]]  # noqa: E731
-        self.assertEqual(find("燒錄"), ["別的", "燒錄流程", "舊的燒錄流程"])
+        self.assertEqual(find("燒錄"), ["燒錄流程", "別的", "舊的燒錄流程"], "the title counts most, and links in use come first")
         self.assertEqual(find("燒錄 步驟"), ["燒錄流程"])
         self.assertEqual(len(find("規格連結")), 3, "the name of the book counts")
         self.assertEqual(find(" "), [])
+
+    def test_search_within_a_collection(self):
+        parent = Category.objects.create(name="工作")
+        child = Category.objects.create(name="規格", parent=parent)
+        self.add(title="燒錄一")
+        self.add(self.new_book("裡面的", category=str(child.pk)), title="燒錄二")
+        for category, expected in ((parent.pk, ["燒錄二"]), (child.pk, ["燒錄二"]), ("uncategorized", ["燒錄一"]), ("", ["燒錄二", "燒錄一"])):
+            found = self.admin_client.get("/api/linkbooks/search/", {"q": "燒錄", "category": str(category)}).json()
+            self.assertEqual(([row["title"] for row in found["results"]], found["count"]), (expected, len(expected)), category)
+        self.assertEqual(self.admin_client.get("/api/linkbooks/search/", {"q": "a", "category": "x"}).status_code, 400)
 
     def test_the_switch(self):
         self.add()

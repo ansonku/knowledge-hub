@@ -14,6 +14,7 @@ import { useLinkBooks } from '../../stores/linkbooks'
 import UiIcon from '../components/UiIcon.vue'
 import type { DocumentDetails } from '../composables/useDocument'
 import GroupsDialog from './GroupsDialog.vue'
+import ImportDialog from './ImportDialog.vue'
 import LinkDialog from './LinkDialog.vue'
 import LinkRow from './LinkRow.vue'
 import { matching, moment, ORDERS, problemOf, sorted, type Book, type LinkGroup, type LinkItem, type Order, type PlacedLink, type RemovedLink } from './links'
@@ -119,6 +120,7 @@ watch([() => props.document.id, () => route.query.link], async ([id, link], befo
 const dialogOpen = ref(false)
 const editing = ref<LinkItem>()
 const arranging = ref(false)
+const importing = ref(false)
 function open(item?: LinkItem) {
   editing.value = item
   dialogOpen.value = true
@@ -177,6 +179,10 @@ async function restored(item: LinkItem) {
   await load(true)
   await spot(item.id)
 }
+function imported(count: number) {
+  toast.add({ severity: 'success', summary: `已加入 ${count} 個連結`, life: 3000 })
+  void load(true)
+}
 function arranged(saved: LinkGroup[]) {
   groups.value = saved
   void load(true)  // groups that became one carry their links along
@@ -196,6 +202,7 @@ function arranged(saved: LinkGroup[]) {
         <p class="meta"><span v-if="!loading && !error && items.length">{{ inUse.length }} 個使用中的連結</span><span class="private"><UiIcon name="lock" :size="15" />只有管理員看得到</span></p>
       </div>
       <div v-if="!error && !loading && items.length" class="head-actions">
+        <Button label="一次加很多個" severity="secondary" outlined @click="importing = true" />
         <Button v-if="groups.length" label="整理分組" severity="secondary" outlined @click="arranging = true" />
         <Button class="add" @click="open()"><UiIcon name="link" :size="16" /><span>加連結</span></Button>
       </div>
@@ -208,6 +215,7 @@ function arranged(saved: LinkGroup[]) {
       <p class="empty-title">這本還沒有連結</p>
       <p>把 Claude 文件或任何網頁的網址貼進來</p>
       <Button class="add" @click="open()"><UiIcon name="link" :size="16" /><span>加第一個連結</span></Button>
+      <Button label="一次加很多個" severity="secondary" text @click="importing = true" />
     </div>
     <template v-else>
       <div class="tools" role="search">
@@ -252,6 +260,7 @@ function arranged(saved: LinkGroup[]) {
 
     <LinkDialog v-model:visible="dialogOpen" :book="book" :groups="groups" :item="editing" @saved="saved" @removed="gone" @show="show"
       @restored="item => item.document === document.id && restored(item)" />
+    <ImportDialog v-model:visible="importing" :book="book" :groups="groups" @saved="imported" />
     <GroupsDialog v-model:visible="arranging" :book="document.id" :groups="groups" @saved="arranged" @outdated="load(true)" />
   </div>
 </template>

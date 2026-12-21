@@ -82,3 +82,25 @@ export function matching(items: LinkItem[], query: string) {
     return words.every(word => text.includes(word))
   }) : items
 }
+
+// ---- Many at once ------------------------------------------------------------------------------------------------
+export type PastedLine = { text: string; url?: string; title: string; purpose: string }
+/** One link per line: "title address", an address alone, [title](address), or a row of a table. What stands after the
+ *  address becomes the purpose, so that nothing pasted is lost. */
+export function pastedLinks(text: string): PastedLine[] {
+  const tidy = (part: string) => part.replace(/[*`]+/g, '').replace(/^[\s|<([（「：:，,;；。、）」–—-]+|[\s|<([（「：:，,;；。、–—-]+$/g, '').replace(/\s+/g, ' ')
+  return text.split(/\r?\n/).map(line => line.trim()).filter(line => /[^\s|:-]/.test(line)).map(line => {
+    const row = line.replace(/^(?:[-*+•]|\d+[.)、])\s+/, '')
+    const markdown = /\[([^\]]*)\]\(\s*<?(https?:\/\/[^\s>]+?)>?\s*\)(?!\))/i.exec(row)
+    const plain = /https?:\/\/[^\s<>|"，。、；）」]+/i.exec(row)
+    const found = markdown ?? plain
+    if (!found) return { text: line, title: '', purpose: '' }
+    let url = markdown ? markdown[2] : found[0].replace(/[.,;]+$/, '')
+    // "(https://…)": the bracket belongs to the sentence unless the address opened one itself.
+    if (!markdown && url.endsWith(')') && !url.includes('(')) url = url.slice(0, -1)
+    const before = tidy(row.slice(0, found.index)), after = tidy(row.slice(found.index + (markdown ? markdown[0].length : url.length)).replace(/^[)>]/, ''))
+    const title = markdown ? tidy(markdown[1]) || before : before
+    const rest = markdown ? [title === before ? '' : before, after].filter(Boolean).join(' ') : after
+    return { text: line, url, title: (title || rest).slice(0, 240), purpose: (title ? rest : '').slice(0, 300) }
+  })
+}

@@ -1,6 +1,6 @@
 """The link books' API. Admins only: to anybody else, and while the switch is off, a book does not exist."""
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import IntegerField, Q, Value
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,6 +11,7 @@ from rest_framework.response import Response
 
 from documents import search as words
 from documents.serializers import DocumentSerializer, NewMarkdown
+from documents.views import ids_in_subtree
 from users.lifecycle import audit
 from users.models import User
 from users.permissions import IsAdmin, has_role
@@ -225,17 +226,25 @@ def item_restore(request, item_id):
 @api_view(["GET"])
 @permission_classes([BookAdmin])
 def search(request):
-    """Links from every book that have all the words. Those in use come first, then the latest."""
+    """Links that have all the words, from every book or those in one collection (and below it). Those in use come
+    first; then a word in the title counts most, and one in the name of the book least."""
     services.require_enabled()
     query = serializers.CharField(max_length=240, allow_blank=True).run_validation(request.query_params.get("q", ""))
     terms = words.terms_of(query)
     if not terms:
         return Response({"count": 0, "results": []})
     rows = hooks.active_items().filter(document__in=services.books(request.user))
+    if category := request.query_params.get("category"):
+        if category == "uncategorized":
+            rows = rows.filter(document__category=None)
+        else:
+            rows = rows.filter(document__category__in=ids_in_subtree(serializers.UUIDField().run_validation(category)))
+    score = Value(0, output_field=IntegerField())
     for term in terms:
+        score = score + words.hit(Q(title__icontains=term), 8) + words.hit(Q(purpose__icontains=term), 3) + words.hit(Q(url__icontains=term), 1)
         rows = rows.filter(Q(title__icontains=term) | Q(purpose__icontains=term) | Q(url__icontains=term) | Q(document__title__icontains=term))
     in_use = Q(status=LinkItem.Status.ACTIVE)
-    found = rows.select_related("document", "group").prefetch_related("previous").annotate(in_use=in_use).order_by("-in_use", "-content_updated_at", "pk")
+    found = rows.select_related("document", "group").prefetch_related("previous").annotate(in_use=in_use, score=score).order_by("-in_use", "-score", "-content_updated_at", "pk")
     return Response({"count": rows.count(), "results": [with_book(item) for item in found[:SEARCH_LIMIT]]})
 
 

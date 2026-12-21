@@ -194,7 +194,7 @@ async function remove() {
         </div>
         <div class="field">
           <label for="link-group">放在哪一組</label>
-          <Select v-model="group" input-id="link-group" :options="groupOptions" option-label="label" option-value="value" :disabled="working" />
+          <Select v-model="group" input-id="link-group" placeholder="未分組" :options="groupOptions" option-label="label" option-value="value" :disabled="working" />
         </div>
         <div v-if="naming" class="field">
           <label for="link-new-group">新分組的名稱</label>

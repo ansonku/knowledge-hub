@@ -19,6 +19,7 @@ import { editCollection } from './collectionEditor'
 import HighlightText from '../HighlightText.vue'
 import { matchedFields, searchTerms } from '../searchTerms'
 import MetadataDialog from './components/MetadataDialog.vue'
+import FoundLinks from './linkbooks/FoundLinks.vue'
 import DocumentBadge from './components/DocumentBadge.vue'
 import UiIcon from './components/UiIcon.vue'
 import UploadDialog from './components/UploadDialog.vue'
@@ -423,7 +424,9 @@ function onSaved() {
       <Button label="重試" size="small" text @click="load" />
     </Message>
 
-    <div v-else class="table-wrap" role="region" aria-label="文件清單" tabindex="0">
+    <template v-else>
+    <FoundLinks v-if="linkBooks.canCreate && keywords && !preset && !format && !tag && !visibility && page === 1" :query="keywords" :category="category" />
+    <div class="table-wrap" role="region" aria-label="文件清單" tabindex="0">
       <table class="table" :aria-busy="loading">
         <thead>
           <tr>
@@ -504,6 +507,7 @@ function onSaved() {
         <Button v-else-if="session.canEdit && !preset" label="上傳文件" size="small" @click="emit('upload')" />
       </div>
     </div>
+    </template>
 
     <nav v-if="pageCount > 1" class="pager" aria-label="分頁">
       <span>{{ rangeLabel }}</span>
