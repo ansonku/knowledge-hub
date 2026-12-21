@@ -86,6 +86,22 @@ class ItemChange(ItemInput):
     revision = serializers.IntegerField(min_value=0, required=False)
 
 
+class ManyRow(serializers.Serializer):
+    id = serializers.UUIDField()
+    group = serializers.CharField(max_length=40, allow_blank=True, required=False)
+    status = serializers.ChoiceField(LinkItem.Status.choices, required=False)
+    document = serializers.UUIDField(required=False)
+
+
+class ManyInput(serializers.Serializer):
+    items = serializers.ListField(child=ManyRow(), min_length=1, max_length=services.MAX_ITEMS)
+    order = serializers.ListField(child=serializers.CharField(max_length=40), max_length=services.MAX_ITEMS, required=False)
+
+
+class IdsInput(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=2 * services.MAX_ITEMS)
+
+
 class ImportRow(serializers.Serializer):
     url = serializers.CharField(max_length=4000, allow_blank=True)
     title = serializers.CharField(max_length=240, allow_blank=True)
@@ -204,6 +220,34 @@ def check(request, document_id):
 def import_items(request, document_id):
     items = services.import_items(request.user, document_id, checked(ImportInput, request.data)["items"])
     return Response({"count": len(items)}, status=status.HTTP_201_CREATED)
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def change_many(request):
+    """Group, state and book of many links at once."""
+    services.require_enabled()
+    data = checked(ManyInput, request.data)
+    return Response({"count": services.change_many(request.user, data["items"], data.get("order", ()))})
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def remove_many(request):
+    services.require_enabled()
+    return Response({"count": services.remove_many(request.user, checked(IdsInput, request.data)["ids"])})
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def restore_many(request):
+    """`skipped`: titles of links that stay removed, since their address was added again."""
+    services.require_enabled()
+    count, skipped = services.restore_many(request.user, checked(IdsInput, request.data)["ids"])
+    return Response({"count": count, "skipped": skipped})
 
 
 @never_cache
