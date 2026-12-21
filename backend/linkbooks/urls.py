@@ -5,6 +5,7 @@ from . import api
 urlpatterns = [
     path("linkbooks/", api.overview),
     path("linkbooks/search/", api.search),
+    path("linkbooks/shelf/", api.shelf),
     path("linkbooks/<uuid:document_id>/", api.book),
     path("linkbooks/<uuid:document_id>/items/", api.new_item),
     path("linkbooks/<uuid:document_id>/check/", api.check),

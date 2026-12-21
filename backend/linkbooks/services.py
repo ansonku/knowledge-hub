@@ -81,21 +81,21 @@ def item_of(actor, item_id, rows=None):
     return get_object_or_404(rows.filter(document__in=books(actor)), pk=item_id)
 
 
-def groups_of(document):
+def groups_of(documents):
     """The groups people see: those with a link under them. One whose links are all removed waits out of sight."""
-    return LinkGroup.objects.filter(document=document, items__in=hooks.active_items()).distinct()
+    return LinkGroup.objects.filter(document__in=documents, items__in=hooks.active_items()).distinct()
 
 
 def twin_of(key, *, besides=None):
     """Where this address is kept: {"state": active | trashed | removed | previous, "item": …}, or None."""
-    rows = LinkItem.objects.select_related("document").exclude(pk=besides)
+    rows = LinkItem.objects.select_related("document", "group").exclude(pk=besides)
     if item := rows.filter(url_key=key, deleted_at=None).first():
         return {"state": "trashed" if item.document.is_trashed else "active", "item": item}
-    removed = removed_items().select_related("document").exclude(pk=besides).filter(url_key=key, document__is_trashed=False)
+    removed = removed_items().select_related("document", "group").exclude(pk=besides).filter(url_key=key, document__is_trashed=False)
     if item := removed.order_by("-deleted_at").first():
         return {"state": "removed", "item": item}
     earlier = LinkPreviousUrl.objects.filter(url_key=key, item__deleted_at=None, item__document__is_trashed=False)
-    if row := earlier.exclude(item=besides).select_related("item__document").first():
+    if row := earlier.exclude(item=besides).select_related("item__document", "item__group").first():
         return {"state": "previous", "item": row.item}
     return None
 
@@ -309,7 +309,7 @@ def arrange_groups(actor, document_id, rows):
     """`rows` is every group people see, in the new order with its new name; two with one name become one. If somebody
     added or removed a group meanwhile, nothing changes."""
     document = locked_books(actor, document_id)[document_id]
-    shown = {group.pk: group for group in groups_of(document)}
+    shown = {group.pk: group for group in groups_of([document])}
     if len(rows) != len(shown) or {row["id"] for row in rows} != set(shown):
         raise GroupsChanged()
     waiting = LinkGroup.objects.filter(document=document).exclude(pk__in=shown)

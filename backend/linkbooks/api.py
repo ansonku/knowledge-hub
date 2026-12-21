@@ -41,7 +41,7 @@ def item_payload(item):
 
 def with_book(item):
     """For an answer about a link that may be in another book."""
-    return {**item_payload(item), "book": item.document.title}
+    return {**item_payload(item), "book": item.document.title, "group_name": item.group.name if item.group_id else ""}
 
 
 def twin_payload(twin):
@@ -133,8 +133,23 @@ def overview(request):
     })
 
 
+@never_cache
+@api_view(["GET"])
+@permission_classes([BookAdmin])
+def shelf(request):
+    """Every book with its groups: where a link can be moved to."""
+    services.require_enabled()
+    groups = {}
+    for group in services.groups_of(services.books(request.user)):
+        groups.setdefault(group.document_id, []).append(group.name)
+    return Response({"books": [
+        {"id": str(pk), "title": title, "groups": groups.get(pk, [])}
+        for pk, title in services.books(request.user).order_by("title", "pk").values_list("pk", "title")
+    ]})
+
+
 def group_rows(document):
-    return [{"id": str(group.pk), "name": group.name} for group in services.groups_of(document)]
+    return [{"id": str(group.pk), "name": group.name} for group in services.groups_of([document])]
 
 
 @never_cache
@@ -220,7 +235,7 @@ def search(request):
     for term in terms:
         rows = rows.filter(Q(title__icontains=term) | Q(purpose__icontains=term) | Q(url__icontains=term) | Q(document__title__icontains=term))
     in_use = Q(status=LinkItem.Status.ACTIVE)
-    found = rows.select_related("document").prefetch_related("previous").annotate(in_use=in_use).order_by("-in_use", "-content_updated_at", "pk")
+    found = rows.select_related("document", "group").prefetch_related("previous").annotate(in_use=in_use).order_by("-in_use", "-content_updated_at", "pk")
     return Response({"count": rows.count(), "results": [with_book(item) for item in found[:SEARCH_LIMIT]]})
 
 

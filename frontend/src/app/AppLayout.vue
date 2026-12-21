@@ -21,8 +21,10 @@ import NewMarkdownDialog from './components/NewMarkdownDialog.vue'
 import { useUploads } from '../stores/uploads'
 import { useSite } from '../stores/site'
 import { useMistakes } from '../stores/mistakes'
+import { useLinkBooks } from '../stores/linkbooks'
 
 const NewNotebookDialog = defineAsyncComponent(() => import('./mistakes/NewNotebookDialog.vue'))
+const NewLinkBookDialog = defineAsyncComponent(() => import('./linkbooks/NewLinkBookDialog.vue'))
 
 const site = useSite()
 const session = useSession()
@@ -38,6 +40,7 @@ const drawerOpen = ref(false)
 const paletteOpen = ref(false)
 const uploads = useUploads()
 const mistakes = useMistakes()
+const linkBooks = useLinkBooks()
 const chooser = ref<HTMLInputElement>()
 const dragDepth = ref(0)
 
@@ -57,6 +60,7 @@ async function start() {
     ready.value = true
     void workspace.refresh(true)
     void mistakes.load()
+    void linkBooks.load()
   } catch {
     failed.value = true
   }
@@ -85,6 +89,13 @@ function newNotebook() {
   if (!mistakes.canCreate) return
   createCategory.value = uploadCategory()
   creatingNotebook.value = true
+}
+
+const creatingLinkBook = ref(false)
+function newLinkBook() {
+  if (!linkBooks.canCreate) return
+  createCategory.value = uploadCategory()
+  creatingLinkBook.value = true
 }
 
 function chooseFiles() {
@@ -198,11 +209,12 @@ onBeforeUnmount(() => {
       </aside>
       <main id="app-main" class="main" tabindex="-1">
         <SiteNotice />
-        <RouterView @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" />
+        <RouterView @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" @create-link-book="newLinkBook" />
       </main>
-      <CommandPalette v-model:open="paletteOpen" @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" />
+      <CommandPalette v-model:open="paletteOpen" @upload="chooseFiles" @create="newMarkdown" @create-notebook="newNotebook" @create-link-book="newLinkBook" />
       <NewMarkdownDialog v-model:visible="creating" :default-category="createCategory" />
       <NewNotebookDialog v-if="mistakes.canCreate" v-model:visible="creatingNotebook" :default-category="createCategory" />
+      <NewLinkBookDialog v-if="linkBooks.canCreate" v-model:visible="creatingLinkBook" :default-category="createCategory" />
       <input ref="chooser" type="file" :accept="session.isAdmin ? '.md,.html' : '.md'" multiple hidden @change="onChosen">
       <UploadTray />
       <CollectionDialog />

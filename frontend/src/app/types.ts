@@ -1,7 +1,7 @@
 import type { Limits } from '../fileLimits'
 import type { SearchMatches } from '../searchTerms'
 export type Format = 'html' | 'md'
-export type Presentation = 'article' | 'gallery' | 'mistakes'
+export type Presentation = 'article' | 'gallery' | 'mistakes' | 'links'
 export type Label = { id: string; name: string }
 /** A tag from /api/tags/, with the number of non-trashed documents carrying it. */
 export type TagItem = Label & { document_count?: number }
@@ -26,6 +26,8 @@ export type DocumentRow = {
   presentation?: Presentation
   /** Questions in a mistake notebook (document list only). */
   question_count?: number
+  /** Links in use in a link book (document list only; only admins ever see one). */
+  link_count?: number
   is_public?: boolean
   is_favorite?: boolean
   /** Published version number, or null when the document is private. */
@@ -58,10 +60,17 @@ export type DocumentPage = {
 }
 
 export const isNotebook = (row?: { presentation?: Presentation }) => row?.presentation === 'mistakes'
-/** The small mark in front of a document: its format, or that it is a mistake notebook. */
+/** A book of links, for admins only. */
+export const isLinkBook = (row?: { presentation?: Presentation }) => row?.presentation === 'links'
+/** What such a document holds lives beside its versions: nothing to edit as text, download, compare or publish. */
+export const isCollectionOfItems = (row?: { presentation?: Presentation }) => isNotebook(row) || isLinkBook(row)
+/** What goes to the trash along with it. */
+export const contentsOf = (row: { presentation?: Presentation }) => isNotebook(row) ? '裡面的題目' : isLinkBook(row) ? '裡面的連結' : '所有版本'
+/** The small mark in front of a document: its format, or that it is a mistake notebook or a link book. */
 export function badgeOf(row: { format: Format; presentation?: Presentation }) {
-  if (isNotebook(row)) return { kind: 'mistakes', text: '錯題本', title: '錯題本' }
-  return { kind: row.format, text: row.format === 'html' ? 'HTML' : 'MD', title: formatLabel(row.format) }
+  if (isNotebook(row)) return { kind: 'mistakes', icon: 'mistake' as const, text: '錯題本', title: '錯題本' }
+  if (isLinkBook(row)) return { kind: 'links', icon: 'link' as const, text: '連結本', title: '連結本' }
+  return { kind: row.format, icon: undefined, text: row.format === 'html' ? 'HTML' : 'MD', title: formatLabel(row.format) }
 }
 
 export const formatLabel = (format: Format) => (format === 'html' ? 'HTML' : 'Markdown')

@@ -11,7 +11,7 @@ import { overLimit } from '../../fileLimits'
 import { useSession } from '../../stores/session'
 import { useTaxonomy } from '../../stores/taxonomy'
 import type { DocumentDetails } from '../composables/useDocument'
-import { formatLabel, isNotebook, longDateTime } from '../types'
+import { badgeOf, formatLabel, isCollectionOfItems, longDateTime } from '../types'
 import { GALLERY_LAYOUTS, LAYOUT_LABELS } from '../../gallery'
 import CoverDialog from './CoverDialog.vue'
 import { cropHeight, type CoverCrop } from './coverCrop'
@@ -293,7 +293,7 @@ function sizeLabel(size?: number) {
           <span v-if="!document.tags.length" class="muted">—</span>
         </span>
       </dd>
-      <template v-if="!isNotebook(document)">
+      <template v-if="!isCollectionOfItems(document)">
       <dt id="info-cover-label" class="top">封面</dt>
       <dd class="cover-field" aria-labelledby="info-cover-label">
         <div v-if="editable" class="cover-drop" :class="{ dragging, empty: !document.cover_image, busy: uploadingCover }" tabindex="0"
@@ -338,9 +338,9 @@ function sizeLabel(size?: number) {
         </div>
       </dd>
       </template>
-      <template v-if="isNotebook(document)">
+      <template v-if="isCollectionOfItems(document)">
         <dt>類型</dt>
-        <dd>錯題本</dd>
+        <dd>{{ badgeOf(document).title }}</dd>
       </template>
       <template v-else-if="document.format === 'md'">
         <dt><label for="info-presentation">呈現方式</label></dt>
@@ -370,7 +370,7 @@ function sizeLabel(size?: number) {
           </small>
         </dd>
       </template>
-      <template v-if="!isNotebook(document)">
+      <template v-if="!isCollectionOfItems(document)">
       <dt>格式</dt>
       <dd>{{ formatLabel(document.format) }}<template v-if="document.current_version.size"> · {{ sizeLabel(document.current_version.size) }}</template></dd>
       <dt>最新版本</dt>

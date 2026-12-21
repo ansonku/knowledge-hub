@@ -130,12 +130,13 @@ class LinkTests(BookFixture):
         self.assertEqual(LinkGroup.objects.count(), 0)
 
     def test_an_address_is_kept_once_in_all_books(self):
-        kept = self.add(url=SHORT, title="原本")
+        kept = self.add(url=SHORT, title="原本", group="報告")
         response = self.send(self.new_book("另一本"), url=LONG, group="新的")
         self.assertEqual(response.status_code, 409)
         body = response.json()
         self.assertEqual((body["code"], body["state"], body["item"]["id"], body["item"]["book"]), ("duplicate_link", "active", kept["id"], "規格連結"))
-        self.assertFalse(LinkGroup.objects.exists(), "a refused link leaves no group behind")
+        self.assertEqual(body["item"]["group_name"], "報告")
+        self.assertFalse(LinkGroup.objects.filter(name="新的").exists(), "a refused link leaves no group behind")
 
     def test_the_database_has_the_last_word_on_duplicates(self):
         """Two people adding one address at once: neither sees the other before saving."""
@@ -389,6 +390,14 @@ class BookTests(BookFixture):
             self.assertEqual(self.admin_client.patch(f"/api/documents/{document}/", {"presentation": value}, **JSON).status_code, 400, value)
         self.assertEqual(Document.objects.get(pk=self.book).versions.count(), 1)
 
+    def test_the_shelf_lists_books_and_groups(self):
+        self.add(group="報告")
+        self.add(group="工具")
+        other = self.new_book("另一本")
+        self.admin_client.delete(f"/api/documents/{self.new_book('丟掉的')}/")
+        self.assertEqual(self.admin_client.get("/api/linkbooks/shelf/").json()["books"],
+                         [{"id": other, "title": "另一本", "groups": []}, {"id": self.book, "title": "規格連結", "groups": ["報告", "工具"]}])
+
     def test_search_finds_links(self):
         self.add(title="燒錄流程", purpose="步驟")
         self.add(title="舊的燒錄流程", status="old")
@@ -404,7 +413,7 @@ class BookTests(BookFixture):
         off = self.admin_client.put("/api/admin/linkbooks/", {"enabled": False}, **JSON)
         self.assertEqual(off.json(), {"enabled": False})
         self.assertEqual(self.admin_client.get("/api/linkbooks/").json()["enabled"], False)
-        for path in (f"/api/linkbooks/{self.book}/", f"/api/documents/{self.book}/", "/api/linkbooks/search/?q=a"):
+        for path in (f"/api/linkbooks/{self.book}/", f"/api/documents/{self.book}/", "/api/linkbooks/search/?q=a", "/api/linkbooks/shelf/"):
             self.assertEqual(self.admin_client.get(path).status_code, 404, path)
         self.assertEqual(self.admin_client.post("/api/linkbooks/", {"title": "x"}, **JSON).status_code, 404)
         self.assertNotIn(self.book, self.admin_client.get("/api/documents/").content.decode())

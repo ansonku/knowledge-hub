@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { api, ApiError, getCsrfToken, isAuthError, upload } from '../../api'
-import type { Format, Label, Presentation } from '../types'
+import { isLinkBook, type Format, type Label, type Presentation } from '../types'
 
 export type VersionInfo = {
   id: string
@@ -23,7 +23,7 @@ export type DocumentDetails = {
   tags: Label[]
   current_version: VersionInfo
   updated_at: string
-  /** P11c: 'gallery' reads as a photo album, 'mistakes' is a mistake notebook; gallery_layout '' follows the system default. */
+  /** P11c: 'gallery' reads as a photo album, 'mistakes' is a mistake notebook, 'links' a link book; gallery_layout '' follows the system default. */
   presentation: Presentation
   gallery_layout: string
   /** P22: the picture shown on cards and as og:image (one of the document's own pictures). */
@@ -102,14 +102,15 @@ export function useDocument(documentId: Ref<string>, versionId: Ref<string | und
       const id = encodeURIComponent(documentId.value)
       const details = await api<DocumentDetails>(`/api/documents/${id}/`)
       if (request.signal.aborted) return
-      if (versionId.value) {
+      if (versionId.value && !isLinkBook(details)) {
         const selected = await api<VersionInfo>(`/api/documents/${id}/versions/${encodeURIComponent(versionId.value)}/`)
           .catch(cause => { throw cause instanceof ApiError && cause.status === 404 ? new Error('找不到這個版本，可能已被 Admin 刪除。') : cause })
         if (request.signal.aborted) return
         if (selected.id !== details.current_version.id) historical.value = selected
       }
       file.value = details
-      if (details.format === 'md') {
+      // A link book has no text: its links come from their own API, and the server does not hand out the file.
+      if (details.format === 'md' && !isLinkBook(details)) {
         const response = await fetch(downloadUrl.value, { cache: 'no-store', signal: request.signal })
         if (response.status === 401 || response.status === 403) return redirectToLogin()
         if (response.status === 409) throw new Error('文件已有新版本，請重新載入。')
