@@ -1,0 +1,21 @@
+{% extends "allauth/layouts/base.html" %}
+{# N1: every field works; how the page looks comes with N2. #}
+{% block head_title %}允許 {{ tool }} 連接？ · {{ site_name }}{% endblock %}
+{% block content %}
+<section aria-labelledby="connect-title">
+  <div class="head"><h1 id="connect-title">允許 {{ tool }} 連接？</h1><p>它只能加連結，以及更新這個連線自己加的連結。</p></div>
+  {% if not room %}<p role="alert">已經有 {{ max }} 個連線，不能再加新的。請先到個人設定刪除不用的連線，再執行一次登入指令。</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}{{ form.request }}{{ form.scopes }}
+    {{ form.non_field_errors }}
+    <p><label for="{{ form.connection.id_for_label }}">這是哪一個連線</label>{{ form.connection }}{{ form.connection.errors }}</p>
+    <p><label for="{{ form.name.id_for_label }}">連線名稱</label>{{ form.name }}{{ form.name.errors }}</p>
+    <p><label for="{{ form.books.id_for_label }}">可以放進哪些連結本</label>{{ form.books }}{{ form.books.errors }}</p>
+    <p><label for="{{ form.default_book.id_for_label }}">預設的連結本</label>{{ form.default_book }}{{ form.default_book.errors }}</p>
+    <p><label for="{{ form.days.id_for_label }}">多久到期</label>{{ form.days }}{{ form.days.errors }}</p>
+    {% if has_mfa %}<p><label for="{{ form.otp.id_for_label }}">驗證碼</label>{{ form.otp }}{{ form.otp.errors }}</p>
+    {% else %}<p><label for="{{ form.password.id_for_label }}">密碼</label>{{ form.password }}{{ form.password.errors }}</p>{% endif %}
+    <div class="actions"><button type="submit" class="secondary" name="action" value="deny" formnovalidate>不允許</button><button type="submit" name="action" value="grant">允許</button></div>
+  </form>
+</section>
+{% endblock %}

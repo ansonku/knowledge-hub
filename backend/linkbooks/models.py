@@ -35,6 +35,30 @@ class LinkGroup(models.Model):
         constraints = [models.UniqueConstraint("document", Lower("name"), name="link_group_name")]
 
 
+class LinkConnection(models.Model):
+    """One AI tool on one computer (docs/docs/LINK_CONNECT_PLAN.md). Links belong to it, not to a sign-in: signing in
+    again gives it a new `grant_id` and leaves its links alone."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="link_connections")
+    # Which tool: the id of its OAuth client (connections.TOOLS). Never changes.
+    client = models.CharField(max_length=100)
+    name = models.CharField(max_length=40)
+    books = models.ManyToManyField("documents.Document", related_name="+")
+    default_book = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # The sign-in in force, as allauth writes it on every token; empty when stopped.
+    grant_id = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint("user", "client", Lower("name"), name="link_connection_name"),
+            models.UniqueConstraint(fields=["grant_id"], condition=~Q(grant_id=""), name="link_connection_grant"),
+        ]
+
+
 class LinkItem(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "使用中"
@@ -52,6 +76,11 @@ class LinkItem(models.Model):
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.ACTIVE)
     starred = models.BooleanField(default=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    # The only connection that may update it; none for links people added themselves.
+    connection = models.ForeignKey(LinkConnection, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
+    # The words a connection last wrote here. Different words now, or none here, mean a person wrote them: they stay.
+    sent_title = models.CharField(max_length=240, blank=True, default="")
+    sent_purpose = models.CharField(max_length=300, blank=True, default="")
     created_at = models.DateTimeField(default=timezone.now)
     # The title, the purpose or the address changed; stars, groups and states leave it alone.
     content_updated_at = models.DateTimeField(default=timezone.now)

@@ -17,7 +17,7 @@ from documents import services as documents
 from documents.models import Document
 
 from . import addresses, hooks
-from .models import LinkGroup, LinkItem, LinkPreviousUrl
+from .models import LinkConnection, LinkGroup, LinkItem, LinkPreviousUrl
 
 # A removed link can come back for this long; then it goes for good.
 KEEP_REMOVED = timedelta(hours=24)
@@ -265,6 +265,12 @@ def change_item(actor, item_id, data):
     for field in ("status", "starred"):
         if field in data:
             setattr(item, field, data[field])
+    if "connection" in data and data["connection"] != item.connection_id:
+        # Their own connections only: whoever takes a link over is told its title and address.
+        mine = LinkConnection.objects.filter(user=actor, pk=data["connection"]).first()
+        if data["connection"] and mine is None:
+            raise ValidationError({"connection": "找不到這個連線。"})
+        item.connection = mine
     if item.url_key != old_key:
         twin = twin_of(item.url_key, besides=item.pk)
         if twin and twin["state"] in ("active", "trashed"):

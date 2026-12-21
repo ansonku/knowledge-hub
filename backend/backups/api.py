@@ -215,20 +215,23 @@ def has_mfa(user):
 
 
 def confirm_identity(request):
+    confirm_user(request.user, request.data)
+
+
+def confirm_user(user, data):
     """The authenticator code for an account with two-factor, otherwise the password. Recovery codes are not
     taken here. Failed attempts count towards the same limit as signing in with a code."""
-    user = request.user
     try:
         clear = check_rate_limit(user)
     except DjangoValidationError:
         raise Throttled(detail="嘗試次數太多，請稍後再試。") from None
     authenticator = Authenticator.objects.filter(user=user, type=Authenticator.Type.TOTP).first()
     if authenticator:
-        code = "".join(str(request.data.get("code", "")).split())
+        code = "".join(str(data.get("code", "")).split())
         valid = bool(code) and authenticator.wrap().validate_code(code)
         message = "驗證碼不正確。"
     else:
-        valid = user.check_password(str(request.data.get("password", "")))
+        valid = user.check_password(str(data.get("password", "")))
         message = "密碼不正確。"
     if not valid:
         raise PermissionDenied({"detail": message, "identity": True})
