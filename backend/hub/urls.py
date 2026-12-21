@@ -3,6 +3,7 @@ from django.urls import include, path
 from backups import api as backups_api
 from comments import admin_api as comments_admin, api as comments_api
 from faces import api as faces_api, people_api
+from linkbooks import oauth
 from messaging import api as messaging_api
 from backups import setup_restore
 from backups.maintenance import maintenance_page, maintenance_status
@@ -74,6 +75,10 @@ urlpatterns = [
     path("api/documents/<uuid:document_id>/comments-enabled/", comments_admin.document_switch, name="comments_enabled"),
     path("articles/", public_site_page),
     path("articles/<uuid:document_id>/", public_article_page),
+    # AI tools signing in for link books. The two documents are where the tools look for them.
+    path(".well-known/oauth-protected-resource/api/connect/mcp", oauth.protected_resource, name="connect_resource"),
+    path(".well-known/oauth-authorization-server", oauth.server_metadata, name="connect_server"),
+    path("identity/", include("linkbooks.oauth_urls")),
     path("", include("users.urls")),
     path("api/", include("documents.urls")),
     path("api/", include("mistakes.urls")),

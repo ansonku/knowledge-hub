@@ -307,6 +307,131 @@ class GroupTests(BookFixture):
         self.assertEqual((self.groups(), LinkGroup.objects.count()), ([], 0))
 
 
+class ManyTests(BookFixture):
+    def change_all(self, *rows, client=None, **more):
+        return (client or self.admin_client).post("/api/linkbooks/items/change/", {"items": list(rows), **more}, **JSON)
+
+    def group_of(self, item, book=None):
+        """The name of its group as people see it."""
+        book = self.opened(book)
+        names = {row["id"]: row["name"] for row in book["groups"]}
+        return next(names.get(row["group"], "") for row in book["items"] if row["id"] == item["id"])
+
+    def test_moves_links_to_a_group(self):
+        one, two, three = self.add(group="報告"), self.add(), self.add()
+        before = self.opened()
+        response = self.change_all(*({"id": item["id"], "group": " 新的  組 "} for item in (one, two)))
+        self.assertEqual((response.status_code, response.json()), (200, {"count": 2}))
+        self.assertEqual([self.group_of(item) for item in (one, two, three)], ["新的 組", "新的 組", ""])
+        self.assertEqual(self.groups(), ["新的 組"])  # 報告 went with its last link
+        after = self.opened()
+        self.assertEqual([(row["id"], row["updated_at"], row["revision"]) for row in after["items"]],
+                         [(row["id"], row["updated_at"], row["revision"]) for row in before["items"]])
+        self.assertEqual(after["document"]["updated_at"], before["document"]["updated_at"])
+        self.assertEqual(self.change_all({"id": one["id"], "group": ""}).status_code, 200)
+        self.assertEqual(self.group_of(one), "")
+
+    def test_putting_back_gives_the_groups_their_places(self):
+        items = [self.add(group=name) for name in ("甲", "乙", "丙")]
+        self.change_all(*({"id": item["id"], "group": "新"} for item in items[:2]))
+        self.assertEqual(self.groups(), ["丙", "新"])
+        back = self.change_all(*({"id": item["id"], "group": name} for item, name in zip(items, ("甲", "乙"))), order=["甲", "乙", "丙"])
+        self.assertEqual(back.status_code, 200, back.content)
+        self.assertEqual(self.groups(), ["甲", "乙", "丙"])
+
+    def test_changes_states(self):
+        items = [self.add() for _ in range(3)]
+        self.assertEqual(self.change_all(*({"id": item["id"], "status": "old"} for item in items[:2])).status_code, 200)
+        self.assertEqual(sorted(row["status"] for row in self.opened()["items"]), ["active", "old", "old"])
+
+    def test_moves_links_to_another_book_with_their_groups(self):
+        other = self.new_book("工具")
+        self.add(other, group="報告")
+        one, two = self.add(group="報告"), self.add()
+        self.assertEqual(self.change_all(*({"id": item["id"], "document": other} for item in (one, two))).status_code, 200)
+        self.assertEqual((self.titles(), self.groups(), len(self.titles(other)), self.groups(other)), ([], [], 3, ["報告"]))
+        self.assertEqual((self.group_of(one, other), self.group_of(two, other)), ("報告", ""))
+        back = self.change_all({"id": one["id"], "document": self.book, "group": "報告"}, {"id": two["id"], "document": self.book, "group": ""}, order=["報告"])
+        self.assertEqual(back.status_code, 200, back.content)
+        self.assertEqual((len(self.titles()), self.groups(), len(self.titles(other))), (2, ["報告"], 1))
+
+    def test_all_or_nothing(self):
+        other, hidden = self.new_book("工具"), self.new_book("丟掉的")
+        one, gone, lost = self.add(), self.add(), self.add(hidden)
+        self.remove(gone)
+        self.admin_client.delete(f"/api/documents/{hidden}/")
+        for bad in (gone["id"], lost["id"], str(uuid.uuid4())):
+            response = self.change_all({"id": one["id"], "group": "新"}, {"id": bad, "group": "新"})
+            self.assertEqual((response.status_code, "還沒有改" in response.json()["detail"]), (409, True))
+        for document in (hidden, str(uuid.uuid4())):
+            self.assertEqual(self.change_all({"id": one["id"], "document": document}).status_code, 404)
+        for rows in ([], [{"id": one["id"], "status": "nothing"}], [{"id": one["id"], "group": "x" * 41}], [{"id": one["id"]}, {"id": one["id"]}]):
+            self.assertEqual(self.change_all(*rows).status_code, 400, rows)
+        with patch.object(services, "MAX_ITEMS", 1):
+            self.add(other)
+            response = self.change_all({"id": one["id"], "document": other})
+        self.assertEqual((response.status_code, response.json()["detail"]), (400, services.FULL))
+        self.assertEqual((self.titles(), self.groups()), ([one["title"]], []))
+
+    def many(self, action, *items, client=None):
+        return (client or self.admin_client).post(f"/api/linkbooks/items/{action}/", {"ids": [item["id"] for item in items]}, **JSON)
+
+    def test_removes_and_brings_back(self):
+        one, two, three = self.add(group="甲"), self.add(group="乙"), self.add(group="丙")
+        response = self.many("remove", one, two)
+        self.assertEqual((response.status_code, response.json()), (200, {"count": 2}))
+        self.assertEqual((self.titles(), self.groups(), len(self.opened()["removed"])), ([three["title"]], ["丙"], 2))
+        response = self.many("restore", one, two)
+        self.assertEqual((response.status_code, response.json()), (200, {"count": 2, "skipped": []}))
+        self.assertEqual((len(self.titles()), self.groups(), self.opened()["removed"]), (3, ["甲", "乙", "丙"], []))
+        self.assertEqual(self.many("restore", one).status_code, 409)
+
+    def test_removes_all_or_none(self):
+        one, gone = self.add(), self.add()
+        self.remove(gone)
+        self.assertEqual(self.many("remove", one, gone).status_code, 409)
+        self.assertEqual(self.many("remove").status_code, 400)
+        self.assertEqual(self.titles(), [one["title"]])
+
+    def test_an_address_added_again_stays_as_it_is(self):
+        first, other = self.add(url="https://example.test/same", title="較早的"), self.add()
+        self.many("remove", first)
+        with self.later(minutes=1):
+            second = self.change_id(first, title="較晚的")
+            self.many("remove", second, other)
+        response = self.many("restore", first, second, other)
+        self.assertEqual(response.json(), {"count": 2, "skipped": ["較早的"]})
+        self.assertEqual(set(self.titles()), {"較晚的", other["title"]})
+        self.assertEqual(self.many("restore", first).json(), {"count": 0, "skipped": ["較早的"]})
+
+    def change_id(self, item, **fields):
+        """Another link with the address of a removed one, as a connection or an import a day later may leave it."""
+        old = LinkItem.objects.get(pk=item["id"])
+        return {"id": str(LinkItem.objects.create(document=old.document, url=old.url, url_key=old.url_key, **fields).pk)}
+
+    def test_bringing_back_needs_room_and_time(self):
+        one, two = self.add(), self.add()
+        self.many("remove", one)
+        with patch.object(services, "MAX_ITEMS", 1):
+            self.assertEqual(self.many("restore", one).json()["detail"], services.FULL)
+        with self.later(hours=25):
+            self.assertEqual(self.many("restore", one).status_code, 409)
+        self.assertEqual(self.titles(), [two["title"]])
+
+    def test_admins_only_and_while_books_are_on(self):
+        one, gone = self.add(), self.add()
+        self.remove(gone)
+        calls = [lambda client: self.change_all({"id": one["id"], "group": "新"}, client=client), lambda client: self.many("remove", one, client=client),
+                 lambda client: self.many("restore", gone, client=client)]
+        for call in calls:
+            for client in (self.client, self.reader, Client()):
+                self.assertEqual(call(client).status_code, 404)
+            self.switch(False)
+            self.assertEqual(call(self.admin_client).status_code, 404)
+            self.switch(True)
+        self.assertEqual((self.titles(), self.groups()), ([one["title"]], []))
+
+
 class ImportTests(BookFixture):
     def send_all(self, *items, book=None):
         return self.admin_client.post(f"/api/linkbooks/{book or self.book}/import/", {"items": list(items)}, **JSON)
@@ -560,7 +685,8 @@ class HiddenTests(BookFixture):
         for client in self.others.values():
             for method, path in (("post", "/api/linkbooks/"), ("post", f"/api/linkbooks/{self.secret}/items/"), ("post", f"/api/linkbooks/{self.secret}/check/"),
                                  ("post", f"/api/linkbooks/{self.secret}/import/"), ("put", f"/api/linkbooks/{self.secret}/groups/"),
-                                 ("patch", item), ("delete", item), ("post", f"{item}restore/")):
+                                 ("patch", item), ("delete", item), ("post", f"{item}restore/"), ("post", "/api/linkbooks/items/change/"),
+                                 ("post", "/api/linkbooks/items/remove/"), ("post", "/api/linkbooks/items/restore/")):
                 self.assertEqual(getattr(client, method)(path, {}, **JSON).status_code, 404, path)
             self.assertEqual(client.put("/api/admin/linkbooks/", {"enabled": False}, **JSON).status_code, 403)
         self.assertEqual(self.opened(self.secret)["items"], [self.item])

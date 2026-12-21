@@ -53,8 +53,10 @@ MANIFEST = "manifest.json"
 # Written by `backup adopt` next to the manifest, which stays as it was made: {"imported_at", "file"}.
 IMPORTED = "imported.json"
 DUMP = "db.sql.gz"
-# Their rows stay out of the dump: sign-ins still in force and rate limits. A restore signs everybody out anyway.
-EMPTIED = ("django_session", "hub_security_cache")
+# Their rows stay out of the dump: sign-ins still in force (people's and connected AI tools') and rate limits. A restore
+# signs everybody out anyway, and an old backup must not bring back a sign-in stopped since. start.sh leaves the tokens
+# out of its dumps as well.
+EMPTIED = ("django_session", "hub_security_cache", "allauth_idp_oidc_token")
 FORMAT = 1
 
 

@@ -10,7 +10,7 @@ from django.db import connection
 
 IGNORED_TABLES = {
     # Signing in, rate limits, one-time links.
-    "django_session", "hub_security_cache", "users_auditlog", "documents_previewticket", "messaging_linkcode",
+    "django_session", "hub_security_cache", "allauth_idp_oidc_token", "users_auditlog", "documents_previewticket", "messaging_linkcode",
     # Reading the site.
     "documents_documentview", "documents_articleviewdaily",
     # The services' own state, and messages passing through.
@@ -22,6 +22,7 @@ IGNORED_COLUMNS = {
     "users_user": ["last_login"],
     "mfa_authenticator": ["last_used_at"],
     "comments_visitor": ["last_seen_at"],
+    "linkbooks_linkconnection": ["last_used_at"],
     "messaging_telegramlink": ["awaiting", "awaiting_until", "uploads_day", "uploads_count"],
 }
 

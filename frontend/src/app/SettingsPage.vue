@@ -5,13 +5,16 @@ import Message from 'primevue/message'
 import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
+import { useLinkBooks } from '../stores/linkbooks'
 import { useSession, type Account } from '../stores/session'
 import { useTheme, type ThemeMode } from '../stores/theme'
 import UiIcon from './components/UiIcon.vue'
+import ConnectionsCard from './linkbooks/ConnectionsCard.vue'
 import { useSite } from '../stores/site'
 
 const site = useSite()
 const session = useSession()
+const linkBooks = useLinkBooks()
 const theme = useTheme()
 const toast = useToast()
 
@@ -64,7 +67,10 @@ const mfaText = computed(() => {
   return `登入時需要驗證器 App 上的驗證碼。還有 ${mfa.recovery_codes ?? 0} 組復原碼可用${(mfa.recovery_codes ?? 0) <= 3 ? '，建議重新產生' : ''}。`
 })
 
-onMounted(() => site.setTitle('個人設定'))
+onMounted(() => {
+  site.setTitle('個人設定')
+  void linkBooks.load()
+})
 </script>
 
 <template>
@@ -133,6 +139,8 @@ onMounted(() => site.setTitle('個人設定'))
         </li>
       </ul>
     </section>
+
+    <ConnectionsCard v-if="linkBooks.canCreate" />
 
     <section class="card" aria-labelledby="session-title">
       <div class="card-head">

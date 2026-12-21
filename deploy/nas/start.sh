@@ -145,7 +145,9 @@ dump_database() {
     local file
     file="backups/pre-deploy-$(date +%Y%m%d-%H%M%S).sql.gz"
     say "匯出資料庫到 $file"
-    compose exec -T db sh -ec 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' | gzip > "$file.part"
+    # Not the sign-ins of AI tools: importing an old dump must not bring back one stopped since (backups.storage.EMPTIED).
+    compose exec -T db sh -ec 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner \
+        --exclude-table-data=public.allauth_idp_oidc_token' | gzip > "$file.part"
     mv "$file.part" "$file"
     ls -1t backups/pre-deploy-*.sql.gz | tail -n +$((KEEP_DUMPS + 1)) | xargs -r rm --
 }

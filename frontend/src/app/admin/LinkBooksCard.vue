@@ -56,8 +56,12 @@ async function set(value: boolean) {
     </label>
     <p class="note">把常用的網址依主題收在一起，例如 Claude 文件、規格和工具。只有管理員看得到，Editor、Viewer 和訪客都不會知道有連結本。</p>
     <p class="note">關閉後，所有連結本都會隱藏，連結會保留，重新開啟就會回來。</p>
+    <p v-if="enabled" class="note">要讓 Claude Code 自己登記，請到<RouterLink to="/app/settings/#connections">個人設定的「AI 工具連線」</RouterLink>。</p>
     <Message v-if="problem" severity="error" size="small">{{ problem }}</Message>
   </section>
 </template>
 
 <style scoped src="./systemPages.css"></style>
+<style scoped>
+.note a { color: var(--ui-accent); font-weight: 600; }
+</style>

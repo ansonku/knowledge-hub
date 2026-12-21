@@ -1,0 +1,8 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}{{ title }} · {{ site_name }}{% endblock %}
+{% block content %}
+<section aria-labelledby="refused-title">
+  <div class="head"><h1 id="refused-title">{{ title }}</h1><p>{{ text }}</p></div>
+  <div class="actions">{% if link %}<a class="button" href="{{ link.0 }}">{{ link.1 }}</a>{% else %}<a class="button secondary" href="/app/">回到網站</a>{% endif %}</div>
+</section>
+{% endblock %}

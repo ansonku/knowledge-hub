@@ -17,7 +17,7 @@ from documents import services as documents
 from documents.models import Document
 
 from . import addresses, hooks
-from .models import LinkGroup, LinkItem, LinkPreviousUrl
+from .models import LinkConnection, LinkGroup, LinkItem, LinkPreviousUrl
 
 # A removed link can come back for this long; then it goes for good.
 KEEP_REMOVED = timedelta(hours=24)
@@ -44,6 +44,12 @@ class LinkConflict(Exception):
     def __init__(self, item):
         super().__init__()
         self.item = item
+
+
+class LinksChanged(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "links_changed"
+    default_detail = "有些連結已經被移除或搬走，全部都還沒有改。請重新整理後再試一次。"
 
 
 class GroupsChanged(APIException):
@@ -265,6 +271,12 @@ def change_item(actor, item_id, data):
     for field in ("status", "starred"):
         if field in data:
             setattr(item, field, data[field])
+    if "connection" in data and data["connection"] != item.connection_id:
+        # Their own connections only: whoever takes a link over is told its title and address.
+        mine = LinkConnection.objects.filter(user=actor, pk=data["connection"]).first()
+        if data["connection"] and mine is None:
+            raise ValidationError({"connection": "找不到這個連線。"})
+        item.connection = mine
     if item.url_key != old_key:
         twin = twin_of(item.url_key, besides=item.pk)
         if twin and twin["state"] in ("active", "trashed"):
@@ -278,6 +290,54 @@ def change_item(actor, item_id, data):
     if content or target_id != source_id:
         touched(source_id, target_id)
     return item
+
+
+@transaction.atomic
+def change_many(actor, rows, order=()):
+    """Group, state and book of many links: all of them or none. Each row names its own link and values, so putting
+    them back is one more call. A link that moves takes its group along, unless the row names another.
+
+    `order`: the names of the groups in their order, for the books the links end up in. A group goes with its last
+    link, so putting links back has to put the group where it was."""
+    ids, sources = {row["id"] for row in rows}, {}
+    if len(ids) != len(rows):
+        raise ValidationError({"items": "同一個連結不能出現兩次。"})
+    for pk, document_id in hooks.active_items().filter(pk__in=ids, document__in=books(actor)).values_list("pk", "document_id"):
+        sources[pk] = document_id
+    if len(sources) != len(ids):
+        raise LinksChanged()
+    targets = {row.get("document", sources[row["id"]]) for row in rows}
+    found = locked_books(actor, *{*sources.values(), *targets})
+    items = {item.pk: item for item in hooks.active_items().filter(pk__in=ids).select_related("group").select_for_update(of=("self",)).order_by("pk")}
+    if {pk: item.document_id for pk, item in items.items()} != sources:  # removed or moved between the two reads
+        raise LinksChanged()
+    groups, moved = {}, set()
+    for row in rows:
+        item, target = items[row["id"]], row.get("document", sources[row["id"]])
+        name = row.get("group", item.group.name if item.group_id else "")
+        if target != item.document_id:
+            moved |= {target, item.document_id}
+            item.document = found[target]
+        if "group" in row or target != sources[item.pk]:
+            key = (target, clean(name).casefold())
+            if key not in groups:
+                groups[key] = group_named(found[target], name)
+            item.group = groups[key]
+        item.status = row.get("status", item.status)
+    LinkItem.objects.bulk_update(items.values(), ["document", "group", "status"])
+    for target in targets & moved:
+        check_room(found[target], 0)
+    tidy(*found)
+    if order:
+        place = {clean(name).casefold(): index for index, name in enumerate(order)}
+        for target in targets:
+            kept = sorted(LinkGroup.objects.filter(document=target), key=lambda group: place.get(group.name.casefold(), len(place)))
+            for position, group in enumerate(kept):
+                group.position = position
+            LinkGroup.objects.bulk_update(kept, ["position"])
+    if moved:
+        touched(*moved)
+    return len(items)
 
 
 @transaction.atomic
@@ -302,6 +362,48 @@ def restore_item(actor, item_id):
     saved(item, update_fields=["deleted_at"])
     touched(document_id)
     return item
+
+
+@transaction.atomic
+def remove_many(actor, ids):
+    """All of them or none. Their groups wait for them, as with one link."""
+    ids = set(ids)
+    sources = dict(hooks.active_items().filter(pk__in=ids, document__in=books(actor)).values_list("pk", "document_id"))
+    if len(sources) != len(ids):
+        raise LinksChanged()
+    locked_books(actor, *sources.values())
+    purge()
+    items = hooks.active_items().filter(pk__in=ids).select_for_update().order_by("pk")
+    if {item.pk: item.document_id for item in items} != sources:  # removed or moved between the two reads
+        raise LinksChanged()
+    LinkItem.objects.filter(pk__in=ids).update(deleted_at=timezone.now())
+    touched(*sources.values())
+    return len(ids)
+
+
+@transaction.atomic
+def restore_many(actor, ids):
+    """Those that can come back, and the titles of those whose address was added again meanwhile. Of two removed links
+    with one address, the last one removed comes back."""
+    rows = removed_items().filter(pk__in=ids, document__in=books(actor))
+    locked_books(actor, *rows.values_list("document_id", flat=True))
+    items = list(rows.select_for_update(of=("self",)).order_by("-deleted_at", "pk"))
+    taken = set(hooks.active_items().filter(url_key__in=[item.url_key for item in items]).values_list("url_key", flat=True))
+    back, skipped = [], []
+    for item in items:
+        (skipped if item.url_key in taken else back).append(item)
+        taken.add(item.url_key)
+    if not items:
+        raise LinksChanged("這些連結已經復原或清掉了，請重新整理。")
+    for document in Document.objects.filter(pk__in={item.document_id for item in back}):
+        check_room(document, sum(item.document_id == document.pk for item in back))
+    try:
+        with transaction.atomic():
+            LinkItem.objects.filter(pk__in=[item.pk for item in back]).update(deleted_at=None)
+    except IntegrityError:
+        raise LinksChanged("有些網址剛剛又被加進來，全部都還沒有復原。請再試一次。") from None
+    touched(*{item.document_id for item in back})
+    return len(back), [item.title for item in skipped]
 
 
 @transaction.atomic

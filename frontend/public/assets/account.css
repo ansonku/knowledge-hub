@@ -217,3 +217,27 @@ body.entry main { max-width: 28rem; }
   .card .otp input:not([type=checkbox]):not([type=radio]) { width: 2.375rem; height: 3rem; }
 }
 .card .button.is-disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- Letting an AI tool connect (linkbooks/connect.html) ---- */
+.connect fieldset { display: grid; gap: .5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.connect legend { padding: 0 0 .5rem; color: var(--text); font-weight: 600; font-size: .875rem; }
+.picks { border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.picks > * + * { border-top: 1px solid var(--border); }
+.picks label { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; padding: .5rem .75rem; font-size: .9375rem; font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
+.card .picks input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; }
+.picks .is-off { background: var(--bg-muted); color: var(--text-muted); cursor: default; }
+.picks .pick { display: flex; align-items: center; }
+.picks .pick > label:first-child { flex: 1; min-width: 0; }
+.tag { flex: none; margin-left: auto; padding: .0625rem .5rem; border-radius: 999px; background: var(--bg-muted); color: var(--text-muted); font-size: .78rem; font-weight: 700; }
+.tag.on { background: var(--success-bg); color: var(--success); }
+.tag.warn { background: var(--warning-bg); color: var(--warning); }
+/* The default is a radio button that reads 設為預設 or 預設; only a ticked book can be it. */
+.picks .default { position: relative; flex: none; }
+.picks .default input { position: absolute; opacity: 0; }
+.picks .default span::before { content: "設為預設"; color: var(--accent); font-size: .8125rem; font-weight: 600; }
+.picks .default input:checked + span { padding: .0625rem .5rem; border-radius: 999px; background: var(--success-bg); }
+.picks .default input:checked + span::before { content: "預設"; color: var(--success); }
+.picks .default:has(input:focus-visible) { border-radius: var(--radius); box-shadow: var(--focus); }
+.picks .pick:not(:has(input[type=checkbox]:checked)) .default { visibility: hidden; }
+.connect .allow { order: 2; }
+.connect button:disabled { opacity: .45; cursor: not-allowed; }

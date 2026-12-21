@@ -1,6 +1,6 @@
 """The link books' API. Admins only: to anybody else, and while the switch is off, a book does not exist."""
 from django.db import transaction
-from django.db.models import IntegerField, Q, Value
+from django.db.models import Count, IntegerField, Q, Value
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -9,6 +9,7 @@ from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from backups.api import confirm_identity
 from documents import search as words
 from documents.serializers import DocumentSerializer, NewMarkdown
 from documents.views import ids_in_subtree
@@ -16,7 +17,7 @@ from users.lifecycle import audit
 from users.models import User
 from users.permissions import IsAdmin, has_role
 
-from . import hooks, services
+from . import connections, hooks, oauth, services
 from .models import LinkItem, LinkSettings
 
 SEARCH_LIMIT = 20
@@ -36,6 +37,8 @@ def item_payload(item):
         "id": str(item.pk), "document": str(item.document_id), "group": str(item.group_id) if item.group_id else None,
         "title": item.title, "purpose": item.purpose, "url": item.url, "status": item.status, "starred": item.starred,
         "created_at": item.created_at, "updated_at": item.content_updated_at, "revision": item.revision,
+        "connection": None if item.connection_id is None else {
+            "id": str(item.connection_id), "name": item.connection.name, "tool": connections.tool_name(item.connection.client)},
         "previous": [{"url": row.url, "used_until": row.used_until} for row in item.previous.all()],
     }
 
@@ -79,7 +82,24 @@ class ItemChange(ItemInput):
     url = serializers.CharField(max_length=4000, required=False)
     title = serializers.CharField(max_length=240, required=False)
     document = serializers.UUIDField(required=False)
+    connection = serializers.UUIDField(required=False, allow_null=True)
     revision = serializers.IntegerField(min_value=0, required=False)
+
+
+class ManyRow(serializers.Serializer):
+    id = serializers.UUIDField()
+    group = serializers.CharField(max_length=40, allow_blank=True, required=False)
+    status = serializers.ChoiceField(LinkItem.Status.choices, required=False)
+    document = serializers.UUIDField(required=False)
+
+
+class ManyInput(serializers.Serializer):
+    items = serializers.ListField(child=ManyRow(), min_length=1, max_length=services.MAX_ITEMS)
+    order = serializers.ListField(child=serializers.CharField(max_length=40), max_length=services.MAX_ITEMS, required=False)
+
+
+class IdsInput(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=2 * services.MAX_ITEMS)
 
 
 class ImportRow(serializers.Serializer):
@@ -159,10 +179,10 @@ def group_rows(document):
 def book(request, document_id):
     rows = services.books(request.user).select_related("category", "current_version__created_by", "cover_image").prefetch_related("tags")
     document = get_object_or_404(rows, pk=document_id)
-    removed = services.removed_items().filter(document=document).prefetch_related("previous").order_by("-deleted_at", "pk")
+    removed = services.removed_items().filter(document=document).select_related("connection").prefetch_related("previous").order_by("-deleted_at", "pk")
     return Response({
         "document": DocumentSerializer(document).data, "groups": group_rows(document),
-        "items": [item_payload(item) for item in hooks.active_items().filter(document=document).prefetch_related("previous")],
+        "items": [item_payload(item) for item in hooks.active_items().filter(document=document).select_related("connection").prefetch_related("previous")],
         "removed": [{**item_payload(item), "until": item.deleted_at + services.KEEP_REMOVED} for item in removed],
     })
 
@@ -200,6 +220,34 @@ def check(request, document_id):
 def import_items(request, document_id):
     items = services.import_items(request.user, document_id, checked(ImportInput, request.data)["items"])
     return Response({"count": len(items)}, status=status.HTTP_201_CREATED)
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def change_many(request):
+    """Group, state and book of many links at once."""
+    services.require_enabled()
+    data = checked(ManyInput, request.data)
+    return Response({"count": services.change_many(request.user, data["items"], data.get("order", ()))})
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def remove_many(request):
+    services.require_enabled()
+    return Response({"count": services.remove_many(request.user, checked(IdsInput, request.data)["ids"])})
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def restore_many(request):
+    """`skipped`: titles of links that stay removed, since their address was added again."""
+    services.require_enabled()
+    count, skipped = services.restore_many(request.user, checked(IdsInput, request.data)["ids"])
+    return Response({"count": count, "skipped": skipped})
 
 
 @never_cache
@@ -244,8 +292,66 @@ def search(request):
         score = score + words.hit(Q(title__icontains=term), 8) + words.hit(Q(purpose__icontains=term), 3) + words.hit(Q(url__icontains=term), 1)
         rows = rows.filter(Q(title__icontains=term) | Q(purpose__icontains=term) | Q(url__icontains=term) | Q(document__title__icontains=term))
     in_use = Q(status=LinkItem.Status.ACTIVE)
-    found = rows.select_related("document", "group").prefetch_related("previous").annotate(in_use=in_use, score=score).order_by("-in_use", "-score", "-content_updated_at", "pk")
+    found = rows.select_related("document", "group", "connection").prefetch_related("previous").annotate(in_use=in_use, score=score).order_by("-in_use", "-score", "-content_updated_at", "pk")
     return Response({"count": rows.count(), "results": [with_book(item) for item in found[:SEARCH_LIMIT]]})
+
+
+# ---- Connections of AI tools (docs/docs/LINK_CONNECT_PLAN.md) ------------------------------------------------------
+class ConnectionChange(serializers.Serializer):
+    name = serializers.CharField(max_length=40, required=False)
+    books = serializers.ListField(child=serializers.UUIDField(), max_length=500, required=False)
+    default_book = serializers.UUIDField(required=False)
+    # Only asked for when books are added; checked by backups.api.confirm_identity.
+    code = serializers.CharField(max_length=20, allow_blank=True, required=False)
+    password = serializers.CharField(max_length=512, allow_blank=True, required=False, trim_whitespace=False)
+
+
+def connections_payload(request):
+    user = request.user
+    rows = list(connections.of(user))
+    links = {}
+    for owner, book, count in hooks.active_items().filter(connection__in=rows).order_by().values_list("connection", "document").annotate(n=Count("pk")):
+        links.setdefault(owner, {})[str(book)] = count
+    signed_in, open_books = connections.signed_in(rows), dict(services.books(user).values_list("pk", "title"))
+    return {"max": connections.MAX, "commands": connections.commands(oauth.endpoint_url(request)), "connections": [{
+        "id": str(row.pk), "name": row.name, "tool": connections.tool_name(row.client),
+        "state": connections.state_of(row, signed_in),
+        "books": [{"id": str(book.pk), "title": book.title} for book in row.books.all() if book.pk in open_books],
+        "default_book": str(row.default_book_id) if row.default_book_id in open_books else None,
+        # Books it may no longer use as well: what it added there is still its own.
+        "links": sum(links.get(row.pk, {}).values()), "links_in": links.get(row.pk, {}),
+        "last_used_at": row.last_used_at, "expires_at": row.expires_at, "created_at": row.created_at,
+    } for row in rows]}
+
+
+@never_cache
+@api_view(["GET"])
+@permission_classes([BookAdmin])
+def connection_list(request):
+    """The admin's own; nobody sees another person's."""
+    services.require_enabled()
+    return Response(connections_payload(request))
+
+
+@never_cache
+@api_view(["PATCH", "DELETE"])
+@permission_classes([BookAdmin])
+def connection_detail(request, connection_id):
+    services.require_enabled()
+    if request.method == "DELETE":
+        connections.remove(request.user, connection_id)
+    else:
+        connections.change(request.user, connection_id, checked(ConnectionChange, request.data), lambda: confirm_identity(request))
+    return Response(connections_payload(request))
+
+
+@never_cache
+@api_view(["POST"])
+@permission_classes([BookAdmin])
+def connection_stop(request, connection_id):
+    services.require_enabled()
+    connections.stop(request.user, connection_id)
+    return Response(connections_payload(request))
 
 
 # ---- The switch -------------------------------------------------------------------------------------------------

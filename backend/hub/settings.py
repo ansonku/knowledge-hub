@@ -59,6 +59,7 @@ INSTALLED_APPS += [
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
     "allauth.mfa",
+    "allauth.idp.oidc",  # AI tools signing in for link books (linkbooks.oauth)
 ]
 MIDDLEWARE += [
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -154,6 +155,11 @@ EMAIL_BACKEND = (
 )
 EMAIL_FILE_PATH = "/tmp/hub-mail"
 MFA_ENCRYPTION_KEY = os.getenv("MFA_ENCRYPTION_KEY")
+# AI tools signing in (docs/docs/LINK_CONNECT_PLAN.md). How long a sign-in lasts is the connection's own expires_at.
+IDP_OIDC_ADAPTER = "linkbooks.oauth.Adapter"
+IDP_OIDC_ACCESS_TOKEN_EXPIRES_IN = 3600
+# Long enough to carry the address back by hand from another computer (--no-browser).
+IDP_OIDC_AUTHORIZATION_CODE_EXPIRES_IN = 300
 # C1 (docs/docs/MESSAGING_PLAN.md): set here, it wins over the token entered in the admin pages.
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 
