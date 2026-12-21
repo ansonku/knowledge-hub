@@ -87,7 +87,12 @@ def run(b):
     laptop, desktop = f"筆電 {stamp}", f"桌機 {stamp}"
     try:
         # --- the card, before anything is connected
-        settings(pg)
+        pg.goto(f"{BASE}/app/admin/site/")
+        pg.locator("#linkbooks").scroll_into_view_if_needed()
+        shot(pg, "admin")
+        pg.locator("#linkbooks").get_by_role("link", name="AI 工具連線").click()
+        pg.get_by_role("button", name="查看連接指令").wait_for()
+        check("the site settings lead to it", lambda: pg.evaluate("(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('#connections').getBoundingClientRect())"))
         card = pg.locator("#connections")
         check("nothing yet", lambda: "還沒有連線" in card.inner_text())
         card.get_by_role("button", name="查看連接指令").click()
@@ -201,6 +206,9 @@ def run(b):
 
         # --- phone, dark
         cp, phone, _ = login(b, "admin", w=390, h=844, dark=True)
+        phone.goto(f"{BASE}/app/admin/site/")
+        phone.locator("#linkbooks a").scroll_into_view_if_needed()
+        shot(phone, "phone-admin")
         phone.goto(f"{BASE}/app/settings/#connections")
         row(phone, laptop).wait_for()
         check("phone: fits", lambda: overflow(phone) <= 0, lambda: overflow(phone))
