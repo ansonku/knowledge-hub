@@ -24,6 +24,7 @@ from .models import Face, FaceJob, FaceSettings, Person
 
 PAGE = 60
 MAX_PAGE = 200
+MAX_OFFSET = 1_000_000_000
 FACE_SIDE = 160
 # Around the face: a square this many times the face's longer side, so hair and chin show.
 FACE_MARGIN = 1.6
@@ -45,7 +46,7 @@ def number_list(text, limit=10):
 
 def page_args(request):
     try:
-        offset = max(0, int(request.query_params.get("offset", 0)))
+        offset = min(MAX_OFFSET, max(0, int(request.query_params.get("offset", 0))))
         limit = min(MAX_PAGE, max(1, int(request.query_params.get("limit", PAGE))))
     except ValueError:
         raise ValidationError({"detail": "分頁參數不正確。"}) from None

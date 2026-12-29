@@ -162,7 +162,8 @@ def endpoint(request):
         return HttpResponse(status=405, headers={"Allow": "POST"})
     try:
         message = json.loads(request.body)
-    except ValueError:
+        json.dumps(message, ensure_ascii=False).encode()  # half characters cannot be stored (hub.parsers)
+    except (ValueError, RecursionError):
         return failure(-32700, "Parse error", status=400)
     if not isinstance(message, dict) or not isinstance(message.get("method"), str) or not isinstance(message.get("params", {}), dict):
         return failure(-32600, "Invalid Request", status=400)
