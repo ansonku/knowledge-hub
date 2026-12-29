@@ -151,7 +151,8 @@ class AuthorizationView(provider.AuthorizationView):
             if not limits.address_allowed(request, "consent", 20):
                 return refusal(request, "請稍後再試", "嘗試次數太多，請稍後再試。", 429)
         else:
-            client = Client.objects.filter(pk=request.GET.get("client_id", ""), pk__in=connections.TOOLS).first()
+            client_id = request.GET.get("client_id", "")
+            client = Client.objects.filter(pk=client_id).first() if client_id in connections.TOOLS else None
             # allauth lets 127.0.0.1 have any port; here an address must be exactly one of those known beforehand.
             if client is None or request.GET.get("redirect_uri") not in client.get_redirect_uris():
                 return refusal(request, "不能連接", "這個工具沒有登記在這個網站，或指令裡的埠號改過。請從個人設定複製指令，再試一次。", 400)

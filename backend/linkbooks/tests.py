@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from documents.models import Category, Document, SiteSettings, Tag
 from documents.services import active_documents
-from documents.test_images import ImageFixture
+from documents.test_images import ImageFixture, picture
 from users.models import AuditLog, User
 
 from . import addresses, hooks, services
@@ -574,6 +574,19 @@ def routes(patterns, prefix=""):
             yield from routes(entry.url_patterns, path)
         elif isinstance(entry, URLPattern):
             yield path
+
+
+class PictureTests(BookFixture):
+    def test_pictures_of_a_book_are_for_admins_while_books_are_on(self):
+        # Nothing adds pictures to a book today; should one ever have some, they are as hidden as the book.
+        address = f"/api/images/{self.uploaded(picture())['id']}/"
+        Document.objects.filter(pk=self.doc).update(presentation=hooks.BOOK)
+        for path in (address, f"{address}thumb/"):
+            self.assertEqual(self.admin_client.get(path).status_code, 200, path)
+            for client in (self.client, self.reader, Client()):
+                self.assertEqual(client.get(path).status_code, 404, path)
+        self.switch(False)
+        self.assertEqual(self.admin_client.get(address).status_code, 404)
 
 
 class HiddenTests(BookFixture):

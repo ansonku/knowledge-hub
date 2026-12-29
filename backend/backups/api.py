@@ -111,11 +111,11 @@ def schedule_data(row):
 
 
 def last_operation():
-    """M7c: how the last restore or reset ended (state/last-operation.json), without the setup pass."""
+    """M7c: how the last restore or reset ended (state/last-operation.json), without what proves who may take over."""
     result = state.read(state.LAST_OPERATION)
     if result is None:
         return None
-    return {key: value for key, value in result.items() if not key.startswith("pass_")}
+    return {key: value for key, value in result.items() if not key.startswith(("pass_", "takeover_"))}
 
 
 def queue(request, **fields):

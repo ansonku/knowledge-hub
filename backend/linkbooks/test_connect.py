@@ -149,7 +149,7 @@ class SignInTests(ConnectFixture, TestCase):
             self.assertEqual(response.status_code, 302, changes)
             self.assertIn("error=", response["Location"], changes)
         for changes in ({"redirect_uri": "http://127.0.0.1:47124/callback"}, {"redirect_uri": "http://localhost:1/callback"}, {"redirect_uri": None},
-                        {"redirect_uri": "https://evil.example/callback"}, {"redirect_uri": CALLBACK + "?x=1"}, {"client_id": "codex"},
+                        {"redirect_uri": "https://evil.example/callback"}, {"redirect_uri": CALLBACK + "?x=1"}, {"client_id": "codex"}, {"client_id": "claude\x00code"},
                         {"client_id": None}, {"prompt": "none"}, {"resource": "https://evil.example/mcp"}):
             response = self.admin_client.get(self.asked(**changes))
             self.assertNotEqual(response.status_code, 302, changes)

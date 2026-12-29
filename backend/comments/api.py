@@ -10,11 +10,11 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
-from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from documents.publication import published_articles
+from hub.parsers import JSONParser
 from users.permissions import acts_as_admin
 
 from . import guard, services

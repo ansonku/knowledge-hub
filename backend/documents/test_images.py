@@ -10,7 +10,7 @@ from django.core.management import CommandError, call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TransactionTestCase, override_settings
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, ImageCms
 
 from users.models import User
 
@@ -343,6 +343,28 @@ class ImageTests(ImageFixture):
         self.assertFalse(DocumentImage.objects.exists())
         self.assertFalse(VersionImage.objects.exists())
         self.assertFalse((self.storage / "images" / str(self.doc)).exists())
+
+
+class HiddenNotesTests(ImageFixture):
+    """Notes inside a picture must not come out with it."""
+
+    def test_comments_and_xmp_are_removed(self):
+        jpeg = io.BytesIO()
+        Image.new("RGB", (6, 4)).save(jpeg, "JPEG", comment=b"SECRET NOTE", xmp=b"<x>SECRET NOTE</x>")
+        gif = io.BytesIO()
+        Image.new("P", (6, 4)).save(gif, "GIF", comment=b"SECRET NOTE")
+        moving = io.BytesIO()
+        colors = [Image.new("RGB", (5, 5), color) for color in ("red", "blue")]
+        colors[0].save(moving, "GIF", save_all=True, append_images=colors[1:], comment=b"SECRET NOTE")
+        for data in (jpeg.getvalue(), gif.getvalue(), moving.getvalue()):
+            self.assertIn(b"SECRET NOTE", data)
+            self.assertNotIn(b"SECRET NOTE", images.reencode(data)[0])
+
+    def test_the_color_profile_stays(self):
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        encoded = images.reencode(picture("JPEG", icc_profile=profile, comment=b"SECRET NOTE"))[0]
+        with Image.open(io.BytesIO(encoded)) as image:
+            self.assertEqual(image.info.get("icc_profile"), profile)
 
 
 class UnusedImageTests(ImageFixture):

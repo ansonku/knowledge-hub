@@ -113,7 +113,8 @@ class SiteApiTests(StateTestCase):
         self.assertEqual(self.restore(confirm=self.record.name, password=PASSWORD).status_code, 409)
 
     def test_the_last_operation_is_shown_without_the_pass(self):
-        state.write(state.LAST_OPERATION, {"operation": "reset", "status": "done", "pass_hash": "x", "pass_expires": "y"})
+        state.write(state.LAST_OPERATION, {"operation": "reset", "status": "done", "pass_hash": "x", "pass_expires": "y",
+                                           "takeover_hash": "x", "takeover_expires": "y"})
         shown = self.client.get("/api/admin/backups/").json()["last_operation"]
         self.assertEqual(shown, {"operation": "reset", "status": "done"})
 

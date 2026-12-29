@@ -29,9 +29,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
+from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.models import User
-from users.permissions import CanReadLibrary, has_role
+from users.permissions import CanReadLibrary, acts_as_admin, has_role
 
 from . import limits, photo_dates, quota, services, storage
 from .cover_crop import crop_height, crop_key, placed, site_ratio
@@ -111,8 +112,15 @@ def reencode(data):
     return encoded, name, width, height, taken
 
 
+def forget_notes(image):
+    """Pillow writes these back when it saves, unless told otherwise. They can hold anything, even where a photo was taken."""
+    for key in ("comment", "exif", "xmp"):
+        image.info.pop(key, None)
+
+
 def save_still(image, output, name, pillow, icc_profile):
     image.load()
+    forget_notes(image)
     options = {"icc_profile": icc_profile} if icc_profile else {}
     if name == "jpeg":
         if image.mode not in ("RGB", "L"):
@@ -132,6 +140,8 @@ def save_animation(source, output, pillow):
         source.seek(index)
         frames.append(source.convert("RGBA"))
         durations.append(source.info.get("duration", 100))
+    for frame in frames:
+        forget_notes(frame)
     frames[0].save(
         output, pillow, save_all=True, append_images=frames[1:], duration=durations,
         loop=source.info.get("loop", 0), disposal=2,
@@ -308,6 +318,8 @@ def can_read(user, image):
         return False
     if mistakes.is_notebook(document):  # never public, and members see them only while the site has them on
         return has_role(user, *User.Role.values) and mistakes.enabled()
+    if linkbooks.is_book(document):  # never public, and for admins only, like the book itself
+        return linkbooks.enabled() and acts_as_admin(user)
     if has_role(user, *User.Role.values):
         return True
     publication = ArticlePublication.objects.filter(document_id=document.pk).only("version_id").first()

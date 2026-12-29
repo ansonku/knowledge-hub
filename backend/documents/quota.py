@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 GB = 1024 ** 3
 MIN_LIMIT = GB
+MAX_LIMIT = 1024 * 1024 * GB  # 1 PB: no disk here comes near, and it fits the column
 NOTICE_SHARE, WARNING_SHARE = 0.8, 0.9
 
 
@@ -123,7 +124,7 @@ class FileLimitsInput(serializers.Serializer):
 
 
 class LimitInput(serializers.Serializer):
-    limit = serializers.IntegerField(min_value=MIN_LIMIT, allow_null=True, required=False)
+    limit = serializers.IntegerField(min_value=MIN_LIMIT, max_value=MAX_LIMIT, allow_null=True, required=False)
     file_limits = FileLimitsInput(required=False)
 
     def validate(self, data):

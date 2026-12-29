@@ -101,7 +101,7 @@ def save_profile(user):
 @permission_classes([IsAdmin])
 def users_api(request):
     accounts = User.objects.order_by("username")
-    if keywords := request.GET.get("q", "").strip()[:150]:
+    if keywords := request.GET.get("q", "").replace("\x00", "").strip()[:150]:
         accounts = accounts.filter(
             Q(username__icontains=keywords) | Q(email__icontains=keywords) | Q(display_name__icontains=keywords)
         )
