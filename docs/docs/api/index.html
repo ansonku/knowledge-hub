@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Knowledge Hub API</title>
+<meta name="claude:search" content="Knowledge Hub 後端 HTTP API 的互動式參考文件（API reference、OpenAPI 3.1 文件，類似 Redoc 或 Stripe Docs）。可以依分類瀏覽或搜尋端點，查看權限、參數、回應欄位與錯誤，並複製 cURL、JavaScript、Python 範例。左側是目錄，右側是深色的範例區。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Noto+Sans+TC:wght@400..700&display=swap">
+<style>
+/* Colours and type follow frontend/src/styles/tokens.css. */
+:root{color-scheme:light dark;
+--shell:light-dark(#f5f6f8,#0c111b);--bg:light-dark(#fff,#111827);--muted:light-dark(#f2f4f7,#1d2738);
+--ink:light-dark(#101828,#f2f4f7);--ink2:light-dark(#344054,#d0d5dd);--ink3:light-dark(#5d6b82,#98a2b3);
+--line:light-dark(#e4e7ec,#273244);--line2:light-dark(#d0d5dd,#344054);
+--accent:light-dark(#1d4ed8,#6f96ff);--soft:light-dark(#e6ecfb,#1e2d52);--onsoft:light-dark(#1a3fb0,#b3c8ff);
+--get:light-dark(#1d4ed8,#8fadff);--post:light-dark(#067647,#6ce9a6);--put:light-dark(#8a4b00,#fdd88a);--delete:light-dark(#b42318,#fda29b);
+--code:light-dark(#0f172a,#0a0f1a);--code2:#1b2540;--codeink:#e2e8f0;--codedim:#9fb0c9;
+--sans:Inter,'Inter Variable','Noto Sans TC','Noto Sans TC Variable','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;
+--mono:'JetBrains Mono','JetBrains Mono Variable',ui-monospace,Menlo,'Noto Sans TC',monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+code,pre{font-family:var(--mono)}
+code{font-size:.875em;overflow-wrap:anywhere}
+:not(pre)>code{background:var(--muted);border-radius:4px;padding:.1em .35em}
+.scroll{overflow-x:auto}
+
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--line)}
+header>a{font-weight:650;color:var(--ink);text-decoration:none;white-space:nowrap}
+#q{flex:1;max-width:480px;height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--shell);font-size:16px}
+#q::placeholder{color:var(--ink3);opacity:1}
+#menu{display:none;height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)}
+.shell{display:grid;grid-template-columns:284px minmax(0,1fr)}
+#nav{position:sticky;top:64px;align-self:start;height:calc(100vh - 64px);overflow-y:auto;padding:20px 12px 48px;background:var(--shell);border-right:1px solid var(--line);font-size:14px;line-height:1.45}
+#nav h2{font-size:13px;font-weight:600;color:var(--ink3);margin:22px 12px 4px}
+#nav h2:first-child{margin-top:0}
+#nav a{display:flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border-radius:6px;color:var(--ink2);text-decoration:none}
+#nav a:hover{background:var(--muted)}
+#nav a.on{background:var(--soft);color:var(--onsoft);font-weight:600}
+#nav a span{flex:1}
+#nav a small{color:var(--ink3);font-size:13px;font-weight:400}
+#nav .ops a{padding-left:16px}
+#nav p{margin:12px;color:var(--ink3)}
+.m{font:600 13px/1 var(--mono);color:var(--get)}
+.m.post{color:var(--post)}.m.put,.m.patch{color:var(--put)}.m.delete{color:var(--delete)}
+#nav .m{flex:none;width:52px}
+
+main{max-width:1320px;padding:40px clamp(16px,3.5vw,48px) 96px}
+h1{font-size:clamp(28px,3.4vw,38px);line-height:1.15;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+.lead{max-width:42em;margin:0;color:var(--ink2);font-size:17px}
+.lead p{margin:0 0 10px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:40px;align-items:start}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:28px 32px;margin:44px 0 0;padding:28px 0 0;border-top:1px solid var(--line)}
+.map h3{margin:0 0 6px;font-size:15px}
+.map a{display:flex;justify-content:space-between;gap:12px;padding:6px 0;color:var(--ink2);text-decoration:none}
+.map a:hover{color:var(--accent);text-decoration:underline}
+.map small{color:var(--ink3);font-size:14px;font-variant-numeric:tabular-nums}
+.guide{max-width:820px}
+.guide h2{font-size:25px;line-height:1.25;margin:60px 0 12px}
+.guide h3{font-size:18px;margin:32px 0 8px}
+.guide p,.guide ul{margin:0 0 14px}.guide ul{padding-left:1.3em}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.55}
+th{text-align:left;font-weight:600;font-size:14px;color:var(--ink3)}
+th,td{padding:9px 16px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.guide .scroll,.desc .scroll{margin:0 0 18px}
+
+.op{padding:44px 0;border-top:1px solid var(--line)}
+.op:first-of-type{margin-top:32px}
+.op h2{font-size:22px;line-height:1.3;margin:0 0 10px}
+.op h2 a{color:inherit;text-decoration:none}.op h2 a:hover{text-decoration:underline}
+.url{display:flex;align-items:center;gap:12px;padding:4px 4px 4px 14px;border:1px solid var(--line);border-radius:8px;background:var(--shell)}
+.url code{flex:1;background:none;padding:6px 0;font-size:14px}
+.url i{font-style:normal;color:var(--accent)}
+.copy{flex:none;height:44px;padding:0 14px;border:0;border-radius:6px;background:none;color:var(--ink2);font-size:14px}
+.copy:hover{background:var(--muted)}
+.facts{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 0;font-size:14px;color:var(--ink3)}
+.facts b{font-weight:600;color:var(--ink)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:40px;margin-top:20px}
+.desc p{margin:0 0 12px;max-width:40em}
+.cols h3{font-size:16px;margin:26px 0 4px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.cols section:first-child>h3:first-child{margin-top:0}
+.cols h3 small{font-weight:400;font-size:14px;color:var(--ink3);margin-left:8px}
+.f{padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.f>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.f>div>code{background:none;padding:0;font-weight:600;font-size:14px}
+.f em{font-style:normal;font-size:14px;color:var(--ink3)}
+.f strong{font-size:14px;font-weight:600;color:var(--delete)}
+.f p{margin:2px 0 0;color:var(--ink2)}
+.f .vals{font-size:14px;color:var(--ink3)}
+.f details{margin-top:4px}
+summary{cursor:pointer;min-height:32px;padding:5px 0;font-size:14px;color:var(--accent);width:max-content;max-width:100%}
+.f details>div{margin-left:4px;padding-left:16px;border-left:1px solid var(--line2)}
+.f details .f:last-child{border-bottom:0}
+.res{padding:10px 0;border-bottom:1px solid var(--line);font-size:15px;display:grid;grid-template-columns:52px minmax(0,1fr)}
+.res code{background:none;padding:0;font-weight:600;color:var(--post)}
+.res.bad code{color:var(--delete)}
+
+.side{position:sticky;top:84px;align-self:start}
+.box{background:var(--code);color:var(--codeink);border-radius:10px;overflow:hidden;margin:0 0 16px}
+.box>div{display:flex;align-items:center;background:var(--code2);padding:0 4px 0 8px}
+.tabs{flex:1;display:flex;overflow-x:auto}
+.box button{flex:none;height:44px;padding:0 12px;border:0;background:none;color:var(--codedim);font-size:14px}
+.box button:hover{color:#fff}
+.box button[aria-selected=true]{color:#fff;box-shadow:inset 0 -2px #8fadff}
+.box button:focus-visible{outline-color:#8fadff;outline-offset:-3px}
+.box pre{margin:0;padding:16px;max-height:440px;overflow:auto;font-size:13px;line-height:1.65;tab-size:2}
+.box .k{color:#9cc2ff}.box .s{color:#a5e3b9}.box .n{color:#fdd88a}
+@media(max-width:1180px){.cols,.hero{grid-template-columns:minmax(0,1fr);gap:24px}.side{position:static}}
+@media(max-width:860px){
+header{padding:0 16px;gap:10px}header>a{display:none}#menu{display:block}
+.shell{display:block}
+#nav{display:none;position:fixed;inset:64px 0 0;height:auto;z-index:4;border:0;font-size:16px}
+#nav a{min-height:44px}
+.open #nav{display:block}.open{overflow:hidden}
+main{padding-top:28px}.guide table{font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+<button id="menu" type="button" aria-expanded="false" aria-controls="nav">目錄</button>
+<a href="#overview">Knowledge Hub API</a>
+<input id="q" type="search" placeholder="搜尋端點、路徑或用途" aria-label="搜尋端點" autocomplete="off">
+</header>
+<div class="shell">
+<nav id="nav" aria-label="目錄"></nav>
+<main id="main" tabindex="-1" style="outline:0"><h1>Knowledge Hub API</h1><p class="lead">正在載入規格…</p></main>
+</div>
+<script src="spec.js"></script>
+<script>
+{
+const S = window.SPEC, $ = id => document.getElementById(id), main = $('main'), nav = $('nav'), q = $('q')
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
+if (!S) main.innerHTML = '<h1>無法載入規格</h1><p>找不到 spec.js。請執行 <code>python3 docs/docs/api/build.py</code>。</p>'
+else {
+/* ---- data ---- */
+const deref = x => { while (x && x.$ref) { const d = x.description; x = x.$ref.slice(2).split('/').reduce((o, k) => o[k], S); if (d) x = {...x, description: d} } return x }
+const ops = Object.entries(S.paths).flatMap(([path, item]) => Object.entries(item).map(([method, o]) => ({...o, path, method})))
+const tags = S.tags.map(t => ({...t, slug: t['x-slug'], ops: ops.filter(o => o.tags[0] === t.name)}))
+const groups = S['x-tagGroups'].map(g => ({name: g.name, tags: g.tags.map(n => tags.find(t => t.name === n))}))
+const guides = [...S.info.description.matchAll(/^## (.+)$/gm)].map((m, i) => ({name: m[1], id: 'guide-' + (i + 1)}))
+const blocks = []   // text behind each code panel, by index
+
+/* ---- small markdown: headings, lists, tables, code, links ---- */
+const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\[([^\]]+)\]\((#[\w-]+)\)/g, '<a href="$2">$1</a>')
+function md(text) {
+  let n = 0
+  return text.trim().split(/\n\n+(?=(?:[^`]|`(?!``))*(?:```[^]*?```(?:[^`]|`(?!``))*)*$)/).map(b => {
+    let m
+    if (m = b.match(/^```(\w*)\n([^]*?)\n```$/)) return box([{name: m[1] === 'js' ? 'JavaScript' : 'JSON', text: m[2]}])
+    if (b.startsWith('### ')) return `<h3>${inline(b.slice(4))}</h3>`
+    if (b.startsWith('## ')) return `<h2 id="guide-${++n}">${inline(b.slice(3))}</h2>`
+    if (b.startsWith('- ')) return '<ul>' + b.split('\n').map(l => `<li>${inline(l.slice(2))}</li>`).join('') + '</ul>'
+    if (b.startsWith('|')) {
+      const [h, , ...r] = b.split('\n').map(l => l.replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim())))
+      return `<div class="scroll"><table><thead><tr>${h.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${r.map(l => `<tr>${l.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    }
+    return `<p>${inline(b)}</p>`
+  }).join('')
+}
+
+/* ---- code panels ---- */
+const paint = s => esc(s).replace(/&#34;((?:(?!&#34;).)*)&#34;(\s*:)?|&#39;((?:(?!&#39;).)*)&#39;|\b(true|false|null|\d+(?:\.\d+)?)\b(?![^&]{0,3};)/g,
+  (a, d, colon, single, num) => num ? `<span class="n">${a}</span>` : colon ? `<span class="k">${a.slice(0, -colon.length)}</span>${colon}` : `<span class="s">${a}</span>`)
+function box(tabs) {
+  const i = blocks.push(tabs) - 1
+  return `<div class="box" data-box="${i}"><div><div class="tabs" role="tablist">${tabs.map((t, j) => `<button type="button" role="tab" data-tab="${j}" aria-selected="${!j}">${esc(t.name)}</button>`).join('')}</div><button type="button" data-copy>複製</button></div><pre tabindex="0">${paint(tabs[0].text)}</pre></div>`
+}
+const json = v => typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+const PY = v => json(v).replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\bnull\b/g, 'None')
+const sampleValue = p => p.schema.default ?? p.schema.enum?.[0] ?? (p.schema.format === 'uuid' || /ids$/.test(p.name) ? '3f2b8c1e-5a47-4d0b-9c36-7e1f0a2d4b58' : p.schema.type === 'integer' ? 7 : p.name === 'name' ? (p.path ?? 'full-20261228-030000') : '…')
+function samples(o) {
+  const ps = (o.parameters || []).map(deref)
+  let url = (o.servers || S.servers)[0].url + o.path.replace(/{(\w+)}/g, (_, n) => o.servers ? 'buffalo_l' : sampleValue(ps.find(p => p.name === n)))
+  const need = ps.filter(p => p.in === 'query' && p.required).map(p => p.name + '=' + encodeURIComponent(sampleValue(p)))
+  if (need.length) url += '?' + need.join('&')
+  const M = o.method.toUpperCase(), sec = Object.assign({}, ...o.security)
+  const [type, c] = Object.entries(o.requestBody?.content || {})[0] || []
+  const isJson = type === 'application/json', form = type && !isJson ? Object.entries(c.schema.properties).filter(([k]) => (c.schema.required || []).includes(k)) : []
+  const multi = type === 'multipart/form-data', val = (k, s) => s.contentMediaType ? null : s.enum?.[0] ?? (s.format === 'uuid' ? 'a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031' : k === 'client_id' ? 'claude-code' : '…')
+  const curl = [`curl${M === 'GET' ? '' : ' -X ' + M} '${url}'`], h = []
+  if (sec.sessionCookie) curl.push(`-b 'sessionid=…${sec.csrfToken ? '; csrftoken=…' : ''}'`)
+  if (sec.csrfToken) { h.push(['X-CSRFToken', '…']); curl.push(`-H 'Referer: ${new URL(url).origin}/'`) }
+  if (sec.bearerAuth) h.push(['Authorization', 'Bearer …'])
+  if (isJson) h.push(['Content-Type', 'application/json'])
+  h.forEach(([k, v]) => curl.push(`-H '${k}: ${v}'`))
+  if (isJson && c.example) curl.push(`-d '${json(c.example)}'`)
+  form.forEach(([k, s]) => curl.push(multi ? `-F '${k}=${val(k, s) ?? '@檔案'}'` : `--data-urlencode '${k}=${val(k, s)}'`))
+  if (o.operationId === 'aiAnalyze') curl.push("--data-binary '@photo.jpg'")
+  const js = []
+  if (form.length) { js.push(multi ? 'const body = new FormData()' : 'const body = new URLSearchParams()'); form.forEach(([k, s]) => js.push(`body.append('${k}', ${val(k, s) === null ? 'fileInput.files[0]' : `'${val(k, s)}'`})`)); js.push('') }
+  const opt = []
+  if (M !== 'GET') opt.push(`  method: '${M}',`)
+  if (h.length) opt.push('  headers: {', ...h.map(([k, v]) => `    '${k}': ${k === 'X-CSRFToken' ? 'csrfToken' : `'${v}'`},`), '  },')
+  if (isJson && c.example) opt.push(`  body: JSON.stringify(${json(c.example).replace(/\n/g, '\n  ')}),`)
+  else if (form.length) opt.push('  body,')
+  else if (o.operationId === 'aiAnalyze') opt.push('  body: photo,')
+  const where = o.servers ? url : url.replace(S.servers[0].url, '')
+  js.push(`const res = await fetch('${where}'${opt.length ? `, {\n${opt.join('\n')}\n}` : ''})`)
+  const ok = Object.values(o.responses).map(deref).find(r => r.content), jsonOk = ok?.content['application/json'] && !o.responses['204']
+  if (jsonOk) js.push('const data = await res.json()'); else if (ok && !o.responses['204']) js.push('const file = await res.blob()')
+  const py = ['import requests', ''], arg = []
+  if (sec.sessionCookie) arg.push(`    cookies={"sessionid": "…"${sec.csrfToken ? ', "csrftoken": "…"' : ''}},`)
+  const ph = h.filter(([k]) => k !== 'Content-Type'); if (sec.csrfToken) ph.push(['Referer', new URL(url).origin + '/'])
+  if (ph.length) arg.push(`    headers={${ph.map(([k, v]) => `"${k}": "${v}"`).join(', ')}},`)
+  if (isJson && c.example) arg.push(`    json=${PY(c.example).replace(/\n/g, '\n    ')},`)
+  const files = form.filter(([k, s]) => val(k, s) === null), data = form.filter(([k, s]) => val(k, s) !== null)
+  if (files.length) arg.push('    files={"file": open("檔案", "rb")},')
+  if (data.length) arg.push(`    data={${data.map(([k, s]) => `"${k}": "${val(k, s)}"`).join(', ')}},`)
+  if (o.operationId === 'aiAnalyze') arg.push('    data=open("photo.jpg", "rb"),')
+  py.push(`res = requests.${o.method}(\n    "${url}",\n${arg.length ? arg.join('\n') + '\n' : ''})`); if (jsonOk) py.push('data = res.json()')
+  return [{name: 'cURL', text: curl.join(' \\\n  ')}, {name: 'JavaScript', text: js.join('\n')}, {name: 'Python', text: py.join('\n')}]
+}
+
+/* ---- schemas ---- */
+const words = {string: '字串', integer: '整數', number: '數字', boolean: '布林', array: '陣列', object: '物件', uuid: 'UUID', 'date-time': '時間', date: '日期', password: '密碼', email: 'Email'}
+const unwrap = s => { s = deref(s); return s.anyOf ? {...deref(s.anyOf[0]), nullable: true} : s }
+function typeName(s) {
+  s = unwrap(s)
+  const t = [].concat(s.type ?? 'object'), base = t.find(x => x !== 'null'), nul = s.nullable || t.includes('null') ? '，可為 null' : ''
+  if (s.contentMediaType) return '檔案'
+  if (base === 'array') return `${s.items && Object.keys(s.items).length ? typeName(s.items).replace(/(\w)$/, '$1 ') : ''}陣列${nul}`
+  return (words[s.format] || words[base] || base || '任意') + nul
+}
+function limits(s) {
+  const o = [], n = x => x.toLocaleString('en-US')
+  if (s.minimum != null && s.maximum != null) o.push(`${n(s.minimum)}–${n(s.maximum)}`); else if (s.minimum != null) o.push(`至少 ${n(s.minimum)}`); else if (s.maximum != null) o.push(`最多 ${n(s.maximum)}`)
+  if (s.maxLength) o.push(`最多 ${n(s.maxLength)} 字`)
+  if (s.maxItems) o.push(`${s.minItems}–${n(s.maxItems)} 個`)
+  if (s.default !== undefined) o.push(`預設 <code>${esc(s.default)}</code>`)
+  return o.join('，')
+}
+function field(name, schema, required, note) {
+  const s = unwrap(schema), kid = [].concat(s.type).includes('array') && s.items ? unwrap(s.items) : s
+  const en = (s.enum || kid.enum || []).filter(v => v !== null), lim = limits(s), d = note || s.description
+  const inner = kid.properties ? fields(kid) : kid.additionalProperties?.type || kid.additionalProperties?.$ref ? field('〈鍵〉', kid.additionalProperties) : ''
+  return `<div class="f"><div><code>${esc(name)}</code><em>${typeName(schema)}</em>${required ? '<strong>必填</strong>' : ''}${lim ? `<em>${lim}</em>` : ''}</div>${d ? `<p>${inline(d)}</p>` : ''}${en.length ? `<p class="vals">可用值：${en.map(v => v === '' ? '空字串' : `<code>${esc(v)}</code>`).join(' ')}</p>` : ''}${inner ? `<details><summary>${kid.properties ? Object.keys(kid.properties).length + ' 個欄位' : '內容'}</summary><div>${inner}</div></details>` : ''}</div>`
+}
+const fields = s => Object.entries(s.properties || {}).map(([k, v]) => field(k, v, (s.required || []).includes(k))).join('')
+function body(schema) {
+  const s = unwrap(schema), arr = s.type === 'array'
+  if (arr) return fields(unwrap(s.items))
+  return s.properties ? fields(s) : s.additionalProperties ? field('〈鍵〉', s.additionalProperties) : ''
+}
+
+/* ---- views ---- */
+const badge = m => `<span class="m ${m}">${m === 'delete' ? 'DEL' : m.toUpperCase()}</span>`
+function opView(o) {
+  const ps = (o.parameters || []).map(deref), inP = ps.filter(p => p.in === 'path'), inQ = ps.filter(p => p.in === 'query')
+  const [type, req] = Object.entries(o.requestBody?.content || {})[0] || []
+  const rs = Object.entries(o.responses).map(([k, r]) => [k, deref(r)])
+  const good = rs.find(([k, r]) => k < 300 && r.content), ct = good && Object.entries(good[1].content)[0]
+  const list = a => a.map(p => field(p.name, p.schema, p.required, p.description)).join('')
+  const ex = rs.filter(([, r]) => r.content && Object.values(r.content)[0].example !== undefined).map(([k, r]) => ({name: k, text: json(Object.values(r.content)[0].example)}))
+  const resFields = ct && ct[0] === 'application/json' ? body(ct[1].schema) : ''
+  return `<article class="op" id="${o.operationId}"><h2><a href="#${o.operationId}">${esc(o.summary)}</a></h2>
+<div class="url"><span class="m ${o.method}">${o.method.toUpperCase()}</span><code>${esc(o.path).replace(/{(\w+)}/g, '<i>{$1}</i>')}</code><button type="button" class="copy" data-path="${esc(o.path)}">複製</button></div>
+<div class="facts"><span>權限 <b>${esc(o['x-permission'])}</b></span>${o['x-reauthentication'] ? '<span><b>需再確認身分</b></span>' : ''}${type ? `<span>內容類型 <b>${type}</b></span>` : ''}${o.servers ? `<span>位址 <b>${esc(o.servers[0].url)}</b></span>` : ''}</div>
+<div class="cols"><section>${o.description ? `<div class="desc">${md(o.description)}</div>` : ''}
+${inP.length ? `<h3>路徑參數</h3>${list(inP)}` : ''}${inQ.length ? `<h3>查詢參數</h3>${list(inQ)}` : ''}${req ? `<h3>請求內容</h3>${fields(req.schema)}` : ''}
+${resFields ? `<h3>回應欄位<small>${good[0]}${unwrap(ct[1].schema).type === 'array' ? '，陣列中的每一項' : ''}</small></h3>${resFields}` : ''}
+<h3>狀態碼</h3>${rs.map(([k, r]) => `<div class="res${k >= 400 ? ' bad' : ''}"><code>${k}</code><span>${inline(r.description)}</span></div>`).join('')}</section>
+<div class="side">${box(samples(o))}${ex.length ? box(ex) : ''}</div></div></article>`
+}
+const tagView = t => `<h1>${esc(t.name)}</h1><div class="lead">${md(t.description)}</div>${t.ops.map(opView).join('')}`
+function overview() {
+  const [intro, ...rest] = S.info.description.split(/\n(?=## )/)
+  const quick = rest[0].match(/```js\n([^]*?)\n```/)[1]
+  return `<div class="hero"><div><h1>Knowledge Hub API</h1><div class="lead">${md(intro)}<p>共 ${ops.length} 個端點，分成 ${tags.length} 類。</p></div></div>${box([{name: '第一個請求', text: quick}])}</div>
+<div class="map">${groups.map(g => `<div><h3>${esc(g.name)}</h3>${g.tags.map(t => `<a href="#${t.slug}">${esc(t.name)}<small>${t.ops.length}</small></a>`).join('')}</div>`).join('')}</div>
+<div class="guide">${md(rest.join('\n').replace(/```js\n[^]*?\n```\n\n/, ''))}</div>`
+}
+
+/* ---- navigation: #overview, #guide-n, #tag, #operationId ---- */
+let shown, current
+function drawNav() {
+  const s = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const link = o => `<a href="#${o.operationId}">${badge(o.method)}<span>${esc(o.summary)}</span></a>`
+  if (s.length) {
+    const hit = tags.map(t => [t, t.ops.filter(o => { const x = [o.summary, o.path, o.method, o.operationId, o.description, t.name].join(' ').toLowerCase(); return s.every(w => x.includes(w)) })]).filter(([, l]) => l.length)
+    nav.innerHTML = hit.length ? hit.map(([t, l]) => `<h2>${esc(t.name)}</h2><div class="ops">${l.map(link).join('')}</div>`).join('') : '<p>沒有符合的端點。試試路徑的一部分，例如 versions。</p>'
+  } else nav.innerHTML = `<h2>指南</h2><a href="#overview">總覽</a>${guides.map(g => `<a href="#${g.id}">${esc(g.name)}</a>`).join('')}` +
+    groups.map(g => `<h2>${esc(g.name)}</h2>` + g.tags.map(t => `<a href="#${t.slug}"><span>${esc(t.name)}</span><small>${t.ops.length}</small></a>${t === current ? `<div class="ops">${t.ops.map(link).join('')}</div>` : ''}`).join('')).join('')
+  mark()
+}
+function mark() {
+  const h = location.hash || '#overview'
+  nav.querySelectorAll('a').forEach(a => { const on = a.getAttribute('href') === h; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current') })
+}
+function menu(open) { document.body.classList.toggle('open', open); $('menu').setAttribute('aria-expanded', open); $('menu').textContent = open ? '關閉' : '目錄' }
+function go() {
+  const id = location.hash.slice(1) || 'overview'
+  const t = tags.find(t => t.slug === id || t.ops.some(o => o.operationId === id)), view = t ? t.slug : 'overview'
+  if (view !== shown) { blocks.length = 0; main.innerHTML = t ? tagView(t) : overview(); shown = view; current = t; drawNav() } else mark()
+  menu(false)
+  const el = id !== view && $(id)
+  if (el) el.scrollIntoView(); else scrollTo(0, 0)
+  nav.querySelector('.on')?.scrollIntoView({block: 'nearest'})
+}
+addEventListener('hashchange', go)
+q.addEventListener('input', () => { drawNav(); nav.scrollTop = 0; if (matchMedia('(max-width:860px)').matches) menu(!!q.value.trim()) })
+q.addEventListener('keydown', e => { if (e.key === 'Enter') nav.querySelector('.ops a')?.click(); if (e.key === 'Escape') { q.value = ''; drawNav(); menu(false) } })
+addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus() } })
+$('menu').addEventListener('click', () => menu(!document.body.classList.contains('open')))
+nav.addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.getAttribute('href') === location.hash) go() })
+async function copy(btn, text) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = '已複製' } catch { btn.textContent = '無法複製' }
+  setTimeout(() => btn.textContent = '複製', 1500)
+}
+main.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.path) return copy(b, b.dataset.path)
+  const p = b.closest('.box'), tabs = blocks[p.dataset.box]
+  if (b.dataset.tab) { p.querySelectorAll('[role=tab]').forEach(x => x.setAttribute('aria-selected', x === b)); p.querySelector('pre').innerHTML = paint(tabs[b.dataset.tab].text) }
+  else copy(b, tabs[p.querySelector('[aria-selected=true]').dataset.tab].text)
+})
+go()
+}
+}
+</script>
+</body>
+</html>
