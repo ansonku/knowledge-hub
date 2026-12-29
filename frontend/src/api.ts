@@ -57,7 +57,11 @@ export async function api<T = unknown>(url: string, method: Method = 'GET', data
     body: data ? JSON.stringify(data) : undefined,
   })
   if (response.status === 204) return undefined as T
-  const body = await response.json().catch(() => null)
+  const body = await response.json().catch(() => {
+    // Cut off half way (e.g. the page is being left): a failure, never an answer of null.
+    if (response.ok) throw new Error('連線中斷，沒有收到完整的回應。請重新整理後再確認。')
+    return null
+  })
   followSetup(response.status, body)
   followMaintenance(response.status, body)
   noteMfaRequired(response.status, body)  // P25c
