@@ -92,6 +92,14 @@ class RecoveryCodeTests(MfaTestCase):
         self.assertEqual(stale.status_code, 302)
         self.assertIn("reauthenticate", stale["Location"])
 
+    def test_two_factor_pages_send_people_who_are_not_signed_in_to_the_login_page(self):
+        client = Client()
+        for name in ("mfa_regenerate_recovery", "mfa_index", "mfa_activate_totp", "mfa_deactivate_totp", "mfa_reauthenticate"):
+            url = reverse(name)
+            for method in (client.get, client.post):
+                with self.subTest(name, method=method.__name__):
+                    self.assertRedirects(method(url), f"{reverse('account_login')}?next={url}")
+
     def test_me_reports_status_but_never_codes(self):
         auth, _ = self.enable(self.viewer)
         codes = issue_recovery_codes(auth)

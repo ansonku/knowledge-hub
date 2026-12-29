@@ -16,6 +16,7 @@ from allauth.mfa.totp import views
 from allauth.mfa.totp.internal import flows
 from allauth.mfa.totp.internal.auth import SECRET_SESSION_KEY
 from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -195,7 +196,7 @@ def fingerprint_with_sessions(original):
     return fingerprint
 
 
-@method_decorator(never_cache, name="dispatch")
+@method_decorator([never_cache, login_required], name="dispatch")
 @method_decorator(reauthentication_required(app="users", allow_get=False), name="post")
 class RegenerateRecoveryCodesView(View):
     """P25: a new set of recovery codes (after confirming who you are); the old set stops working."""
