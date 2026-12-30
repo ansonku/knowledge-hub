@@ -76,7 +76,7 @@ TOOLS = {
         "登記一份剛做好或剛更新的線上文件。同一個網址再登記就是更新，不會多存一個。",
         {"url": text("文件的完整網址"), "title": text("文件的標題", maxLength=240), "purpose": text("一句話說明用途", maxLength=300),
          "book": text("要放進哪一本連結本（list_books 的 id 或名稱）；不確定就不要填，會放進預設的那一本"),
-         "group": text("連結本裡已經有的分組名稱；沒有合適的就不要填"),
+         "group": text("分組名稱。先用 list_books 查看，優先用已經有的；沒有合適的才填新名稱，會自動新增。不需要分組就不要填"),
          "updated_at": text("文件在來源更新的時間（ISO 8601，含時區）；不知道就不要填")}, RegisterInput,
         registering.register, True),
     "replace_link": (

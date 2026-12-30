@@ -93,19 +93,23 @@ def in_the_way(connection, key):
     return None
 
 
+def is_shown(book, name):
+    return services.groups_of([book]).filter(name__iexact=name).exists()
+
+
+@transaction.atomic  # a group made for a link that was not saved goes too
 def add(connection, values, key, now, when):
     book = lock_book(connection, choose_book(connection, values.get("book", "")).pk)
     services.purge()
     services.check_room(book)
-    # Only groups that are there: a new heading is for people to make.
     wanted = services.clean(values.get("group", ""))
-    group = services.groups_of([book]).filter(name__iexact=wanted).first() if wanted else None
-    item = services.new_item(connection.user, book, {**values, "group": group.name if group else ""}, now)
+    is_new = bool(wanted) and not is_shown(book, wanted)
+    item = services.new_item(connection.user, book, values, now)
     item.connection, item.content_updated_at = connection, when
     item.sent_title, item.sent_purpose = item.title, item.purpose
     services.saved(item, force_insert=True)
     services.touched(book.pk)
-    note = f"（沒有「{wanted}」這個分組，所以放在分組外）" if wanted and not group else ""
+    note = f"（新增了「{item.group.name}」分組）" if is_new else ""
     return f"已存進「{book.title}」：{item.title}{note}"
 
 
@@ -124,12 +128,21 @@ def update(connection, item, values, when):
             changed = True
         else:
             kept.append(label)
+    # A link in no group goes into the one named; one that has a group stays where it is.
+    wanted, place = services.clean(values.get("group", "")), ""
+    if wanted and item.group_id is None:
+        is_new = not is_shown(item.document, wanted)
+        item.group = services.group_named(item.document, wanted)
+        place = f"；新增了「{item.group.name}」分組並放進去" if is_new else f"；放進「{item.group.name}」分組"
+        changed = True
+    elif wanted and item.group.name.casefold() != wanted.casefold():
+        place = f"；它已經在「{item.group.name}」分組，沒有移動"
     item.content_updated_at = max(item.content_updated_at, when)
     if changed:
         item.revision += 1
     item.save()
     services.touched(item.document_id)
-    text = f"已更新「{item.title}」，沒有多存一個"
+    text = f"已更新「{item.title}」，沒有多存一個{place}"
     if taken_over:
         text += "；之後由這個連線更新"
     if kept:

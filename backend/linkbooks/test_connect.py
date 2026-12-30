@@ -27,8 +27,8 @@ from backups.fingerprint import fingerprint
 from documents.models import Document, SiteSettings
 from users.models import AuditLog, User
 
-from . import connections, mcp
-from .models import LinkConnection, LinkItem, LinkSettings
+from . import connections, mcp, registering
+from .models import LinkConnection, LinkGroup, LinkItem, LinkSettings
 from .tests import JSON, BookFixture, routes
 
 CALLBACK = "http://localhost:47123/callback"
@@ -468,11 +468,33 @@ class RegisterTests(ConnectFixture, TestCase):
         self.add(url="https://example.test/g", group="報告")
         self.assertIn("找不到這本連結本", self.register(self.tokens, wrong=True, book="工具連結"))
         self.assertIn("找不到這本連結本", self.register(self.tokens, wrong=True, book=self.second))
-        self.assertIn("沒有「新的」這個分組", self.register(self.tokens, group="新的"))
         self.register(self.tokens, "https://example.test/h", group="報告", book=self.book)
         self.assertEqual(LinkItem.objects.get(url="https://example.test/h").group.name, "報告")
         self.assertEqual(self.groups(), ["報告"])
         self.assertEqual(json.loads(self.tool(self.tokens, "list_books"))["books"][0]["groups"], ["報告"])
+
+    def test_makes_a_group_that_is_not_there(self):
+        self.assertEqual(self.register(self.tokens, group=" 新的  Group "), "已存進「規格連結」：報告（新增了「新的 Group」分組）")
+        self.assertEqual(self.register(self.tokens, "https://example.test/h", group="新的 GROUP"), "已存進「規格連結」：報告")
+        self.assertEqual(self.groups(), ["新的 Group"])
+        # Refused: no group is left behind.
+        self.register(self.tokens, "https://example.test/i", title=" ", wrong=True, group="留下的")
+        self.assertFalse(LinkGroup.objects.filter(name="留下的").exists())
+
+    def test_a_group_made_for_a_link_somebody_else_just_added_goes_too(self):
+        with patch.object(registering.services, "saved", side_effect=registering.services.DuplicateLink(None)):
+            self.assertIn("同時有別的變動", self.register(self.tokens, wrong=True, group="留下的"))
+        self.assertFalse(LinkGroup.objects.exists())
+
+    def test_only_a_link_in_no_group_is_put_in_one(self):
+        self.register(self.tokens)
+        self.assertIn("；新增了「甲」分組並放進去", self.register(self.tokens, group="甲"))
+        self.assertEqual(LinkItem.objects.get().revision, 1)
+        self.assertIn("；它已經在「甲」分組，沒有移動", self.register(self.tokens, group="乙"))
+        self.assertEqual(self.register(self.tokens, group="甲"), "已更新「報告」，沒有多存一個")
+        self.register(self.tokens, "https://example.test/h")
+        self.assertIn("；放進「甲」分組", self.register(self.tokens, "https://example.test/h", group="甲"))
+        self.assertEqual((self.groups(), LinkGroup.objects.count()), (["甲"], 1))
 
     def test_refuses_bad_input(self):
         for arguments in ({"url": "javascript:alert(1)"}, {"title": " "}, {"title": "a" * 241}, {"url": "http://user:pw@example.test/"}):
