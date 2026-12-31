@@ -1,19 +1,22 @@
 // Saving goes on here after the window under the icon is closed. There is one article at a time, `job`, kept in
-// storage.session: Chrome may stop this script at any moment, and it then carries on from what is written there.
+// storage.session with the `site` it goes to: Chrome may stop this script at any moment, and it then carries on from what is written there.
 //   state: saving → done, or one that waits for the person: lost (pictures), already (clipped before), signin, failed
-import { call, connect, disconnect, load, originOf, Problem } from './hub.js'
+import { call, choose, connect, disconnect, named, originOf, Problem, sites } from './hub.js'
 import { fetchPicture, fit } from './pictures.js'
 
 const WAKE = 'carry-on'
 // Web pages cannot read this storage anyway; where Chrome has the setting, scripts put into a page cannot either.
 void chrome.storage.local.setAccessLevel?.({accessLevel: 'TRUSTED_CONTEXTS'})
 
-/** The words over the icon: the site's own name once this browser is connected to it. */
+/** The words over the icon: the name of the site articles go to, once there is one. */
 async function label() {
-  const {hub, name} = await chrome.storage.local.get(['hub', 'name'])
-  await chrome.action.setTitle({title: hub?.refresh && name ? `收藏到 ${name}` : chrome.runtime.getManifest().name})
+  const {sites: list, current} = await sites()
+  const site = list.find(one => one.origin === current)
+  await chrome.action.setTitle({title: site?.signedIn ? `收藏到 ${site.label}` : chrome.runtime.getManifest().name})
 }
-chrome.storage.local.onChanged.addListener(changes => { if (changes.hub || changes.name) void label() })
+chrome.storage.local.onChanged.addListener(changes => {
+  if (Object.keys(changes).some(key => /^(current$|site:|name:)/.test(key))) void label()
+})
 chrome.runtime.onStartup.addListener(label)
 void label()
 
@@ -57,7 +60,7 @@ async function sendPicture(index, mine) {
     const form = new FormData()
     form.append('file', blob, 'picture')
     try {
-      id = (await call('POST', `drafts/${job.draft}/images/`, form)).id
+      id = (await call(job.site, 'POST', `drafts/${job.draft}/images/`, form)).id
     } catch (problem) {
       if (problem.status !== 400 && problem.status !== 413) throw problem  // only this picture was refused
       console.warn('Picture refused:', job?.images[index], problem.message)
@@ -69,7 +72,7 @@ async function sendPicture(index, mine) {
 
 async function save(mine) {
   if (!job.draft) {
-    const {id} = await call('POST', 'drafts/', {})
+    const {id} = await call(job.site, 'POST', 'drafts/', {})
     if (job?.id !== mine) return
     await change({draft: id})
   }
@@ -80,7 +83,7 @@ async function save(mine) {
     if (job?.id !== mine) return
   }
   if (job.lost.length && !job.without) return change({state: 'lost'})
-  const document = await call('POST', `drafts/${job.draft}/finish/`, {
+  const document = await call(job.site, 'POST', `drafts/${job.draft}/finish/`, {
     url: job.url, title: job.title, markdown: finished(job.markdown, job.images, job.done), category: job.category, tags: job.tags,
     author: job.author, published_on: job.published || null, again: job.again})
   if (job?.id === mine) await change({state: 'done', document, markdown: '', drawn: {}})
@@ -110,7 +113,7 @@ async function run() {
 async function drop() {
   const old = job
   await change(null)
-  if (old?.draft && old.state !== 'done') await call('DELETE', `drafts/${old.draft}/`).catch(() => {})
+  if (old?.draft && old.state !== 'done') await call(old.site, 'DELETE', `drafts/${old.draft}/`).catch(() => {})
 }
 
 // ---- What the window asks for --------------------------------------------------------------------------------------
@@ -118,20 +121,17 @@ const ACTIONS = {
   async connect({typed}) {
     const origin = originOf(typed)
     await connect(origin)
-    await chrome.storage.local.remove('name')  // it may be another site
-    if (job?.state === 'signin') await ACTIONS.retry({})
+    if (job?.state === 'signin' && job.site === origin) await ACTIONS.retry({})
   },
-  disconnect,
-  async hub() {
-    const {origin, refresh} = await load() ?? {}
-    return {origin, signedIn: Boolean(refresh), name: (await chrome.storage.local.get('name')).name}
-  },
-  async options() {
-    const options = await call('GET', 'options/')
-    if (options.site_name) await chrome.storage.local.set({name: options.site_name})
+  disconnect: ({site}) => disconnect(site),
+  sites,
+  choose: ({site}) => choose(site),
+  async options({site}) {
+    const options = await call(site, 'GET', 'options/')
+    if (options.site_name) await named(site, options.site_name)
     return options
   },
-  check: ({url}) => call('POST', 'check/', {url}),
+  check: ({site, url}) => call(site, 'POST', 'check/', {url}),
   async save({article}) {
     if (job?.state === 'saving') throw new Problem('refused', '上一篇還在收藏，請等它完成。')
     if (job) await drop()

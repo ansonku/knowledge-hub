@@ -1,5 +1,8 @@
-// The KM site: signing in and calling its API. Only the background uses this, so that two windows never spend the same
-// refresh token (each works once).
+// The KM sites: signing in to them and calling their API. Only the background uses this, so that two windows never spend
+// the same refresh token (each works once).
+// storage.local has for each site `site:<origin>` (the tokens; none when it wants a new sign-in), `name:<origin>` and
+// `category:<origin>` (the last one used there), and `current`, the origin articles go to. Separate keys, so that
+// writing one never puts back an old copy of another.
 const CLIENT = 'chrome-clipper'
 const SCOPE = 'clip'
 
@@ -25,8 +28,39 @@ export function originOf(typed) {
   return url.origin
 }
 
-export const load = async () => (await chrome.storage.local.get('hub')).hub
-const keep = hub => chrome.storage.local.set({hub})
+const local = chrome.storage.local
+let moving
+/** Up to 0.2 there was one site, in `hub`, `name` and `category`. */
+const moveOld = () => moving ??= (async () => {
+  const {hub, name, category} = await local.get(['hub', 'name', 'category'])
+  if (!hub) return
+  await local.set(hub.refresh ? {[`site:${hub.origin}`]: hub, current: hub.origin, ...(name && {[`name:${hub.origin}`]: name}),
+    ...(category && {[`category:${hub.origin}`]: category})} : {typed: hub.origin})
+  await local.remove(['hub', 'name', 'category'])
+})().finally(() => { moving = undefined })
+
+async function load(origin) {
+  await moveOld()
+  return (await local.get(`site:${origin}`))[`site:${origin}`]
+}
+const keep = hub => local.set({[`site:${hub.origin}`]: hub})
+
+/** Every site, by name: {origin, signedIn, label}, and which one articles go to. Sites with one name also show their address. */
+export async function sites() {
+  await moveOld()
+  const all = await local.get(null)
+  const list = Object.keys(all).filter(key => key.startsWith('site:')).map(key => {
+    const {origin, refresh} = all[key], {host} = new URL(origin)
+    return {origin, signedIn: Boolean(refresh), host, name: all[`name:${origin}`] || host}
+  })
+  const shown = list.map(({origin, signedIn, host, name}) => ({origin, signedIn,
+    label: name !== host && list.some(one => one.origin !== origin && one.name === name) ? `${name}（${host}）` : name}))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-TW'))
+  return {sites: shown, current: (shown.find(one => one.origin === all.current) ?? shown[0])?.origin}
+}
+
+export const choose = origin => local.set({current: origin})
+export const named = (origin, name) => local.set({[`name:${origin}`]: name})
 
 const text = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const random = () => text(crypto.getRandomValues(new Uint8Array(32)))
@@ -50,6 +84,7 @@ async function store(origin, answer) {
 }
 
 export async function connect(origin) {
+  if ((await load(origin))?.refresh) return choose(origin)
   const verifier = random(), state = random(), back = chrome.identity.getRedirectURL()
   const challenge = text(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
   const query = new URLSearchParams({response_type: 'code', client_id: CLIENT, redirect_uri: back, scope: SCOPE, state,
@@ -67,21 +102,25 @@ export async function connect(origin) {
   const given = await tokens(origin, {grant_type: 'authorization_code', code: answer.get('code'), redirect_uri: back, code_verifier: verifier})
   if (!given.ok) throw new Problem('refused', '登入沒有成功，請再試一次。')
   await store(origin, given)
+  await choose(origin)
 }
 
-export async function disconnect() {
-  const hub = await load()
+/** Forget the site. It is told too, without waiting: it may be gone for good. */
+export async function disconnect(origin) {
+  await renewing.get(origin)?.catch(() => {})
+  const hub = await load(origin)
+  await local.remove(['site', 'name', 'category'].map(key => `${key}:${origin}`))
+  await local.set({typed: origin})
   if (hub?.refresh) {
-    await send(`${hub.origin}/identity/o/api/revoke`, {method: 'POST', body: new URLSearchParams({client_id: CLIENT, token: hub.refresh})}).catch(() => {})
+    void send(`${origin}/identity/o/api/revoke`, {method: 'POST', body: new URLSearchParams({client_id: CLIENT, token: hub.refresh})}).catch(() => {})
   }
-  if (hub) await keep({origin: hub.origin})
 }
 
-let renewing
-/** One at a time: the second would spend a refresh token that is gone. */
-function renew(used) {
-  renewing ??= (async () => {
-    const hub = await load()
+const renewing = new Map()
+/** One at a time for each site: the second would spend a refresh token that is gone. */
+function renew(origin, used) {
+  if (!renewing.has(origin)) renewing.set(origin, (async () => {
+    const hub = await load(origin)
     if (hub?.access && hub.access !== used) return
     if (!hub?.refresh) throw new Problem('signin', '需要重新登入。')
     const answer = await tokens(hub.origin, {grant_type: 'refresh_token', refresh_token: hub.refresh})
@@ -89,8 +128,8 @@ function renew(used) {
     if (answer.status !== 400) throw new Problem('network', 'KM 網站現在沒有正常回應，請稍後再試。')
     await keep({origin: hub.origin})
     throw new Problem('signin', '需要重新登入。')
-  })().finally(() => { renewing = undefined })
-  return renewing
+  })().finally(() => renewing.delete(origin)))
+  return renewing.get(origin)
 }
 
 function said(data) {
@@ -103,18 +142,19 @@ function said(data) {
 }
 
 /** body: a FormData, or anything else as JSON. */
-export async function call(method, path, body) {
-  let hub = await load()
+export async function call(origin, method, path, body) {
+  let hub = await load(origin)
   if (!hub?.refresh) throw new Problem('signin', '需要重新登入。')
-  if (hub.until < Date.now()) await renew(hub.access)
+  if (hub.until < Date.now()) await renew(origin, hub.access)
   for (let attempt = 0; ; attempt++) {
-    hub = await load()
+    hub = await load(origin)
+    if (!hub?.refresh) throw new Problem('signin', '需要重新登入。')
     const form = body instanceof FormData
     const answer = await send(`${hub.origin}/api/clipper/${path}`, {
       method, body: form ? body : body && JSON.stringify(body),
       headers: {Authorization: `Bearer ${hub.access}`, ...(body && !form && {'Content-Type': 'application/json'})}})
     if (answer.status === 401 && !attempt) {
-      await renew(hub.access)
+      await renew(origin, hub.access)
       continue
     }
     if (answer.status === 401) throw new Problem('signin', '需要重新登入。')

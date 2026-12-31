@@ -6,13 +6,14 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header><b id="heading">Knowledge Hub 網頁剪藏</b><span id="who" class="note" hidden></span></header>
+  <header><b id="heading">Knowledge Hub 網頁剪藏</b>
+    <span id="where" hidden><label for="hub">收藏到</label><select id="hub"></select></span><span id="who" class="note" hidden></span></header>
   <form id="connect" class="box" hidden>
     <p id="connect-why" class="alert" role="alert" hidden></p>
     <label for="site">你的 KM 網址</label>
     <input id="site" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://">
     <p class="note">Chrome 會問是否允許讀取網站資料。這是下載文章圖片需要的；只有你按圖示時才會讀那一頁。</p>
-    <button class="main">登入並連接</button>
+    <div class="acts"><button class="main">登入並連接</button><button type="button" id="back" hidden>取消</button></div>
   </form>
   <section id="job" class="box" aria-live="polite" hidden>
     <b id="job-title"></b>

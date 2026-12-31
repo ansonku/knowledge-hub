@@ -9,7 +9,12 @@ body { display: flex; flex-direction: column; width: 440px; max-height: 600px; m
 header, footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px }
 header { border-bottom: 1px solid var(--line) }
 header b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-#who { flex: none; max-width: 50% }
+#who { display: flex; flex: none; align-items: center; max-width: 40% }
+#who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#who button { flex: none }
+#where { display: flex; flex: 1; align-items: center; gap: 8px }
+#where label { flex: none }
+#where select { flex: 1; min-height: 32px; padding: 2px 8px; font-weight: 600 }
 footer { border-top: 1px solid var(--line) }
 main, .box { display: grid; flex: none; gap: 10px; padding: 12px 16px }
 p { margin: 0 }
