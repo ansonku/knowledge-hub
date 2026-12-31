@@ -2,7 +2,7 @@
 
 這份文件列出後端目前提供的所有 HTTP 端點，以及後端會呼叫的內部與外部服務。內容依程式碼整理（main `3cd2b0d`，2026-12-29）；文件和程式碼不一致時，以程式碼為準。
 
-這些 API 只供本站前端使用，沒有版本號，也不保證對外相容。唯一給外部程式使用的介面是[連結本的 MCP 端點](#12-ai-工具連線oauth-與-mcp)。
+這些 API 只供本站前端使用，沒有版本號，也不保證對外相容。給外部程式使用的介面只有[連結本的 MCP 端點](#12-ai-工具連線oauth-與-mcp)和[網頁剪藏](#網頁剪藏)。
 
 互動式參考頁在 `docs/docs/api/index.html`，用瀏覽器開啟即可；資料來源是同一個資料夾的 `openapi.yaml`（OpenAPI 3.1），修改後執行 `python3 docs/docs/api/build.py` 更新。
 
@@ -661,6 +661,29 @@
 - `check` 的 `state`：`new`、`invalid`、`repeated`、`active`、`trashed`、`removed`、`previous`。
 - `change` 的內容是 `{"items": [{"id", "group", "status", "document"}], "order": [分組名稱]}`，全部成功或全部不變。
 - 一本最多 500 個連結。連線的 `state` 為 `active`、`expired`、`signed_out`，每人最多 10 個。
+
+### 網頁剪藏
+
+原始碼：`clipper/`，擴充功能在 `extension/`。設計見 [WEB_CLIPPER_PLAN.md](WEB_CLIPPER_PLAN.md)。
+
+前六個端點只接受擴充功能的憑證（`Authorization: Bearer`，scope `clip`），不接受網站的登入；這個憑證也不能用在其他 API。登入流程與下一節相同，差別是登入頁為 `/identity/clip/authorize`、`client_id` 為 `chrome-clipper`。
+
+| 方法與路徑 | 用途 |
+| --- | --- |
+| `GET /api/clipper/options/` | 集合、標籤、上限與 `min_version` |
+| `POST /api/clipper/check/` | 這個網址是否收藏過 `{"url"}` |
+| `POST /api/clipper/drafts/` | 開始一次收藏（201） |
+| `POST /api/clipper/drafts/<id>/images/` | 上傳一張圖片（欄位 `file`），回傳 `id`（201） |
+| `POST /api/clipper/drafts/<id>/finish/` | 建立文件（201）；重送回 200 |
+| `DELETE /api/clipper/drafts/<id>/` | 取消（204） |
+| `GET /api/clipper/connections/` | 自己的連線 |
+| `DELETE /api/clipper/connections/<id>/` | 刪除連線 |
+| `POST /api/clipper/connections/<id>/stop/` | 停用連線 |
+| `GET`、`PUT /api/admin/clipper/` | 功能開關 `{"enabled"}` |
+
+- `finish` 的 `url`、`title`、`markdown` 必填，`category`、`tags`、`author`、`published_on`、`again` 選填。內文用 `clip-image:<圖片 id>` 標出圖片位置。
+- 網址收藏過時回 409，附上 `clipped`（原本那篇），沒有存第二份；送 `again: true` 才會再存一份。
+- 收藏的文章在 `GET /api/documents/<id>/` 多了 `clipped`：`url`、`site`、`author`、`published_on`、`clipped_at`。其他文件為 `null`。這些文章不能發布。
 
 ## 12. AI 工具連線（OAuth 與 MCP）
 

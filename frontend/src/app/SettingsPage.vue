@@ -10,6 +10,7 @@ import { useSession, type Account } from '../stores/session'
 import { useTheme, type ThemeMode } from '../stores/theme'
 import UiIcon from './components/UiIcon.vue'
 import ConnectionsCard from './linkbooks/ConnectionsCard.vue'
+import ClipperCard from './clipper/ClipperCard.vue'
 import { useSite } from '../stores/site'
 
 const site = useSite()
@@ -141,6 +142,7 @@ onMounted(() => {
     </section>
 
     <ConnectionsCard v-if="linkBooks.canCreate" />
+    <ClipperCard v-if="session.isAdmin" />
 
     <section class="card" aria-labelledby="session-title">
       <div class="card-head">

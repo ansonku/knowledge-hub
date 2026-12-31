@@ -1,12 +1,14 @@
 """The web clipper from end to end: the real extension in Chromium signs in to the site, saves articles with their
 pictures, and meets what can go wrong. The articles are the made-up pages of tests/clipper."""
 import http.server
+import io
 import json
 import re
 import shutil
 import struct
 import tempfile
 import threading
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -168,6 +170,12 @@ def main():
         pg.goto(f"{BASE}/app/docs/{pk}/")
         check("the picture shows", lambda: pg.evaluate("[...document.querySelectorAll('img')].some(image => image.src.includes('/api/images/') && image.naturalWidth === 60)"))
         pg.screenshot(path=str(out / "clipper-document.png"))
+        source = pg.locator(".source")
+        check("its page says where it came from", lambda: all(part in source.inner_text() for part in ("blog.example.com", "作者：海邊的人", "2022/7/5 發布", "收藏"))
+              and source.locator("a").get_attribute("href") == lamp)
+        pg.get_by_role("tab", name="發布").click()
+        check("the publish tab says no", lambda: pg.get_by_text("從網路收藏的文章，不能公開").is_visible())
+        pg.screenshot(path=str(out / "clipper-publish.png"))
         refused = c.request.post(f"{BASE}/api/documents/{pk}/publication/", data={"version": saved["current_version"]["id"], "title": saved["title"]}, headers=headers)
         check("it cannot be published", refused.status == 400 and "不能公開" in refused.text(), refused.text())
 
@@ -235,6 +243,43 @@ def main():
         check("asks to connect again", lambda: window.is_visible("#connect") and window.input_value("#site") == BASE)
         check("the site knows", lambda: c.request.get(f"{BASE}/api/clipper/connections/").json()["connections"][0]["state"] == "signed_out")
         reader.context.close()
+
+        # The site's own pages.
+        pg.goto(f"{BASE}/app/settings/")
+        card = pg.locator("#clipper")
+        check("個人設定 lists it", lambda: "收藏了 6 篇" in card.inner_text() and "已登出" in card.inner_text())
+        card.screenshot(path=str(out / "clipper-card.png"))
+        card.get_by_role("button", name="下載與安裝").click()
+        check("how to install", lambda: BASE in pg.locator(".p-dialog").inner_text())
+        pg.locator(".p-dialog").get_by_role("button", name="知道了").click()
+        card.get_by_role("button", name="刪除：筆電").click()
+        pg.get_by_role("button", name="刪除這個連線").click()
+        check("deleted", lambda: "還沒有連線" in card.inner_text() and len(titled("燈塔的一天")) == 2)
+        pg.goto(f"{BASE}/app/admin/site/#clipper")
+        switch = pg.locator("#clipper")
+        check("網站設定 has the switch, on", lambda: "開啟" in switch.locator(".notice-state").inner_text())
+        switch.scroll_into_view_if_needed()
+        switch.screenshot(path=str(out / "clipper-switch.png"))
+        packed = c.request.get(BASE + switch.locator("a[download]").get_attribute("href"))
+        files = zipfile.ZipFile(io.BytesIO(packed.body())) if packed.ok else None
+        check("the download is this extension", files and files.read("knowledge-hub-clipper/manifest.json") == Path("/extension/manifest.json").read_bytes()
+              and "knowledge-hub-clipper/vendor/Readability.js" in files.namelist(), str(packed.status))
+        switch.locator("input[type=checkbox]").click()
+        check("switched off", lambda: "關閉" in switch.locator(".notice-state").inner_text()
+              and c.request.get(f"{BASE}/api/admin/clipper/").json() == {"enabled": False})
+        pg.goto(f"{BASE}/app/settings/")
+        check("then 個人設定 has no card", lambda: pg.locator("h1").count() and pg.locator("#clipper").count() == 0)
+        pg.goto(f"{BASE}/app/admin/audit/")
+        check("the audit log reads well", lambda: "使用網頁剪藏：開 → 關" in pg.inner_text("main") and "刪除網頁剪藏連線" in pg.inner_text("main")
+              and "clip_" not in pg.inner_text("main"))
+        c.request.put(f"{BASE}/api/admin/clipper/", data={"enabled": True}, headers=headers)
+        pg.set_viewport_size({"width": 390, "height": 800})
+        for name, address in (("document", f"docs/{pk}/"), ("settings", "settings/"), ("site", "admin/site/#clipper")):
+            pg.goto(f"{BASE}/app/{address}")
+            pg.locator(".source" if name == "document" else "#clipper").wait_for()
+            pg.locator(".source" if name == "document" else "#clipper").scroll_into_view_if_needed()
+            check(f"phone: {name} fits", lambda: pg.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+            pg.screenshot(path=str(out / f"clipper-phone-{name}.png"))
         finish(expected=("status of 400",))
 
 

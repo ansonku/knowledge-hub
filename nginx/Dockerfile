@@ -4,6 +4,9 @@ COPY frontend/package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY frontend/ .
 RUN npm run build
+# The web clipper for Chrome, offered in 網站設定 and 個人設定.
+COPY extension/ /clipper/knowledge-hub-clipper/
+RUN apk add --no-cache zip && mkdir dist/downloads && cd /clipper && zip -qr /app/dist/downloads/knowledge-hub-clipper.zip knowledge-hub-clipper
 
 FROM nginx:stable-alpine
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf

@@ -69,7 +69,7 @@ def watch(page, who, ignore=()):
     """Record this page's console errors, except those containing one of `ignore`, and screenshot it on failures."""
     pages.append(page)
     page.on("console", lambda message: message.type == "error"
-            and not any(text in message.text for text in ignore) and errors.append(f"{who}: {message.text}"))
+            and not any(text in message.text for text in ignore) and errors.append(f"{who}: {message.text} {message.location.get('url', '')}"))
     page.on("pageerror", lambda error: errors.append(f"{who}: {error}"))
     return page
 
