@@ -24,8 +24,10 @@ export async function fetchPicture(address, page) {
   const blob = await response.blob()
   if (blob.size > LIMIT || !blob.size) throw new Error('bad size')
   // Decoding is the proof that it is a picture; servers often name the type wrongly.
-  if (blob.type.startsWith('image/svg')) return blob
-  (await createImageBitmap(blob)).close()
+  if (!blob.type.startsWith('image/svg')) {
+    const bitmap = await createImageBitmap(blob)
+    bitmap.close()
+  }
   return blob
 }
 
@@ -43,4 +45,19 @@ export async function fetchAll(addresses, page, done) {
       done(address, blob)
     }
   }))
+}
+
+const READY = [[0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0x47, 0x49, 0x46, 0x38], [0x52, 0x49, 0x46, 0x46]]  // PNG, JPEG, GIF, WebP
+const WIDEST = 2560
+
+/** The picture as KM takes it: other kinds (AVIF) and files over its limit are drawn again as WebP. */
+export async function fit(blob, limit) {
+  const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer())
+  if (blob.size <= limit && READY.some(bytes => bytes.every((byte, index) => head[index] === byte))) return blob
+  const bitmap = await createImageBitmap(blob)
+  const scale = Math.min(1, WIDEST / bitmap.width, WIDEST * 4 / bitmap.height)
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)))
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return canvas.convertToBlob({type: 'image/webp', quality: 0.9})
 }

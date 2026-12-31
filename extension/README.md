@@ -1,14 +1,15 @@
 # 網頁剪藏（Chrome 擴充功能）
 
-按一下圖示，擷取目前這一頁的文章和圖片，去掉廣告。計畫見 [WEB_CLIPPER_PLAN.md](../docs/docs/WEB_CLIPPER_PLAN.md)。
-**目前只有預覽，還不會存進 KM。**
+按一下圖示，把目前這一頁的文章和圖片收藏到 KM，去掉廣告。計畫見 [WEB_CLIPPER_PLAN.md](../docs/docs/WEB_CLIPPER_PLAN.md)。
+KM 要先由管理員打開網頁剪藏；目前只有管理員能連接。
 
 ## 安裝
 
 1. 在 Chrome 打開 `chrome://extensions`，開啟右上角的「開發人員模式」。
 2. 按「載入未封裝項目」，選這個資料夾（`extension/`）。
 3. 按工具列的拼圖圖示，把「Knowledge Hub 網頁剪藏」釘選起來。
-4. 打開一篇文章，按圖示。第一次按「允許下載圖片」，再按 Chrome 視窗裡的「允許」。
+4. 打開一篇文章，按圖示。第一次填 KM 網址，按「登入並連接」，再按 Chrome 視窗裡的「允許」，然後在 KM 的頁面登入。
+   Chrome 的視窗跳出來時，小視窗可能會自己關掉，完成後再按一次圖示就好。
 
 程式更新後，在 `chrome://extensions` 按這個擴充功能的重新載入圖示，再重新整理文章頁面。
 
@@ -16,6 +17,8 @@
 
 | 檔案 | 用途 |
 |---|---|
+| `hub.js` | 登入 KM、呼叫 API |
+| `background.js` | 在背景存圖片和文章，小視窗關掉也會繼續 |
 | `capture.js` | 在網頁裡擷取正文，轉成 Markdown |
 | `sites.js` | 個別網站的規則 |
 | `pictures.js` | 下載圖片，不送來源網址和 Cookie |

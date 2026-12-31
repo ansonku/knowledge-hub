@@ -14,6 +14,8 @@ from playwright.sync_api import sync_playwright
 
 EXTENSION, HERE, OUT = Path("/extension"), Path(__file__).parent, Path(sys.argv[1])
 asked = []
+# Enough of a KM site for the window to show what it found; tests/ui/clipper.py saves to a real one.
+OPTIONS = {"connection": {"name": "筆電"}, "min_version": "0.2.0", "categories": [], "tags": [], "max_images": 100, "image_bytes": 10**7}
 
 
 def png(width=60, height=30):
@@ -27,6 +29,8 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers["Host"]
         asked.append((host, self.path, self.headers.get("Referer"), self.headers.get("Cookie")))
+        if self.path == "/api/clipper/options/":
+            return self.answer(200, "application/json", json.dumps(OPTIONS).encode())
         page = HERE / "pages" / f"{self.path.strip('/')}.html"
         if self.path.endswith(".png") and not (self.path.startswith("/guarded/") and self.headers.get("Referer")):
             self.answer(200, "image/png", png())
@@ -34,6 +38,10 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.answer(200, "text/html; charset=utf-8", page.read_bytes())
         else:
             self.answer(403 if "guarded" in self.path else 404, "text/html", b"no")
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.answer(200, "application/json", b'{"clipped": null}')
 
     def answer(self, status, kind, body):
         self.send_response(status)
@@ -69,6 +77,9 @@ class Browser:
         listing = self.context.new_page()
         listing.goto("chrome://extensions")
         self.id = listing.evaluate("async () => (await chrome.management.getAll()).map(one => one.id)")[0]
+        listing.goto(f"chrome-extension://{self.id}/popup.html")
+        listing.evaluate("hub => chrome.storage.local.set({hub})", {
+            "origin": "http://bread.example.com", "access": "a", "refresh": "r", "until": 9e12})
         listing.close()
 
     def open(self, host, name, before=None):
@@ -78,6 +89,7 @@ class Browser:
         if before:
             page.evaluate(before)
         window = self.context.new_page()
+        window.on("pageerror", lambda error: print("  error in the window:", error))
         window.set_viewport_size({"width": 440, "height": 600})
         window.goto(f"chrome-extension://{self.id}/popup.html")
         tab = window.evaluate("async address => (await chrome.tabs.query({})).find(tab => tab.url === address)?.id ?? null", page.url)
@@ -87,8 +99,11 @@ class Browser:
         return window
 
     def clip(self, mode="article"):
-        return self.window.evaluate("""async ([tabId, mode]) => (await chrome.scripting.executeScript(
+        clip = self.window.evaluate("""async ([tabId, mode]) => (await chrome.scripting.executeScript(
             {target: {tabId}, func: wanted => globalThis.kmCapture(wanted), args: [mode]}))[0].result""", [self.tab, mode])
+        for index, address in enumerate(clip.get("images", [])):
+            clip["markdown"] = clip["markdown"].replace(f"(km-image:{index})", f"({address})")
+        return clip
 
 
 def until(window, condition):
@@ -162,7 +177,7 @@ def selection(browser):
 def nothing(browser):
     window = browser.open("bread.example.com", "home")
     has(window.inner_text("#message"), "找不到完整的文章")
-    assert window.is_disabled("#selection") and window.is_hidden("#actions")
+    assert window.is_disabled("#selection") and window.is_hidden("#actions") and window.is_hidden("#preview")
     window = browser.open("bread.example.com", "bold", "document.body.dataset.before = document.body.innerHTML")
     browser.clip()
     assert browser.page.evaluate("(() => { const was = document.body.dataset.before; return was === document.body.innerHTML })()"), "the page changed"

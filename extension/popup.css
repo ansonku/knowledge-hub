@@ -9,10 +9,10 @@ body { display: flex; flex-direction: column; width: 440px; max-height: 600px; m
 header, footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px }
 header { border-bottom: 1px solid var(--line) }
 footer { border-top: 1px solid var(--line) }
-main { display: grid; flex: none; gap: 10px; padding: 12px 16px }
+main, .box { display: grid; flex: none; gap: 10px; padding: 12px 16px }
 p { margin: 0 }
 .note { color: var(--muted); font-size: 13px }
-button, input { font: inherit; color: inherit }
+button, input, select { font: inherit; color: inherit }
 button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-weight: 600; cursor: pointer }
 button.main { border-color: var(--accent); background: var(--accent); color: var(--on) }
 button:disabled { opacity: .5; cursor: default }
@@ -24,8 +24,20 @@ button:disabled { opacity: .5; cursor: default }
 .ask { display: grid; gap: 8px; background: var(--fill); color: var(--ink) }
 #result { display: grid; gap: 4px }
 label { font-size: 14px; font-weight: 600 }
-input { width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card) }
-#preview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--subtle); font-size: 14px; overflow-wrap: anywhere }
+input, select { width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card) }
+select { text-overflow: ellipsis }
+.box { padding: 16px }
+footer button { flex: 1; min-height: 40px }
+progress { width: 100%; height: 8px; accent-color: var(--accent) }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.acts button { flex: 1 }
+.acts span { flex: 1 }
+.acts a { color: inherit; font-weight: 600 }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chips button { min-height: 28px; padding: 0 10px; border: 0; border-radius: 99px; background: var(--fill); font-size: 13px }
+header button { min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-size: 13px }
+#preview { flex: 1 1 auto; min-height: 100px; overflow: auto; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--subtle); font-size: 14px; overflow-wrap: anywhere }
 #preview > :first-child { margin-top: 0 }
 #preview h1, #preview h2 { font-size: 18px }
 #preview h3, #preview h4, #preview h5, #preview h6 { font-size: 15px }

@@ -128,6 +128,10 @@ globalThis.kmCapture = (() => {
       if (href && link.textContent.trim() + (link.querySelector('img') ? 'x' : '')) link.setAttribute('href', href)
       else link.replaceWith(...link.childNodes)
     }
+    for (const image of root.querySelectorAll('img')) {
+      image.alt = words(image.alt.replace(/[[\]]/g, ' ')).slice(0, 200)
+      image.removeAttribute('title')
+    }
     for (const rule of globalThis.kmSites) if (rule.host.test(location.hostname)) rule.clean(root)
   }
 
@@ -175,14 +179,17 @@ globalThis.kmCapture = (() => {
     const title = titleOf(article?.title)
     tidy(root, title)
     const byline = words(article?.byline)
+    // Pictures are numbered in the text: they get their final addresses only once KM has them.
+    const images = [...new Set([...root.querySelectorAll('img')].map(image => image.src))]
+    const characters = words(root.textContent).replace(/\s/g, '').length
+    for (const image of root.querySelectorAll('img')) image.setAttribute('src', `km-image:${images.indexOf(image.src)}`)
     const markdown = markdownOf(root)
     return {
       ...base, title, markdown,
       // "Name 发表于 2022/07/05 00:02:50"
       author: words(byline.replace(/(发表于|發表於|发布于|發布於)?\s*\d{4}[-/.年]\d.*$/, '').replace(/^(by|作者)\s*[:：]?\s+/i, '')).slice(0, 100),
       published: dayIn(article?.publishedTime) || dayIn(byline) || dayIn(document.querySelector('time[datetime]')?.getAttribute('datetime')),
-      characters: words(root.textContent).replace(/\s/g, '').length,
-      images: [...new Set([...root.querySelectorAll('img')].map(image => image.src))],
+      characters, images,
     }
   }
 })()

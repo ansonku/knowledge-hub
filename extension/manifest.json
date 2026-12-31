@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Knowledge Hub 網頁剪藏",
-  "description": "按一下，擷取文章的內文和圖片，去掉廣告。",
-  "version": "0.1.0",
+  "description": "按一下，把文章的內文和圖片收藏到 Knowledge Hub，去掉廣告。",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzS4UybYNaN5Xo6itRSgQtFIuzkoxJ8Lr8TmKUWMFeUplwJm/FIEPB+EK/SziWiG542vEO9lWPuYKKPAKM/sSQkfWL1DMxUM3oJHBld5MmAJIl3+/JQf2Akaa8fch+kUZrUjj+eBw4Y4/PBhQ4BV2835Xiamkrfo+GY3k597pwG3TOynfKm0RwgtsnpGHpHJqDr1Fl9cUplROATagSZMatiGD6jOdFmlCwOgFkiyjQS82kYegk9XoUD9ta8h/nvlNcM36bu7VDJRYnC4c0Qx77QV9cBQNQQTIvaegYlVUa4iCQJTfFBNjoeOvFrjglBuk7RdAJHueRR+zcamA5WtrEQIDAQAB",
   "action": {"default_title": "收藏到 Knowledge Hub", "default_popup": "popup.html"},
   "icons": {"16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png"},
-  "permissions": ["activeTab", "scripting"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "permissions": ["activeTab", "alarms", "identity", "scripting", "storage"],
   "optional_host_permissions": ["https://*/*", "http://*/*"]
 }
