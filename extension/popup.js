@@ -20,6 +20,11 @@ let origin = ''
 const pageOf = id => `${origin}/app/docs/${id}/`
 const day = value => new Date(value).toLocaleDateString('zh-TW')
 
+/** Over everything: the site's own name, or the extension's until a site is connected. */
+function head(name) {
+  $('heading').textContent = document.title = $('heading').title = name ? `收藏到 ${name}` : chrome.runtime.getManifest().name
+}
+
 let round = 0
 function show(view) {
   for (const id of ['connect', 'job', 'clip']) $(id).hidden = id !== view
@@ -30,6 +35,7 @@ function show(view) {
 
 // ---- Connecting ----------------------------------------------------------------------------------------------------
 function showConnect(why = '') {
+  head()
   $('who').hidden = true
   $('connect-why').textContent = why
   $('connect-why').hidden = !why
@@ -238,6 +244,7 @@ const older = (mine, least) => mine.localeCompare(least, 'en', {numeric: true}) 
 
 async function loadOptions() {
   options = await ask('options')
+  head(options.site_name)
   if (older(chrome.runtime.getManifest().version, options.min_version)) {
     say('這個擴充功能的版本太舊了，請到 KM 的個人設定下載新版。')
     return
@@ -333,6 +340,7 @@ chrome.storage.session.onChanged.addListener(changes => {
 async function start() {
   const hub = await ask('hub')
   origin = hub.origin ?? ''
+  head(hub.signedIn && hub.name)
   $('site').value = origin || (await chrome.storage.local.get('typed')).typed || ''
   const {job} = await chrome.storage.session.get('job')
   // A finished one has been told by the mark on the icon; it is only in the way on the next page.

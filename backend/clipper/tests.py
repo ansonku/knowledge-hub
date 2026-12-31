@@ -121,7 +121,10 @@ class SignInTests(ClipFixture, TestCase):
         self.assertEqual(tokens["scope"], "clip")
         row = ClipConnection.objects.get()
         self.assertAlmostEqual(row.expires_at, timezone.now() + timedelta(days=30), delta=timedelta(minutes=1))
-        self.assertEqual(self.call(tokens, "get", "options/").json()["connection"]["name"], "筆電")
+        options = self.call(tokens, "get", "options/").json()
+        self.assertEqual((options["connection"]["name"], options["site_name"]), ("筆電", "Knowledge Hub"))
+        SiteSettings.objects.update_or_create(pk=1, defaults={"name": "研發知識庫"})
+        self.assertEqual(self.call(tokens, "get", "options/").json()["site_name"], "研發知識庫")
         self.assertEqual(self.call(self.refresh(tokens).json(), "get", "options/").status_code, 200)
         self.assertEqual(AuditLog.objects.get(action="clip_connection_added").metadata, {"clip_connection": "筆電"})
 
