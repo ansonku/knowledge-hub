@@ -4,7 +4,7 @@ info:
   title: Knowledge Hub API
   version: 1.0.0
   description: |
-    Knowledge Hub 後端的 HTTP API：文件、版本、集合、公開站、備份、留言，以及選用的錯題本、連結本、人臉辨識與 Telegram 通知。
+    Knowledge Hub 後端的 HTTP API：文件、版本、集合、公開站、備份、留言，以及選用的錯題本、連結本、網頁剪藏、人臉辨識與 Telegram 通知。
 
     這些 API 供本站前端使用，沒有版本號，也不保證對外相容。唯一給外部程式使用的介面是 [MCP 端點](#mcp)。
 
@@ -218,6 +218,9 @@ tags:
 - name: 連結本
   description: 收藏與整理線上文件的網址。只限管理員，其他人一律收到 404。同一個網址全站只能存一次。
   x-slug: linkbooks
+- name: 網頁剪藏
+  description: Chrome 擴充功能把文章存進網站。擴充功能用自己的憑證（scope `clip`），登入頁是 `/identity/clip/authorize`；這個憑證不能用在其他 API。
+  x-slug: clipper
 - name: 人臉辨識
   description: 整理照片裡的人物。只限管理員，資料永不公開。影像分析由內部的 ai 服務執行。
   x-slug: faces
@@ -265,6 +268,7 @@ x-tagGroups:
   tags:
   - 錯題本
   - 連結本
+  - 網頁剪藏
   - 人臉辨識
   - Telegram 通知
 - name: AI 工具整合
@@ -1996,6 +2000,26 @@ paths:
                   comments_site_enabled:
                     type: boolean
                     description: 網站是否開啟留言
+                  clipped:
+                    type:
+                    - object
+                    - 'null'
+                    description: 用網頁剪藏收藏的文章從哪裡來；其他文件為 null
+                    properties:
+                      url:
+                        type: string
+                      site:
+                        type: string
+                      author:
+                        type: string
+                      published_on:
+                        type:
+                        - string
+                        - 'null'
+                        format: date
+                      clipped_at:
+                        type: string
+                        format: date-time
               example:
                 id: 3f2b8c1e-5a47-4d0b-9c36-7e1f0a2d4b58
                 title: NAS 部署指南
@@ -2040,6 +2064,7 @@ paths:
                 preview_available: false
                 html_run_site_enabled: false
                 comments_site_enabled: true
+                clipped: null
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -12505,6 +12530,774 @@ paths:
       security:
       - sessionCookie: []
         csrfToken: []
+  /api/clipper/options/:
+    get:
+      operationId: getClipOptions
+      tags:
+      - 網頁剪藏
+      summary: 取得收藏前需要的資料
+      x-permission: 擴充功能（剪藏憑證）
+      description: 集合、標籤和上限。`min_version` 是還能使用的最舊擴充功能版本。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connection:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      expires_at:
+                        type: string
+                        format: date-time
+                  min_version:
+                    type: string
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        parent:
+                          type:
+                          - string
+                          - 'null'
+                          format: uuid
+                  tags:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                  max_images:
+                    type: integer
+                  image_bytes:
+                    type: integer
+                  markdown_bytes:
+                    type: integer
+              example:
+                connection:
+                  name: 筆電
+                  expires_at: '2026-12-29T09:30:00+08:00'
+                min_version: 0.2.0
+                categories:
+                - id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                  name: 技術文章
+                  parent: null
+                tags: []
+                max_images: 100
+                image_bytes: 20971520
+                markdown_bytes: 10485760
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/check/:
+    post:
+      operationId: checkClip
+      tags:
+      - 網頁剪藏
+      summary: 查詢網址是否收藏過
+      x-permission: 擴充功能（剪藏憑證）
+      description: 用 POST，讓讀過的網址不會留在網站的紀錄檔。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+              required:
+              - url
+            example:
+              url: https://blog.example.com/lighthouse
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clipped:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      title:
+                        type: string
+                      clipped_at:
+                        type: string
+                        format: date-time
+                      category_name:
+                        type:
+                        - string
+                        - 'null'
+                    description: 同一個網址之前收藏的那篇；沒有則為 null
+              example:
+                clipped:
+                  id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                  title: 燈塔的一天
+                  clipped_at: '2026-12-29T09:30:00+08:00'
+                  category_name: 技術文章
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/drafts/:
+    post:
+      operationId: createClipDraft
+      tags:
+      - 網頁剪藏
+      summary: 開始一次收藏
+      x-permission: 擴充功能（剪藏憑證）
+      description: 先建立草稿，再逐張上傳圖片，最後呼叫 `finish/`。沒有完成的草稿 24 小時後清除。
+      responses:
+        '201':
+          description: 已建立
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+              example:
+                id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/drafts/{id}/:
+    delete:
+      operationId: cancelClipDraft
+      tags:
+      - 網頁剪藏
+      summary: 取消收藏
+      x-permission: 擴充功能（剪藏憑證）
+      description: 刪除草稿與已上傳的圖片。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 草稿的 id
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: 已取消
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/drafts/{id}/images/:
+    post:
+      operationId: addClipImage
+      tags:
+      - 網頁剪藏
+      summary: 上傳一張圖片
+      x-permission: 擴充功能（剪藏憑證）
+      description: 只收 PNG、JPEG、GIF、WebP，每篇最多 100 張。內文用 `clip-image:<回傳的 id>` 標出位置。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 草稿的 id
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '201':
+          description: 已上傳
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+              example:
+                id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/drafts/{id}/finish/:
+    post:
+      operationId: finishClip
+      tags:
+      - 網頁剪藏
+      summary: 建立文件
+      x-permission: 擴充功能（剪藏憑證）
+      description: 把草稿變成一份 Markdown 文件。重送不會產生兩份，第二次回 200。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 草稿的 id
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                title:
+                  type: string
+                  maxLength: 240
+                markdown:
+                  type: string
+                category:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                author:
+                  type: string
+                  maxLength: 100
+                published_on:
+                  type:
+                  - string
+                  - 'null'
+                  format: date
+                again:
+                  type: boolean
+                  description: 已經知道收藏過，仍要再存一份
+              required:
+              - url
+              - title
+              - markdown
+            example:
+              url: https://blog.example.com/lighthouse
+              title: 燈塔的一天
+              markdown: '守塔的人每天在日出之前起床。
+
+
+                ![燈](clip-image:a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031)'
+              category: null
+              tags: []
+              author: 海邊的人
+              published_on: '2022-07-05'
+              again: false
+      responses:
+        '200':
+          description: 這個草稿先前已經完成，內容相同
+        '201':
+          description: 已收藏
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                  category_name:
+                    type:
+                    - string
+                    - 'null'
+              example:
+                id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                title: 燈塔的一天
+                category_name: 技術文章
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: 沒有登入、已到期或已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 需要重新登入。
+        '403':
+          description: 網站關閉了網頁剪藏，或帳號需要雙因素驗證
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 網站的網頁剪藏目前是關閉的。
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '這個網址收藏過，沒有存第二份；要再存一份時送 `again: true`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                  clipped:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      title:
+                        type: string
+                      clipped_at:
+                        type: string
+                        format: date-time
+                      category_name:
+                        type:
+                        - string
+                        - 'null'
+                    description: 同一個網址之前收藏的那篇；沒有則為 null
+              example:
+                detail: 這個網址收藏過了。
+                clipped:
+                  id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                  title: 燈塔的一天
+                  clipped_at: '2026-12-29T09:30:00+08:00'
+                  category_name: 技術文章
+        '429':
+          description: 一小時內用了太多次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: 一小時內用了太多次，請晚點再試。
+      security:
+      - bearerAuth: []
+  /api/clipper/connections/:
+    get:
+      operationId: listClipConnections
+      tags:
+      - 網頁剪藏
+      summary: 列出網頁剪藏連線
+      x-permission: 管理員
+      description: 只列自己的連線。功能關閉時回 404。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  max:
+                    type: integer
+                  connections:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        tool:
+                          type: string
+                        state:
+                          type: string
+                          enum:
+                          - active
+                          - expired
+                          - signed_out
+                        articles:
+                          type: integer
+                          description: 收藏的篇數
+                        last_used_at:
+                          type:
+                          - string
+                          - 'null'
+                          format: date-time
+                        expires_at:
+                          type: string
+                          format: date-time
+                        created_at:
+                          type: string
+                          format: date-time
+              example:
+                max: 10
+                connections:
+                - id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                  name: 筆電
+                  tool: Chrome
+                  state: active
+                  articles: 6
+                  last_used_at: '2026-12-29T09:30:00+08:00'
+                  expires_at: '2026-12-29T09:30:00+08:00'
+                  created_at: '2026-12-29T09:30:00+08:00'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - sessionCookie: []
+  /api/clipper/connections/{id}/:
+    delete:
+      operationId: deleteClipConnection
+      tags:
+      - 網頁剪藏
+      summary: 刪除連線
+      x-permission: 管理員
+      description: 立即登出並從清單移除，已收藏的文章不變。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 連線的 id
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  max:
+                    type: integer
+                  connections:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        tool:
+                          type: string
+                        state:
+                          type: string
+                          enum:
+                          - active
+                          - expired
+                          - signed_out
+                        articles:
+                          type: integer
+                          description: 收藏的篇數
+                        last_used_at:
+                          type:
+                          - string
+                          - 'null'
+                          format: date-time
+                        expires_at:
+                          type: string
+                          format: date-time
+                        created_at:
+                          type: string
+                          format: date-time
+              example:
+                max: 10
+                connections: []
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /api/clipper/connections/{id}/stop/:
+    post:
+      operationId: stopClipConnection
+      tags:
+      - 網頁剪藏
+      summary: 停用連線
+      x-permission: 管理員
+      description: 立即登出，之後可以重新登入。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 連線的 id
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  max:
+                    type: integer
+                  connections:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        tool:
+                          type: string
+                        state:
+                          type: string
+                          enum:
+                          - active
+                          - expired
+                          - signed_out
+                        articles:
+                          type: integer
+                          description: 收藏的篇數
+                        last_used_at:
+                          type:
+                          - string
+                          - 'null'
+                          format: date-time
+                        expires_at:
+                          type: string
+                          format: date-time
+                        created_at:
+                          type: string
+                          format: date-time
+              example:
+                max: 10
+                connections:
+                - id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
+                  name: 筆電
+                  tool: Chrome
+                  state: active
+                  articles: 6
+                  last_used_at: '2026-12-29T09:30:00+08:00'
+                  expires_at: '2026-12-29T09:30:00+08:00'
+                  created_at: '2026-12-29T09:30:00+08:00'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /api/admin/clipper/:
+    get:
+      operationId: getClipperSettings
+      tags:
+      - 網頁剪藏
+      summary: 取得網頁剪藏開關
+      x-permission: 管理員
+      description: 預設關閉。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+              example:
+                enabled: true
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - sessionCookie: []
+    put:
+      operationId: updateClipperSettings
+      tags:
+      - 網頁剪藏
+      summary: 開關網頁剪藏
+      x-permission: 管理員
+      description: 關閉後不能再收藏，已收藏的文章不受影響。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+              required:
+              - enabled
+            example:
+              enabled: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+              example:
+                enabled: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - sessionCookie: []
+        csrfToken: []
   /api/admin/faces/:
     get:
       operationId: getFaces
@@ -15436,7 +16229,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: OAuth access token，只用於 MCP 端點
+      description: OAuth access token，只用於 MCP 端點與網頁剪藏
   responses:
     BadRequest:
       description: 輸入不正確。鍵是欄位名稱，整體錯誤放在 detail

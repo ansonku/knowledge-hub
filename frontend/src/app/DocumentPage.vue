@@ -60,6 +60,7 @@ const { file, historical, shownVersion, draft, dirty, loading, error, saving, sa
 const NotebookView = defineAsyncComponent(() => import('./mistakes/NotebookView.vue'))
 /** A mistake notebook keeps this page's frame, but has no editor, versions or publishing. */
 const notebook = computed(() => isNotebook(file.value))
+const ClipSource = defineAsyncComponent(() => import('./clipper/ClipSource.vue'))
 const BookView = defineAsyncComponent(() => import('./linkbooks/BookView.vue'))
 /** So does a link book. */
 const linkBook = computed(() => isLinkBook(file.value))
@@ -732,6 +733,7 @@ onBeforeUnmount(() => {
               </a>
               <span class="byline">{{ versionLine }}</span>
             </div>
+            <ClipSource v-if="file.clipped" :source="file.clipped" />
             <div v-if="canEdit" class="modes" role="group" aria-label="檢視模式">
               <button v-for="item in modes" :key="item.value" type="button" class="mode" :class="{ on: mode === item.value }"
                 :aria-pressed="mode === item.value" :disabled="saving || (uploadsRunning > 0 && item.value === 'read')"

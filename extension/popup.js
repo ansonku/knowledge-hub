@@ -1,0 +1,351 @@
+// The window under the icon: connect, look at what was found, save. The saving itself happens in background.js, which
+// this window only asks and watches.
+import MarkdownIt from './vendor/markdown-it.mjs'
+import { fetchAll } from './pictures.js'
+
+const ALL_SITES = {origins: ['https://*/*', 'http://*/*']}
+const SCRIPTS = ['vendor/Readability.js', 'vendor/turndown.js', 'vendor/turndown-plugin-gfm.js', 'sites.js', 'capture.js']
+const DRAWN_LIMIT = 3_000_000  // storage.session holds 10 MB in all
+const $ = id => document.getElementById(id)
+// The page's own HTML is never shown: only Markdown, drawn the way KM draws it.
+const parser = new MarkdownIt({html: false, linkify: false})
+
+async function ask(what, more = {}) {
+  const {value, problem} = await chrome.runtime.sendMessage({do: what, ...more})
+  if (problem) throw Object.assign(new Error(problem.message), problem)
+  return value
+}
+
+let origin = ''
+const pageOf = id => `${origin}/app/docs/${id}/`
+const day = value => new Date(value).toLocaleDateString('zh-TW')
+
+let round = 0
+function show(view) {
+  for (const id of ['connect', 'job', 'clip']) $(id).hidden = id !== view
+  if (view === 'clip') return
+  round++  // whatever is still being read is for a view that is gone
+  for (const id of ['preview', 'actions']) $(id).hidden = true
+}
+
+// ---- Connecting ----------------------------------------------------------------------------------------------------
+function showConnect(why = '') {
+  $('who').hidden = true
+  $('connect-why').textContent = why
+  $('connect-why').hidden = !why
+  show('connect')
+}
+
+$('connect').addEventListener('submit', async event => {
+  event.preventDefault()
+  const typed = $('site').value
+  // Chrome's own questions may close this window; what was typed is there the next time.
+  void chrome.storage.local.set({typed})
+  const button = event.submitter ?? $('connect').querySelector('button')
+  button.disabled = true
+  try {
+    if (await chrome.permissions.request(ALL_SITES)) {
+      await ask('connect', {typed})
+      await start()
+    } else {
+      showConnect('沒有允許的話，就不能下載圖片和連接 KM。')
+    }
+  } catch (problem) {
+    showConnect(problem.message)
+  } finally {
+    button.disabled = false
+  }
+})
+
+// ---- The article ---------------------------------------------------------------------------------------------------
+let clip
+let options
+let tags = []
+let again = false
+let drawn = {}
+let pictures = Promise.resolve()
+
+function say(text) {
+  $('message').textContent = text
+  $('message').hidden = !text
+}
+
+function draw() {
+  const page = new DOMParser().parseFromString(parser.render(clip.markdown), 'text/html').body
+  // Pictures wait for their bytes: the preview must not fetch them itself, which would send different headers.
+  for (const image of page.querySelectorAll('img')) {
+    const index = /^km-image:(\d+)$/.exec(image.getAttribute('src'))?.[1]
+    const box = document.createElement('div')
+    box.className = 'lost'
+    box.dataset.address = clip.images[index] ?? ''
+    box.dataset.alt = image.alt
+    box.textContent = '圖片下載中…'
+    image.replaceWith(box)
+  }
+  for (const link of page.querySelectorAll('a')) {
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+  }
+  $('preview').replaceChildren(...page.childNodes)
+  $('preview').scrollTop = 0
+}
+
+/** SVG cannot be stored and only a window can draw it, so it becomes a PNG here. */
+async function drawVector(image, address) {
+  await image.decode()
+  const width = image.naturalWidth || 800, height = image.naturalHeight || 600
+  const scale = Math.min(2, 1600 / width, 3200 / height)
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+  const reader = new FileReader()
+  const read = new Promise((done, failed) => { reader.onload = done; reader.onerror = failed })
+  reader.readAsDataURL(await canvas.convertToBlob({type: 'image/png'}))
+  await read
+  const used = Object.values(drawn).reduce((sum, value) => sum + value.length, 0)
+  if (used + reader.result.length <= DRAWN_LIMIT) drawn[clip.images.indexOf(address)] = reader.result
+}
+
+async function drawPictures(mine) {
+  const total = clip.images.length
+  if (!total) {
+    $('pictures').textContent = '沒有圖片'
+    return
+  }
+  const allowed = await chrome.permissions.contains(ALL_SITES)
+  if (mine !== round) return
+  $('permission').hidden = allowed
+  const boxes = address => [...$('preview').querySelectorAll('.lost')].filter(box => box.dataset.address === address)
+  if (!allowed) {
+    $('pictures').textContent = `${total} 張圖，允許後才會下載`
+    for (const address of clip.images) for (const box of boxes(address)) box.textContent = '圖片還沒下載'
+    return
+  }
+  let got = 0, lost = 0
+  const tell = () => { $('pictures').textContent = got + lost < total ? `正在下載圖片，${total} 張中完成 ${got + lost} 張`
+    : lost ? `${total} 張圖，有 ${lost} 張下載不到` : `${total} 張圖都下載得到` }
+  tell()
+  const vectors = []
+  await fetchAll(clip.images, clip.url, (address, blob) => {
+    if (mine !== round) return
+    if (blob) got++
+    else lost++
+    const source = blob && URL.createObjectURL(blob)
+    if (blob?.type.startsWith('image/svg')) {
+      const image = new Image()
+      image.src = source
+      vectors.push(drawVector(image, address).catch(cause => console.warn('SVG not drawn:', address, String(cause))))
+    }
+    for (const box of boxes(address)) {
+      if (source) {
+        const image = new Image()
+        image.src = source
+        image.alt = box.dataset.alt
+        box.replaceWith(image)
+      } else {
+        box.textContent = `圖片下載不到：${address}`
+      }
+    }
+    tell()
+  })
+  await Promise.all(vectors)
+}
+
+async function pageTab() {
+  // The tests open this window as a page of its own and name the tab to read.
+  const named = new URLSearchParams(location.search).get('tab')
+  return named ? chrome.tabs.get(Number(named)) : (await chrome.tabs.query({active: true, currentWindow: true}))[0]
+}
+
+async function capture(mode) {
+  const mine = ++round
+  for (const id of ['article', 'selection']) $(id).setAttribute('aria-pressed', String(id === mode))
+  say('')
+  let found, readable = false
+  try {
+    const target = {tabId: (await pageTab()).id}
+    await chrome.scripting.executeScript({target, files: SCRIPTS})
+    readable = true
+    ;[{result: found}] = await chrome.scripting.executeScript({target, func: wanted => globalThis.kmCapture(wanted), args: [mode]})
+  } catch (cause) {
+    console.warn(cause)
+  }
+  if (mine !== round) return
+  const usable = Boolean(found && !found.empty)
+  for (const id of ['result', 'preview', 'actions']) $(id).hidden = !usable
+  $('permission').hidden = true
+  $('selection').disabled = !found?.canSelect
+  if (!usable) {
+    say(!found && readable ? '擷取這一頁時出錯了。可以重新整理網頁再試一次。'
+      : !found ? 'Chrome 不讓擴充功能讀這一頁，例如設定頁、商店或 PDF。'
+      : found.canSelect ? '這一頁找不到完整的文章，可以改用「只存選取的範圍」。'
+        : '這一頁找不到完整的文章。可以先在網頁上選取要的段落，再按一次圖示。')
+    return
+  }
+  clip = found
+  drawn = {}
+  $('title').value = clip.title
+  $('facts').textContent = [`${clip.characters.toLocaleString('zh-TW')} 字`, clip.author && `作者：${clip.author}`,
+    clip.published && `${clip.published} 發布`].filter(Boolean).join('，')
+  draw()
+  pictures = drawPictures(mine)
+  void lookUp(mine)
+  await pictures
+}
+
+$('article').addEventListener('click', () => capture('article'))
+$('selection').addEventListener('click', () => capture('selection'))
+$('allow').addEventListener('click', async () => {
+  if (await chrome.permissions.request(ALL_SITES)) await (pictures = drawPictures(round))
+})
+
+// ---- Where to put it, and saving -----------------------------------------------------------------------------------
+async function lookUp(mine) {
+  $('before').hidden = true
+  $('save').textContent = '收藏'
+  again = false
+  const {clipped} = await ask('check', {url: clip.url}).catch(() => ({}))
+  if (mine !== round || !clipped) return
+  $('before').querySelector('span').textContent = `${day(clipped.clipped_at)} 收藏過這篇${clipped.category_name ? `，放在「${clipped.category_name}」` : ''}。`
+  $('before').querySelector('a').href = pageOf(clipped.id)
+  $('before').hidden = false
+  $('save').textContent = '再存一份'
+  again = true
+}
+
+function drawTags() {
+  $('chosen').replaceChildren(...tags.map(tag => {
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.textContent = `${tag.name} ×`
+    chip.ariaLabel = `移除標籤 ${tag.name}`
+    chip.addEventListener('click', () => {
+      tags = tags.filter(one => one !== tag)
+      drawTags()
+    })
+    return chip
+  }))
+}
+
+$('tag').addEventListener('input', () => {
+  const tag = options?.tags.find(one => one.name === $('tag').value.trim())
+  if (!tag) return
+  if (!tags.includes(tag)) tags.push(tag)
+  $('tag').value = ''
+  drawTags()
+})
+
+const older = (mine, least) => mine.localeCompare(least, 'en', {numeric: true}) < 0
+
+async function loadOptions() {
+  options = await ask('options')
+  if (older(chrome.runtime.getManifest().version, options.min_version)) {
+    say('這個擴充功能的版本太舊了，請到 KM 的個人設定下載新版。')
+    return
+  }
+  $('who').textContent = options.connection.name
+  const leave = document.createElement('button')
+  leave.type = 'button'
+  leave.textContent = '登出'
+  leave.addEventListener('click', async () => {
+    await ask('disconnect')
+    showConnect()
+  })
+  $('who').append(leave)
+  $('who').hidden = false
+  const byId = new Map(options.categories.map(one => [one.id, one]))
+  const path = one => one ? [...path(byId.get(one.parent)), one.name] : []
+  const rows = options.categories.map(one => [one.id, path(one).join(' › ')]).sort((a, b) => a[1].localeCompare(b[1], 'zh-TW'))
+  $('category').replaceChildren(new Option('未分類', ''), ...rows.map(([id, name]) => new Option(name, id)))
+  const {category} = await chrome.storage.local.get('category')
+  if (byId.has(category)) $('category').value = category
+  $('tags').replaceChildren(...options.tags.map(one => new Option('', one.name)))
+  $('save').disabled = false
+}
+
+$('save').addEventListener('click', async () => {
+  const title = $('title').value.trim()
+  if (!title) {
+    say('請輸入標題。')
+    $('title').focus()
+    return
+  }
+  $('save').disabled = true
+  $('save').textContent = '正在準備圖片…'
+  await pictures  // SVG is drawn here
+  const category = $('category').value
+  await chrome.storage.local.set({category})
+  const {url, markdown, images, author, published} = clip
+  try {
+    await ask('save', {article: {url, title, markdown, images, author, published, drawn, again, category: category || null, tags: tags.map(tag => tag.id),
+      limit: options.image_bytes, most: options.max_images}})
+  } catch (problem) {
+    say(problem.message)
+  }
+  $('save').disabled = false
+  $('save').textContent = again ? '再存一份' : '收藏'
+})
+
+// ---- The article being saved ---------------------------------------------------------------------------------------
+function buttons(...list) {
+  $('job-actions').replaceChildren(...list.map(([label, act, main]) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.className = main ? 'main' : ''
+    button.addEventListener('click', act)
+    return button
+  }))
+}
+
+const open = id => () => chrome.tabs.create({url: pageOf(id)})
+const drop = async () => {
+  await ask('drop')
+  await start()
+}
+const retry = changes => () => ask('retry', {changes})
+
+function drawJob(job) {
+  const total = job.images.length, tried = Object.keys(job.done).length + job.lost.length
+  $('job-title').textContent = job.title
+  $('job-progress').hidden = job.state !== 'saving'
+  $('job-progress').max = total + 1
+  $('job-progress').value = tried
+  const views = {
+    saving: () => [tried < total ? `正在存圖片，${total} 張中的第 ${tried + 1} 張。可以關掉這個視窗，會繼續存。` : '正在存文章…', ['取消', drop]],
+    done: () => [`已收藏${job.document.category_name ? `到「${job.document.category_name}」` : ''}${job.lost.length ? `，有 ${job.lost.length} 張圖沒有存到。`
+      : total ? `，${total} 張圖都存好了。` : '。'}`, ['關閉', drop], ['在 KM 打開', open(job.document.id), true]],
+    lost: () => [`${total} 張圖有 ${job.lost.length} 張下載不到，文章還沒存。`, ['取消', drop], ['再試一次', retry()], ['先存文章', retry({without: true}), true]],
+    already: () => [`${day(job.clipped.clipped_at)} 收藏過這篇，這次還沒存。`, ['取消', drop], ['再存一份', retry({again: true})],
+      ['打開', open(job.clipped.id), true]],
+    signin: () => ['需要重新登入，登入後會接著存。', ['取消', drop], ['重新登入', () => showConnect(), true]],
+    failed: () => [job.problem, ['取消', drop], ['再試一次', retry(), true]],
+  }
+  const [text, ...actions] = views[job.state]()
+  $('job-text').textContent = text
+  buttons(...actions)
+  show('job')
+}
+
+chrome.storage.session.onChanged.addListener(changes => {
+  if (changes.job?.newValue) drawJob(changes.job.newValue)
+})
+
+async function start() {
+  const hub = await ask('hub')
+  origin = hub.origin ?? ''
+  $('site').value = origin || (await chrome.storage.local.get('typed')).typed || ''
+  const {job} = await chrome.storage.session.get('job')
+  // A finished one has been told by the mark on the icon; it is only in the way on the next page.
+  const over = job?.state === 'done' && job.url !== (await pageTab()).url
+  if (over) await ask('drop')
+  else if (job) return drawJob(job)
+  if (!hub.signedIn) return showConnect()
+  show('clip')
+  options = undefined
+  $('save').disabled = true
+  await Promise.all([capture('article'), loadOptions().catch(problem => {
+    if (problem.kind === 'signin') showConnect('需要重新登入。')
+    else say(problem.message)
+  })])
+}
+void start()

@@ -33,10 +33,10 @@ CATEGORIES = ("account", "signin", "document", "publish", "trash", "deletion")
 # "backup" is a backup name and "error" the reason a backup failed, shown to admins on the backup page too.
 # "comments" holds numbers and document titles, "comment_settings" what changed; never a comment or a blocked word.
 # "mistakes" and "linkbooks" are whether notebooks and link books were switched on; "link_connection" is the name an
-# admin gave a connected AI tool.
+# admin gave a connected AI tool. "clipper" and "clip_connection" are the same for the web clipper.
 ACCOUNT_DETAIL_KEYS = (
     "reason", "role", "old_role", "identity_verified", "maintenance", "gallery", "backup", "error", "comments", "comment_settings",
-    "backup_schedule", "mistakes", "linkbooks", "link_connection")
+    "backup_schedule", "mistakes", "linkbooks", "link_connection", "clipper", "clip_connection")
 
 
 class AuditQuery(serializers.Serializer):

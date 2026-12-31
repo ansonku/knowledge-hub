@@ -3,6 +3,7 @@
 #   tests/ui/run.sh [test ...]     default: all of them, e.g. tests/ui/run.sh search drafts
 # Builds the images from this checkout, starts compose.yaml as project "kmuitest" on 127.0.0.1:18096 with its own
 # empty data and random passwords, and removes everything afterwards. A development site is not touched.
+# UI_JOBS=2 runs that many tests at once; name only tests that do not touch the same settings.
 # Screenshots go to $UI_OUT (default: a new folder under /tmp, printed at the end).
 # Needs Docker without sudo, port 18096 free, and network access to pull Playwright's image.
 set -euo pipefail
@@ -61,17 +62,27 @@ compose exec -T -e UI_PASSWORD="$password" backend python manage.py shell < "$he
 step "testing"
 status=0
 docker run --rm --network host --ipc=host -v "$here:/tests:ro" -v "$work/credentials:/credentials:ro" \
+    -v "$repo/extension:/extension:ro" -v "$repo/tests/clipper/pages:/pages:ro" \
     -v "$wheels:/wheels:ro" -v "$out:/out" -e UI_BASE="http://127.0.0.1:$port" -e OWNER="$(id -u):$(id -g)" \
-    -e PYTHONDONTWRITEBYTECODE=1 "$playwright_image" bash -c "$playwright_install"'
-        failed=()
-        for name in "$@"; do
-            echo "--- $name"
+    -e PYTHONDONTWRITEBYTECODE=1 -e JOBS="${UI_JOBS:-1}" "$playwright_image" bash -c "$playwright_install"'
+        one() {
+            echo "--- $1"
             start=$SECONDS
-            timeout 300 python "/tests/$name.py" /credentials /out || failed+=("$name")
-            echo "    $name: $((SECONDS - start))s"
+            timeout 300 python "/tests/$1.py" /credentials /out || echo "$1" >> /tmp/failed
+            echo "    $1: $((SECONDS - start))s"
+        }
+        for name in "$@"; do
+            if (( JOBS == 1 )); then
+                one "$name"
+            else
+                while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n; done
+                one "$name" > "/tmp/$name.log" 2>&1 &
+            fi
         done
+        wait
+        (( JOBS == 1 )) || for name in "$@"; do cat "/tmp/$name.log"; done
         chown -R "$OWNER" /out
-        (( ${#failed[@]} == 0 )) || { echo "FAILED: ${failed[*]}"; exit 1; }
+        [[ ! -s /tmp/failed ]] || { echo "FAILED: $(paste -sd" " /tmp/failed)"; exit 1; }
         echo "all $# tests passed"' tests "${tests[@]}" || status=$?
 (( status == 0 )) || compose logs --no-color --tail 200 backend > "$out/backend.log" 2>&1
 step ""

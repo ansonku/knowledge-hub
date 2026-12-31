@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>收藏到 Knowledge Hub</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><b>收藏到 Knowledge Hub</b><span id="who" class="note" hidden></span></header>
+  <form id="connect" class="box" hidden>
+    <p id="connect-why" class="alert" role="alert" hidden></p>
+    <label for="site">你的 KM 網址</label>
+    <input id="site" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://">
+    <p class="note">Chrome 會問是否允許讀取網站資料。這是下載文章圖片需要的；只有你按圖示時才會讀那一頁。</p>
+    <button class="main">登入並連接</button>
+  </form>
+  <section id="job" class="box" aria-live="polite" hidden>
+    <b id="job-title"></b>
+    <progress id="job-progress"></progress>
+    <p id="job-text"></p>
+    <div id="job-actions" class="acts"></div>
+  </section>
+  <main id="clip" hidden>
+    <div class="tabs" role="group" aria-label="要存的範圍">
+      <button type="button" id="article" aria-pressed="true">整篇文章</button>
+      <button type="button" id="selection" aria-pressed="false">只存選取的範圍</button>
+    </div>
+    <p id="message" class="alert" role="status" hidden></p>
+    <div id="before" class="alert acts" hidden><span></span><a target="_blank" rel="noopener">打開</a></div>
+    <div id="permission" class="ask" hidden>
+      <p>允許讀取網站資料後，才能下載放在其他網域的圖片。只有你按圖示時才會讀那一頁。</p>
+      <button type="button" id="allow" class="main">允許下載圖片</button>
+    </div>
+    <div id="result" hidden>
+      <label for="title">標題</label>
+      <input id="title" type="text" maxlength="240" autocomplete="off">
+      <p id="facts" class="note"></p>
+      <p id="pictures" class="note" role="status"></p>
+      <div class="two">
+        <div><label for="category">集合</label><select id="category"></select></div>
+        <div><label for="tag">標籤</label><input id="tag" type="text" list="tags" autocomplete="off" placeholder="選擇標籤"><datalist id="tags"></datalist></div>
+      </div>
+      <div id="chosen" class="chips"></div>
+    </div>
+  </main>
+  <article id="preview" tabindex="0" aria-label="預覽" hidden></article>
+  <footer id="actions" hidden><button type="button" id="save" class="main" disabled>收藏</button></footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

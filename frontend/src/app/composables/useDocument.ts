@@ -43,6 +43,8 @@ export type DocumentDetails = {
   is_favorite?: boolean
   is_public?: boolean
   published_version?: number | null
+  /** Where an article from the web clipper came from; it can never be published. */
+  clipped?: { url: string; site: string; author: string; published_on: string | null; clipped_at: string } | null
 }
 
 export type PublicationStatus = {
@@ -55,6 +57,7 @@ export function versionSource(version: VersionInfo) {
   if (version.source === 'restore') return `還原自 v${version.restored_from_number ?? '?'}`
   if (version.source === 'markdown_edit') return '線上編輯'
   if (version.source === 'create') return '建立文件'
+  if (version.source === 'clip') return '網頁剪藏'
   return '上傳檔案'
 }
 

@@ -1,5 +1,8 @@
-"""The three addresses of allauth's provider that AI tools use, under the names allauth looks them up by."""
+"""The three addresses of allauth's provider that AI tools use, under the names allauth looks them up by. The web clipper
+has a consent page of its own and shares the other two."""
 from django.urls import include, path
+
+from clipper import oauth as clipper
 
 from . import oauth
 
@@ -9,4 +12,4 @@ endpoints = [
     path("o/api/revoke", oauth.revoke, name="revoke"),
 ]
 app_name = "idp"
-urlpatterns = [path("", include((endpoints, "oidc")))]
+urlpatterns = [path("clip/authorize", clipper.AuthorizationView.as_view()), path("", include((endpoints, "oidc")))]

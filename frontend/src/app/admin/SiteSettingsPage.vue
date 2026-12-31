@@ -13,6 +13,7 @@ import UiIcon from '../components/UiIcon.vue'
 import CommentCards from './CommentCards.vue'
 import MistakesCard from './MistakesCard.vue'
 import LinkBooksCard from './LinkBooksCard.vue'
+import ClipperSwitch from './ClipperSwitch.vue'
 import SecurityCard from './SecurityCard.vue'
 import { SPEED_FACTORS, useSite, type ContentKind, type GallerySettings, type NoticeLevel, type NoticeSettings, type ShownKind } from '../../stores/site'
 import { usePublicNav } from '../../site/public'
@@ -497,6 +498,7 @@ onMounted(() => {
         <CommentCards />
         <MistakesCard />
         <LinkBooksCard />
+        <ClipperSwitch />
         <SecurityCard />
     </div>
   </div>

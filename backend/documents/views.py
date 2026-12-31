@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from comments.models import CommentSettings
+from clipper import hooks as clipper
 from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.lifecycle import audit
@@ -189,6 +190,7 @@ def document_detail(request, document_id):
         # P27b: whether the site lets admins run HTML at all, so the document settings can say so.
         "html_run_site_enabled": htmlrun.site_allows(),
         "comments_site_enabled": CommentSettings.current().enabled,
+        "clipped": clipper.source_of(document),  # where a clipped article came from, or null
     })
 
 

@@ -633,7 +633,7 @@ class BackupTests(ConnectFixture, TransactionTestCase):
         self.assertOut(tokens)
         self.assertEqual(self.admin_client.get("/api/linkbooks/connections/").json()["connections"][0]["state"], "signed_out")
         self.sign_in(connection=str(connection.pk))
-        self.assertEqual(OAuthClient.objects.count(), 1)
+        self.assertEqual(OAuthClient.objects.filter(pk="claude-code").count(), 1)
 
 
 class TogetherTests(ConnectFixture, TransactionTestCase):

@@ -3,5 +3,7 @@
 !frontend/**
 !nginx/
 !nginx/**
+!extension/
+!extension/**
 frontend/node_modules/
 frontend/dist/
