@@ -1,6 +1,6 @@
 # 網頁剪藏計畫（Chrome 擴充功能）
 
-狀態（2026-12-31）：**W1（只擷取與預覽）完成，使用者已在自己的 Chrome 試用過。** W2（後端）進行中，W3、W4 還沒開始。
+狀態（2026-12-31）：**W1（只擷取與預覽）完成，使用者已在自己的 Chrome 試用過。W2（後端）已寫好並通過測試。** W3、W4 還沒開始。
 
 ## 目標
 
@@ -93,11 +93,14 @@
 | `POST drafts/<id>/images/` | 上傳一張圖片 |
 | `POST drafts/<id>/finish/` | 送出標題與 Markdown，一次建立文件、版本與圖片 |
 | `DELETE drafts/<id>/` | 取消 |
+| `GET connections/`、`DELETE connections/<id>/`、`POST connections/<id>/stop/` | 個人設定的連線清單、刪除、停用（用網站登入） |
+
+登入頁是 `/identity/clip/authorize`，憑證端點和連結本共用 `/identity/o/api/token`。總開關是 `/api/admin/clipper/`。文件的來源在 `GET /api/documents/<id>/` 的 `clipped`。
 
 - 圖片逐張上傳，因為 KM 會重新編碼每張圖；一次處理幾十張會占住網站太久。
 - 圖片走現有的檢查、大小上限、重新編碼與容量檢查。只收 PNG、JPEG、GIF、WebP；SVG 和 AVIF 由擴充功能先轉成 PNG，轉不了就當作下載不到。
-- 每篇最多 100 張圖片。
-- `finish` 重送不會產生兩份文件。
+- 每篇最多 100 張圖片。內文用 `clip-image:<圖片 id>` 標出圖片位置，`finish` 時換成 KM 的圖片網址。暫存檔放在 `staging/`，備份會略過。
+- `finish` 重送不會產生兩份文件。收藏過的網址回 `409`，附上原本那篇；帶 `again` 才會再存一份。
 - 文件是一般的 Markdown，不執行網頁帶來的任何 HTML 或程式。
 - KM 不會自己連到外面的網站，全部由擴充功能下載。
 - `publish()` 拒絕有 `ClippedArticle` 的文件，和錯題本、連結本相同。

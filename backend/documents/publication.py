@@ -19,6 +19,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from clipper import hooks as clipper
 from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.permissions import IsAdmin
@@ -81,6 +82,8 @@ def publish(document, actor, data):
         raise ValidationError({"detail": "錯題本不能公開。"})
     if linkbooks.is_book(document):
         raise ValidationError({"detail": "連結本不能公開。"})
+    if clipper.is_clipped(document):
+        raise ValidationError({"detail": "收藏的文章不能公開。要分享給別人，請傳原文網址。"})
     if data["title"] != document.title:
         raise ValidationError("文件標題已變更，請重新開啟發布設定後確認。")
     version = get_object_or_404(document.versions.defer("search_text"), pk=data["version"])
