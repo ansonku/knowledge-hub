@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Counting sheep in code</title></head><body><header><h1>Sheep Cafe</h1></header>
+<main><article><h1>Counting sheep in code</h1>
+<p>Counting sheep is a good first program, because everybody knows what it should do, and because it is easy to see when it goes wrong. Here are three ways that sites draw it.</p>
+<pre class="chroma"><code class="language-asm" data-lang="asm"><span class="line"><span class="ln">1</span><span class="cl">mov x8, #64
+</span></span><span class="line"><span class="ln">2</span><span class="cl">    svc #0
+</span></span></code></pre>
+<p><img src="/pics/small.png" srcset="/pics/small.png 300w, /pics/large.png 1200w" sizes="100px" alt="Sheep"></p>
+<p>The first has the numbers inside each line, so copying the code would copy them too. The second, below, has them in a column of their own, next to the code, in a table.</p>
+<div class="highlight"><table class="lntable"><tr><td class="lntd"><pre><code><span class="lnt">1
+</span><span class="lnt">2
+</span></code></pre></td><td class="lntd"><pre><code class="language-python">for sheep in flock:
+    count += 1
+</code></pre></td></tr></table></div>
+<p>The third draws each line as a row of a table, with no line breaks at all, which turns into one long line unless somebody puts the breaks back in the right places.</p>
+<pre><code class="hljs language-cpp"><table class="hljs-ln"><tbody><tr><td class="hljs-ln-numbers" data-line-number="1"></td><td class="hljs-ln-code">int sheep = 0;</td></tr><tr><td class="hljs-ln-numbers" data-line-number="2"></td><td class="hljs-ln-code">sheep += 42;</td></tr></tbody></table></code></pre>
+<pre><code>10
+20
+</code></pre>
+<p>And the last one is only output that happens to be numbers, and has to stay as it is, since there is nothing else in it to number and readers do want to see it.</p>
+</article></main><section class="newsletter"><h3>Newsletter</h3><p>Subscribe now!</p></section></body></html>
