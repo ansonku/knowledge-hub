@@ -12537,7 +12537,7 @@ paths:
       - 網頁剪藏
       summary: 取得收藏前需要的資料
       x-permission: 擴充功能（剪藏憑證）
-      description: 集合、標籤和上限。`min_version` 是還能使用的最舊擴充功能版本。
+      description: 站名、集合、標籤和上限。`min_version` 是還能使用的最舊擴充功能版本。
       responses:
         '200':
           description: 成功
@@ -12555,6 +12555,8 @@ paths:
                         type: string
                         format: date-time
                   min_version:
+                    type: string
+                  site_name:
                     type: string
                   categories:
                     type: array
@@ -12592,6 +12594,7 @@ paths:
                   name: 筆電
                   expires_at: '2026-12-29T09:30:00+08:00'
                 min_version: 0.2.0
+                site_name: Knowledge Hub
                 categories:
                 - id: a91c7d20-6e3f-4b8a-8d15-2c4f6b7e9031
                   name: 技術文章

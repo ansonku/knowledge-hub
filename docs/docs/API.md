@@ -670,7 +670,7 @@
 
 | 方法與路徑 | 用途 |
 | --- | --- |
-| `GET /api/clipper/options/` | 集合、標籤、上限與 `min_version` |
+| `GET /api/clipper/options/` | 站名、集合、標籤、上限與 `min_version` |
 | `POST /api/clipper/check/` | 這個網址是否收藏過 `{"url"}` |
 | `POST /api/clipper/drafts/` | 開始一次收藏（201） |
 | `POST /api/clipper/drafts/<id>/images/` | 上傳一張圖片（欄位 `file`），回傳 `id`（201） |

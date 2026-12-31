@@ -142,6 +142,8 @@ def main():
         lamp, bread = "http://blog.example.com/lazy", "http://bread.example.com/bold"
 
         window = reader.press(lamp)
+        title = lambda: window.evaluate("chrome.action.getTitle({})")  # noqa: E731
+        check("its own name before a site is connected", lambda: window.inner_text("#heading") == title() == "Knowledge Hub 網頁剪藏")
         check("it asks to connect first", lambda: window.is_visible("#connect") and window.is_hidden("#clip"))
         window.screenshot(path=str(out / "clipper-connect.png"))
         window.fill("#site", "http://hub.example.com")
@@ -149,6 +151,7 @@ def main():
         check("plain http is refused", lambda: "https" in window.inner_text("#connect-why"))
         allow(reader, window, "筆電")
         check("connected, and the article is there", lambda: "筆電" in window.inner_text("#who") and window.input_value("#title") == "燈塔的一天")
+        check("then the site's name", lambda: window.inner_text("#heading") == title() == "收藏到 Knowledge Hub")
         check("the picture is there", lambda: "1 張圖都下載得到" in window.inner_text("#pictures"))
         window.select_option("#category", label="UI 測試")
         window.fill("#tag", "UI 測試標籤")
@@ -239,7 +242,16 @@ def main():
 
         window = reader.press("http://new.example.com/bold")
         check("signing out", lambda: window.is_visible("#who button"))
+        site = c.request.get(f"{BASE}/api/site/").json()
+        renamed = "研發部門的知識庫與所有技術文件和操作手冊總整理"
+        check("the site is renamed", c.request.patch(f"{BASE}/api/site/", data={"name": renamed, "tagline": site["tagline"]}, headers=headers).ok)
+        window = reader.press("http://new.example.com/bold")
+        check("a renamed site", lambda: window.inner_text("#heading") == title() == f"收藏到 {renamed}")
+        check("a long name fits", lambda: window.evaluate("document.documentElement.scrollWidth") <= 440 and window.is_visible("#who button"))
+        window.screenshot(path=str(out / "clipper-renamed.png"))
+        c.request.patch(f"{BASE}/api/site/", data={"name": site["name"], "tagline": site["tagline"]}, headers=headers)
         window.click("#who button")
+        check("signed out, its own name again", lambda: window.inner_text("#heading") == title() == "Knowledge Hub 網頁剪藏")
         check("asks to connect again", lambda: window.is_visible("#connect") and window.input_value("#site") == BASE)
         check("the site knows", lambda: c.request.get(f"{BASE}/api/clipper/connections/").json()["connections"][0]["state"] == "signed_out")
         reader.context.close()

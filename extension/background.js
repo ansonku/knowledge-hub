@@ -8,6 +8,15 @@ const WAKE = 'carry-on'
 // Web pages cannot read this storage anyway; where Chrome has the setting, scripts put into a page cannot either.
 void chrome.storage.local.setAccessLevel?.({accessLevel: 'TRUSTED_CONTEXTS'})
 
+/** The words over the icon: the site's own name once this browser is connected to it. */
+async function label() {
+  const {hub, name} = await chrome.storage.local.get(['hub', 'name'])
+  await chrome.action.setTitle({title: hub?.refresh && name ? `收藏到 ${name}` : chrome.runtime.getManifest().name})
+}
+chrome.storage.local.onChanged.addListener(changes => { if (changes.hub || changes.name) void label() })
+chrome.runtime.onStartup.addListener(label)
+void label()
+
 let job
 let running = false
 const ready = chrome.storage.session.get('job').then(kept => { job = kept.job })
@@ -109,11 +118,19 @@ const ACTIONS = {
   async connect({typed}) {
     const origin = originOf(typed)
     await connect(origin)
+    await chrome.storage.local.remove('name')  // it may be another site
     if (job?.state === 'signin') await ACTIONS.retry({})
   },
   disconnect,
-  hub: async () => (({origin, refresh}) => ({origin, signedIn: Boolean(refresh)}))(await load() ?? {}),
-  options: () => call('GET', 'options/'),
+  async hub() {
+    const {origin, refresh} = await load() ?? {}
+    return {origin, signedIn: Boolean(refresh), name: (await chrome.storage.local.get('name')).name}
+  },
+  async options() {
+    const options = await call('GET', 'options/')
+    if (options.site_name) await chrome.storage.local.set({name: options.site_name})
+    return options
+  },
   check: ({url}) => call('POST', 'check/', {url}),
   async save({article}) {
     if (job?.state === 'saving') throw new Problem('refused', '上一篇還在收藏，請等它完成。')

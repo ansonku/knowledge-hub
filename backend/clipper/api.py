@@ -16,7 +16,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from documents import limits as sizes
-from documents.models import Category, Tag
+from documents.models import Category, SiteSettings, Tag
 from linkbooks import limits
 from linkbooks.api import BookAdmin, EnabledInput, checked
 from linkbooks.connections import signed_in, state_of
@@ -87,6 +87,7 @@ def options(request):
     """What the extension's window needs before saving."""
     return Response({
         "connection": {"name": request.auth.name, "expires_at": request.auth.expires_at}, "min_version": MIN_VERSION,
+        "site_name": SiteSettings.current().name,
         "categories": list(Category.objects.values("id", "name", "parent")), "tags": list(Tag.objects.order_by("name").values("id", "name")),
         "max_images": services.MAX_IMAGES, "image_bytes": sizes.max_bytes("image"), "markdown_bytes": sizes.max_bytes("markdown"),
     })
