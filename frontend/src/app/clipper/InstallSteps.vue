@@ -12,6 +12,7 @@ const site = window.location.origin
       <li>按「載入未封裝項目」，選解壓後的 <code>knowledge-hub-clipper</code> 資料夾。</li>
       <li>打開一篇文章，按擴充功能的圖示，KM 網址填 <code>{{ site }}</code>，再登入並允許。</li>
     </ol>
+    <p>已經從另一個 KM 網站裝過的話，不用再裝：按擴充功能的圖示，在「收藏到」的選單選「連接另一個網站」，再填上面的網址。</p>
     <p>更新時用新檔案蓋掉原本的資料夾，再到 <code>chrome://extensions</code> 按重新載入，不用重新登入。</p>
   </div>
 </template>

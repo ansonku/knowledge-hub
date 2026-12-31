@@ -16,13 +16,43 @@ async function ask(what, more = {}) {
   return value
 }
 
-let origin = ''
-const pageOf = id => `${origin}/app/docs/${id}/`
+let origin = ''  // the site chosen in the menu
+let sites = []
+const ANOTHER = 'another'
+const pageOf = (site, id) => `${site}/app/docs/${id}/`
+const labelOf = site => sites.find(one => one.origin === site)?.label ?? new URL(site).host
 const day = value => new Date(value).toLocaleDateString('zh-TW')
 
-/** Over everything: the site's own name, or the extension's until a site is connected. */
+/** Over everything: where the article goes, or the extension's name until a site is connected. */
 function head(name) {
   $('heading').textContent = document.title = $('heading').title = name ? `收藏到 ${name}` : chrome.runtime.getManifest().name
+  $('heading').hidden = false
+  $('where').hidden = $('who').hidden = true
+}
+
+/** The same place with the menu of sites, and a way to leave the chosen one. `who`: this browser's name there. */
+function menu(chosen, who = '') {
+  const site = sites.find(one => one.origin === chosen)
+  head(site?.signedIn && site.label)
+  if (!sites.length) return
+  $('hub').replaceChildren(...sites.map(one => new Option(one.label, one.origin)), new Option('＋ 連接另一個網站…', ANOTHER))
+  $('hub').value = chosen
+  $('hub').title = site?.label ?? ''
+  $('heading').hidden = true
+  $('where').hidden = false
+  if (!site) return
+  const leave = document.createElement('button')
+  leave.type = 'button'
+  leave.textContent = site.signedIn ? '登出' : '移除'
+  leave.addEventListener('click', async () => {
+    await ask('disconnect', {site: chosen})
+    await start()
+  })
+  const name = document.createElement('span')
+  name.textContent = who
+  $('who').replaceChildren(name, leave)
+  $('who').title = who
+  $('who').hidden = false
 }
 
 let round = 0
@@ -34,13 +64,36 @@ function show(view) {
 }
 
 // ---- Connecting ----------------------------------------------------------------------------------------------------
-function showConnect(why = '') {
-  head()
-  $('who').hidden = true
-  $('connect-why').textContent = why
-  $('connect-why').hidden = !why
+/** `site`: the one to sign in to again; without it, a new one. `job`: for the article that waits, so no other site. */
+function showConnect({why = '', site = '', job = false} = {}) {
+  if (job) head()
+  else menu(site || ANOTHER)
+  if (site) $('site').value = site
+  $('back').hidden = !job && (!sites.length || Boolean(site))
+  complain(why)
   show('connect')
 }
+
+function complain(why) {
+  $('connect-why').textContent = why
+  $('connect-why').hidden = !why
+}
+
+$('back').addEventListener('click', () => start())
+$('hub').addEventListener('change', async () => {
+  const site = $('hub').value
+  if (site === ANOTHER) {
+    $('site').value = ''
+    showConnect()
+    $('site').focus()
+    return
+  }
+  await ask('choose', {site})
+  // The article stays as it is, with a changed title; only what belongs to the site is asked again.
+  if ($('clip').hidden || !sites.find(one => one.origin === site).signedIn) return start()
+  origin = site
+  await Promise.all([lookUp(round), loadOptions()])
+})
 
 $('connect').addEventListener('submit', async event => {
   event.preventDefault()
@@ -54,10 +107,10 @@ $('connect').addEventListener('submit', async event => {
       await ask('connect', {typed})
       await start()
     } else {
-      showConnect('沒有允許的話，就不能下載圖片和連接 KM。')
+      complain('沒有允許的話，就不能下載圖片和連接 KM。')
     }
   } catch (problem) {
-    showConnect(problem.message)
+    complain(problem.message)
   } finally {
     button.disabled = false
   }
@@ -68,6 +121,7 @@ let clip
 let options
 let tags = []
 let again = false
+let unread = ''  // why the page could not be read
 let drawn = {}
 let pictures = Promise.resolve()
 
@@ -165,7 +219,7 @@ async function pageTab() {
 async function capture(mode) {
   const mine = ++round
   for (const id of ['article', 'selection']) $(id).setAttribute('aria-pressed', String(id === mode))
-  say('')
+  say(unread = '')
   let found, readable = false
   try {
     const target = {tabId: (await pageTab()).id}
@@ -181,7 +235,7 @@ async function capture(mode) {
   $('permission').hidden = true
   $('selection').disabled = !found?.canSelect
   if (!usable) {
-    say(!found && readable ? '擷取這一頁時出錯了。可以重新整理網頁再試一次。'
+    say(unread = !found && readable ? '擷取這一頁時出錯了。可以重新整理網頁再試一次。'
       : !found ? 'Chrome 不讓擴充功能讀這一頁，例如設定頁、商店或 PDF。'
       : found.canSelect ? '這一頁找不到完整的文章，可以改用「只存選取的範圍」。'
         : '這一頁找不到完整的文章。可以先在網頁上選取要的段落，再按一次圖示。')
@@ -209,10 +263,12 @@ async function lookUp(mine) {
   $('before').hidden = true
   $('save').textContent = '收藏'
   again = false
-  const {clipped} = await ask('check', {url: clip.url}).catch(() => ({}))
-  if (mine !== round || !clipped) return
+  const site = origin
+  if (!clip) return
+  const {clipped} = await ask('check', {site, url: clip.url}).catch(() => ({}))
+  if (mine !== round || site !== origin || !clipped) return
   $('before').querySelector('span').textContent = `${day(clipped.clipped_at)} 收藏過這篇${clipped.category_name ? `，放在「${clipped.category_name}」` : ''}。`
-  $('before').querySelector('a').href = pageOf(clipped.id)
+  $('before').querySelector('a').href = pageOf(site, clipped.id)
   $('before').hidden = false
   $('save').textContent = '再存一份'
   again = true
@@ -242,28 +298,40 @@ $('tag').addEventListener('input', () => {
 
 const older = (mine, least) => mine.localeCompare(least, 'en', {numeric: true}) < 0
 
+/** What the chosen site offers. Not used when another has been chosen meanwhile. */
 async function loadOptions() {
-  options = await ask('options')
-  head(options.site_name)
+  const site = origin
+  options = undefined
+  tags = []
+  drawTags()
+  $('category').replaceChildren()
+  $('tags').replaceChildren()
+  $('save').disabled = true
+  say(unread)
+  menu(site)
+  let got
+  try {
+    got = await ask('options', {site})
+    ;({sites} = await ask('sites'))  // it may have a new name
+  } catch (problem) {
+    if (site !== origin || $('clip').hidden) return
+    if (problem.kind !== 'signin') return say(problem.message)
+    ;({sites} = await ask('sites'))
+    return showConnect({why: '需要重新登入。', site})
+  }
+  if (site !== origin || $('clip').hidden) return
+  options = got
+  menu(site, options.connection.name)
   if (older(chrome.runtime.getManifest().version, options.min_version)) {
     say('這個擴充功能的版本太舊了，請到 KM 的個人設定下載新版。')
     return
   }
-  $('who').textContent = options.connection.name
-  const leave = document.createElement('button')
-  leave.type = 'button'
-  leave.textContent = '登出'
-  leave.addEventListener('click', async () => {
-    await ask('disconnect')
-    showConnect()
-  })
-  $('who').append(leave)
-  $('who').hidden = false
   const byId = new Map(options.categories.map(one => [one.id, one]))
   const path = one => one ? [...path(byId.get(one.parent)), one.name] : []
   const rows = options.categories.map(one => [one.id, path(one).join(' › ')]).sort((a, b) => a[1].localeCompare(b[1], 'zh-TW'))
   $('category').replaceChildren(new Option('未分類', ''), ...rows.map(([id, name]) => new Option(name, id)))
-  const {category} = await chrome.storage.local.get('category')
+  const {[`category:${site}`]: category} = await chrome.storage.local.get(`category:${site}`)
+  if (site !== origin) return
   if (byId.has(category)) $('category').value = category
   $('tags').replaceChildren(...options.tags.map(one => new Option('', one.name)))
   $('save').disabled = false
@@ -276,19 +344,20 @@ $('save').addEventListener('click', async () => {
     $('title').focus()
     return
   }
-  $('save').disabled = true
+  const site = origin, {image_bytes: limit, max_images: most} = options
+  $('save').disabled = $('hub').disabled = true
   $('save').textContent = '正在準備圖片…'
   await pictures  // SVG is drawn here
   const category = $('category').value
-  await chrome.storage.local.set({category})
+  await chrome.storage.local.set({[`category:${site}`]: category})
   const {url, markdown, images, author, published} = clip
   try {
-    await ask('save', {article: {url, title, markdown, images, author, published, drawn, again, category: category || null, tags: tags.map(tag => tag.id),
-      limit: options.image_bytes, most: options.max_images}})
+    await ask('save', {article: {site, url, title, markdown, images, author, published, drawn, again, category: category || null, tags: tags.map(tag => tag.id),
+      limit, most}})
   } catch (problem) {
     say(problem.message)
   }
-  $('save').disabled = false
+  $('save').disabled = $('hub').disabled = false
   $('save').textContent = again ? '再存一份' : '收藏'
 })
 
@@ -304,7 +373,7 @@ function buttons(...list) {
   }))
 }
 
-const open = id => () => chrome.tabs.create({url: pageOf(id)})
+const open = (site, id) => () => chrome.tabs.create({url: pageOf(site, id)})
 const drop = async () => {
   await ask('drop')
   await start()
@@ -320,16 +389,17 @@ function drawJob(job) {
   const views = {
     saving: () => [tried < total ? `正在存圖片，${total} 張中的第 ${tried + 1} 張。可以關掉這個視窗，會繼續存。` : '正在存文章…', ['取消', drop]],
     done: () => [`已收藏${job.document.category_name ? `到「${job.document.category_name}」` : ''}${job.lost.length ? `，有 ${job.lost.length} 張圖沒有存到。`
-      : total ? `，${total} 張圖都存好了。` : '。'}`, ['關閉', drop], ['在 KM 打開', open(job.document.id), true]],
+      : total ? `，${total} 張圖都存好了。` : '。'}`, ['關閉', drop], ['在 KM 打開', open(job.site, job.document.id), true]],
     lost: () => [`${total} 張圖有 ${job.lost.length} 張下載不到，文章還沒存。`, ['取消', drop], ['再試一次', retry()], ['先存文章', retry({without: true}), true]],
     already: () => [`${day(job.clipped.clipped_at)} 收藏過這篇，這次還沒存。`, ['取消', drop], ['再存一份', retry({again: true})],
-      ['打開', open(job.clipped.id), true]],
-    signin: () => ['需要重新登入，登入後會接著存。', ['取消', drop], ['重新登入', () => showConnect(), true]],
+      ['打開', open(job.site, job.clipped.id), true]],
+    signin: () => ['需要重新登入，登入後會接著存。', ['取消', drop], ['重新登入', () => showConnect({site: job.site, job: true}), true]],
     failed: () => [job.problem, ['取消', drop], ['再試一次', retry(), true]],
   }
   const [text, ...actions] = views[job.state]()
   $('job-text').textContent = text
   buttons(...actions)
+  head(labelOf(job.site))
   show('job')
 }
 
@@ -338,22 +408,21 @@ chrome.storage.session.onChanged.addListener(changes => {
 })
 
 async function start() {
-  const hub = await ask('hub')
-  origin = hub.origin ?? ''
-  head(hub.signedIn && hub.name)
-  $('site').value = origin || (await chrome.storage.local.get('typed')).typed || ''
+  const known = await ask('sites')
+  sites = known.sites
+  origin = known.current ?? ''
   const {job} = await chrome.storage.session.get('job')
   // A finished one has been told by the mark on the icon; it is only in the way on the next page.
   const over = job?.state === 'done' && job.url !== (await pageTab()).url
   if (over) await ask('drop')
   else if (job) return drawJob(job)
-  if (!hub.signedIn) return showConnect()
+  if (!origin) {
+    $('site').value = (await chrome.storage.local.get('typed')).typed || ''
+    return showConnect()
+  }
+  if (!sites.find(one => one.origin === origin).signedIn) return showConnect({why: '需要重新登入。', site: origin})
+  clip = undefined
   show('clip')
-  options = undefined
-  $('save').disabled = true
-  await Promise.all([capture('article'), loadOptions().catch(problem => {
-    if (problem.kind === 'signin') showConnect('需要重新登入。')
-    else say(problem.message)
-  })])
+  await Promise.all([capture('article'), loadOptions()])
 }
 void start()

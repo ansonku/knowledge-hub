@@ -78,8 +78,9 @@ class Browser:
         listing.goto("chrome://extensions")
         self.id = listing.evaluate("async () => (await chrome.management.getAll()).map(one => one.id)")[0]
         listing.goto(f"chrome-extension://{self.id}/popup.html")
-        listing.evaluate("hub => chrome.storage.local.set({hub})", {
-            "origin": "http://bread.example.com", "access": "a", "refresh": "r", "until": 9e12})
+        # As 0.2 kept it, when there was one site: it must go on without a new sign-in.
+        listing.evaluate("old => chrome.storage.local.set(old)", {"name": "麵包店", "category": "c1", "hub": {
+            "origin": "http://bread.example.com", "access": "a", "refresh": "r", "until": 9e12}})
         listing.close()
 
     def open(self, host, name, before=None):
@@ -183,6 +184,15 @@ def nothing(browser):
     assert browser.page.evaluate("(() => { const was = document.body.dataset.before; return was === document.body.innerHTML })()"), "the page changed"
 
 
+def moved(browser):
+    window = browser.open("bread.example.com", "bold")
+    until(window, "!document.querySelector('#save').disabled")
+    kept = window.evaluate("chrome.storage.local.get(null)")
+    assert kept["site:http://bread.example.com"]["refresh"] == "r" and kept["current"] == "http://bread.example.com", kept
+    assert kept["name:http://bread.example.com"] == "麵包店" and kept["category:http://bread.example.com"] == "c1", kept
+    assert not {"hub", "name", "category"} & set(kept), kept
+
+
 def private(browser):
     has_private = browser.context.new_page()
     has_private.goto(f"chrome-extension://{browser.id}/popup.html")
@@ -205,7 +215,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failed = 0
     with sync_playwright() as play, tempfile.TemporaryDirectory() as work:
-        for allowed, tests in ((True, [lazy, bold, numbers, selection, nothing, private]), (False, [not_allowed])):
+        for allowed, tests in ((True, [lazy, bold, numbers, selection, nothing, moved, private]), (False, [not_allowed])):
             browser = Browser(play, work, server.server_port, allowed)
             for test in tests:
                 asked.clear()

@@ -106,9 +106,9 @@ class Reader:
         return window
 
 
-def allow(reader, window, name=None):
+def allow(reader, window, name=None, site=BASE):
     """Press 登入並連接, then do what the site's window asks."""
-    window.fill("#site", BASE)
+    window.fill("#site", site)
     with reader.context.expect_page() as opened:
         window.click("#connect button")
     page = opened.value
@@ -143,6 +143,7 @@ def main():
 
         window = reader.press(lamp)
         title = lambda: window.evaluate("chrome.action.getTitle({})")  # noqa: E731
+        chosen = lambda: window.eval_on_selector("#hub", "one => one.selectedOptions[0].label")  # noqa: E731
         check("its own name before a site is connected", lambda: window.inner_text("#heading") == title() == "Knowledge Hub 網頁剪藏")
         check("it asks to connect first", lambda: window.is_visible("#connect") and window.is_hidden("#clip"))
         window.screenshot(path=str(out / "clipper-connect.png"))
@@ -151,7 +152,7 @@ def main():
         check("plain http is refused", lambda: "https" in window.inner_text("#connect-why"))
         allow(reader, window, "筆電")
         check("connected, and the article is there", lambda: "筆電" in window.inner_text("#who") and window.input_value("#title") == "燈塔的一天")
-        check("then the site's name", lambda: window.inner_text("#heading") == title() == "收藏到 Knowledge Hub")
+        check("then the site's name", lambda: chosen() == "Knowledge Hub" and window.title() == title() == "收藏到 Knowledge Hub")
         check("the picture is there", lambda: "1 張圖都下載得到" in window.inner_text("#pictures"))
         window.select_option("#category", label="UI 測試")
         window.fill("#tag", "UI 測試標籤")
@@ -235,6 +236,58 @@ def main():
         check("and then saves the same article", lambda: "已收藏" in window.inner_text("#job-text"))
         check("still one connection", len(c.request.get(f"{BASE}/api/clipper/connections/").json()["connections"]) == 1)
 
+        # A second site. It is the same one under its other address, which the extension cannot know.
+        other = BASE.replace("127.0.0.1", "localhost")
+        hosts = [address.split("//")[1] for address in (BASE, other)]
+        window = reader.press("http://two.example.com/numbers")
+        check("ready for a second site", lambda: window.is_enabled("#save"))
+        window.select_option("#hub", "another")
+        check("it asks for the address", lambda: window.is_visible("#connect") and window.input_value("#site") == "")
+        window.screenshot(path=str(out / "clipper-another.png"))
+        window.click("#back")
+        check("or goes back", lambda: window.is_visible("#clip") and chosen() == "Knowledge Hub" and window.is_enabled("#save"))
+        window.select_option("#hub", "another")
+        allow(reader, window, "第二站", other)
+        check("two sites with one name show their addresses", lambda: "第二站" in window.inner_text("#who") and chosen() == f"Knowledge Hub（{hosts[1]}）" and window.title() == title() == f"收藏到 Knowledge Hub（{hosts[1]}）")
+        check("each has its own last collection", lambda: window.is_enabled("#save") and window.input_value("#category") == "")
+        check("two sites fit", window.evaluate("document.documentElement.scrollWidth") <= 440)
+        window.screenshot(path=str(out / "clipper-two.png"))
+        window.fill("#title", "Changed by hand")
+        window.select_option("#hub", BASE)
+        check("the first again, and the article as it was", lambda: "筆電" in window.inner_text("#who") and window.is_enabled("#save")
+              and window.input_value("#title") == "Changed by hand" and window.eval_on_selector("#category", "one => one.selectedOptions[0].label") == "UI 測試")
+        window.select_option("#hub", other)
+        check("the second again", lambda: "第二站" in window.inner_text("#who") and window.is_enabled("#save"))
+        window = reader.press("http://two.example.com/numbers")
+        check("the choice is remembered", lambda: "第二站" in window.inner_text("#who") and window.is_enabled("#save") and "都下載得到" in window.inner_text("#pictures"))
+        articles = lambda: {row["name"]: row["articles"] for row in c.request.get(f"{BASE}/api/clipper/connections/").json()["connections"]}  # noqa: E731
+        window.click("#save")
+        check("saved to the chosen one", lambda: "已收藏" in window.inner_text("#job-text") and articles() == {"筆電": 6, "第二站": 1})
+        check("it says where", lambda: window.inner_text("#heading") == f"收藏到 Knowledge Hub（{hosts[1]}）")
+        with reader.context.expect_page() as opened:
+            window.click("button:text-is('在 KM 打開')")
+        check("and opens it there", opened.value.url.startswith(f"{other}/app/docs/"), opened.value.url)
+
+        # An article waiting for one site must not go to another.
+        window = reader.press("http://three.example.com/numbers")
+        check("ready to be stopped", lambda: window.is_enabled("#save") and "都下載得到" in window.inner_text("#pictures"))
+        second = next(row for row in c.request.get(f"{BASE}/api/clipper/connections/").json()["connections"] if row["name"] == "第二站")
+        c.request.post(f"{BASE}/api/clipper/connections/{second['id']}/stop/", headers=headers)
+        window.click("#save")
+        check("the second wants a new sign-in", lambda: "需要重新登入" in window.inner_text("#job-text"))
+        window.click("button:text-is('重新登入')")
+        check("for that site", lambda: window.input_value("#site") == other and window.is_hidden("#where"))
+        window.fill("#site", BASE)
+        window.click("#connect button")
+        check("the first does not get it", lambda: "需要重新登入" in window.inner_text("#job-text") and articles() == {"筆電": 6, "第二站": 1})
+        window.click("#job-actions button:text-is('取消')")
+        check("the first is chosen", lambda: "筆電" in window.inner_text("#who") and window.is_enabled("#save"))
+        window.select_option("#hub", other)
+        check("the second waits for a sign-in", lambda: window.is_visible("#connect") and window.input_value("#site") == other and window.inner_text("#who") == "移除")
+        window.click("#who button")
+        check("removed, the first is left", lambda: window.is_visible("#clip") and chosen() == "Knowledge Hub" and window.locator("#hub option").count() == 2)
+        c.request.delete(f"{BASE}/api/clipper/connections/{second['id']}/", headers=headers)
+
         c.request.put(f"{BASE}/api/admin/clipper/", data={"enabled": False}, headers=headers)
         window = reader.press("http://new.example.com/bold")
         check("switched off on the site", lambda: "目前是關閉的" in window.inner_text("#message") and window.is_disabled("#save"))
@@ -246,7 +299,7 @@ def main():
         renamed = "研發部門的知識庫與所有技術文件和操作手冊總整理"
         check("the site is renamed", c.request.patch(f"{BASE}/api/site/", data={"name": renamed, "tagline": site["tagline"]}, headers=headers).ok)
         window = reader.press("http://new.example.com/bold")
-        check("a renamed site", lambda: window.inner_text("#heading") == title() == f"收藏到 {renamed}")
+        check("a renamed site", lambda: chosen() == renamed and window.title() == title() == f"收藏到 {renamed}")
         check("a long name fits", lambda: window.evaluate("document.documentElement.scrollWidth") <= 440 and window.is_visible("#who button"))
         window.screenshot(path=str(out / "clipper-renamed.png"))
         c.request.patch(f"{BASE}/api/site/", data={"name": site["name"], "tagline": site["tagline"]}, headers=headers)
