@@ -25,7 +25,7 @@ import FoundLinks from './linkbooks/FoundLinks.vue'
 import DocumentBadge from './components/DocumentBadge.vue'
 import UiIcon from './components/UiIcon.vue'
 import UploadDialog from './components/UploadDialog.vue'
-import { contentsOf, isCollectionOfItems, isLinkBook, isNotebook, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Format, type Visibility } from './types'
+import { KINDS, contentsOf, isCollectionOfItems, isLinkBook, isNotebook, longDateTime, shortDate, visibilityOf, type DocumentPage, type DocumentRow, type Kind, type Visibility } from './types'
 import { useMistakes } from '../stores/mistakes'
 import { useLinkBooks } from '../stores/linkbooks'
 import { useSite } from '../stores/site'
@@ -45,7 +45,8 @@ const toast = useToast()
 const queryText = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : ''
 const category = computed(() => route.name === 'app-collection' ? String(route.params.id) : '')
 const keywords = computed(() => queryText('q'))
-const format = computed(() => queryText('format') as Format | '')
+// ?format= is the address this filter had before it told albums and notebooks apart; bookmarks may still use it.
+const kind = computed(() => (queryText('kind') || queryText('format')) as Kind | '')
 const tag = computed(() => queryText('tag'))
 /**
  * Fixed views reached from the sidebar. "recent" lists the viewer's own reading history
@@ -98,11 +99,13 @@ watch(searchText, (text, _, onCleanup) => {
   onCleanup(() => clearTimeout(timer))
 })
 
-const formatOptions = [{ id: 'md', name: 'Markdown' }, { id: 'html', name: 'HTML' }, { id: 'pdf', name: 'PDF' }]
-const hasFilters = computed(() => !isRecent.value && Boolean(keywords.value || format.value || tag.value || (!preset.value && visibility.value)))
+/** Notebooks and link books are offered only where the lists can show them. */
+const kindOptions = computed(() => KINDS.filter(({ id }) =>
+  id === 'mistakes' ? mistakes.enabled : id === 'links' ? linkBooks.canCreate : true))
+const hasFilters = computed(() => !isRecent.value && Boolean(keywords.value || kind.value || tag.value || (!preset.value && visibility.value)))
 function clearFilters() {
   searchText.value = ''
-  setQuery({ q: '', format: '', tag: '', ...(preset.value ? {} : { visibility: '' }) })
+  setQuery({ q: '', kind: '', format: '', tag: '', ...(preset.value ? {} : { visibility: '' }) })
 }
 
 // ---- Data ----------------------------------------------------------------
@@ -121,7 +124,7 @@ async function load() {
   const params = new URLSearchParams({ page: String(page.value) })
   if (keywords.value) params.set('q', keywords.value)
   if (category.value) params.set('category', category.value)
-  if (format.value) params.set('file_format', format.value)
+  if (kind.value) params.set('kind', kind.value)
   if (tag.value) params.set('tag', tag.value)
   if (preset.value === 'favorites') params.set('favorite', '1')
   if (visibility.value) params.set('visibility', visibility.value)
@@ -159,8 +162,8 @@ async function loadRecent(current: number) {
 }
 
 const selected = ref<string[]>([])
-watch([category, keywords, format, tag, preset, visibility, ordering], () => { selected.value = [] })
-watch([category, keywords, format, tag, page, preset, visibility, ordering], load, { immediate: true })
+watch([category, keywords, kind, tag, preset, visibility, ordering], () => { selected.value = [] })
+watch([category, keywords, kind, tag, page, preset, visibility, ordering], load, { immediate: true })
 // Uploads started from the layout (header button, command palette) refresh the list.
 const onChanged = () => { void load() }
 onMounted(() => window.addEventListener('hub:documents-changed', onChanged))
@@ -399,8 +402,8 @@ function onSaved() {
         <UiIcon name="search" :size="16" />
         <input id="library-search" v-model="searchText" type="search" maxlength="240" placeholder="搜尋標題、集合、標籤或全文，多個詞用空白分開">
       </label>
-      <Select :model-value="format || null" :options="formatOptions" option-label="name" option-value="id" show-clear
-        placeholder="所有格式" aria-label="依格式篩選" class="facet" @update:model-value="value => setQuery({ format: value ?? '' })" />
+      <Select :model-value="kind || null" :options="kindOptions" option-label="name" option-value="id" show-clear
+        placeholder="所有種類" aria-label="依種類篩選" class="facet" @update:model-value="value => setQuery({ kind: value ?? '', format: '' })" />
       <Select :model-value="tag || null" :options="taxonomy.tags" option-label="name" option-value="id" show-clear filter
         placeholder="所有標籤" aria-label="依標籤篩選" class="facet" @update:model-value="value => setQuery({ tag: value ?? '' })" />
       <Select v-if="!preset" :model-value="visibility || null" :options="visibilityOptions" option-label="name" option-value="id"
@@ -428,7 +431,7 @@ function onSaved() {
     </Message>
 
     <template v-else>
-    <FoundLinks v-if="linkBooks.canCreate && keywords && !preset && !format && !tag && !visibility && page === 1" :query="keywords" :category="category" />
+    <FoundLinks v-if="linkBooks.canCreate && keywords && !preset && !kind && !tag && !visibility && page === 1" :query="keywords" :category="category" />
     <div class="table-wrap" role="region" aria-label="文件清單" tabindex="0">
       <table class="table" :aria-busy="loading">
         <thead>

@@ -1,11 +1,12 @@
 // P19: shared by the three 系統 pages (狀態, 網站設定, 維護與備份).
 import { api, ApiError } from '../../api'
 import type { Limits } from '../../fileLimits'
+import type { Kind } from '../types'
 import type { MaintenanceRun } from './maintenance'
 
 export type Report = {
   generated_at: string
-  content: { documents: number; trashed: number; versions: number; published: number; collections: number; tags: number; images: number; videos: number }
+  content: { documents: number; trashed: number; versions: number; published: number; collections: number; tags: number; images: number; videos: number; kinds: Record<Kind, { documents: number; published: number }> }
   storage: { versions_bytes: number; images_bytes: number; videos_bytes: number; database_bytes: number | null; disk: { total_bytes: number; free_bytes: number } | null }
   members: {
     total: number; active: number; pending: number; disabled: number

@@ -5,15 +5,19 @@ import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useLinkBooks } from '../../stores/linkbooks'
+import { useMistakes } from '../../stores/mistakes'
 import { useSession } from '../../stores/session'
 import { useSite } from '../../stores/site'
 import UiIcon, { type IconName } from '../components/UiIcon.vue'
-import { longDateTime, shortDate } from '../types'
+import { KINDS, badgeOf, longDateTime, shortDate, type Kind } from '../types'
 import StorageCard from './StorageCard.vue'
 import { bytes, loadReport, type Report } from './system'
 
 const site = useSite()
 const session = useSession()
+const mistakes = useMistakes()
+const linkBooks = useLinkBooks()
 const report = ref<Report>()
 const loading = ref(true)
 const error = ref('')
@@ -22,7 +26,8 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    report.value = await loadReport()
+    const [fresh] = await Promise.all([loadReport(), mistakes.load(), linkBooks.load()])
+    report.value = fresh
   } catch (cause) {
     error.value = (cause as Error).message
   } finally {
@@ -51,12 +56,34 @@ const contentStats = computed<Stat[]>(() => {
   if (!content) return []
   return [
     { label: '文件', value: number.format(content.documents), icon: 'files', to: { name: 'app-library' } },
-    { label: '版本', value: number.format(content.versions), icon: 'history' },
     { label: '公開文章', value: number.format(content.published), icon: 'globe', to: { name: 'app-published' } },
-    { label: '回收桶', value: number.format(content.trashed), icon: 'trash', to: { name: 'app-trash' } },
+    { label: '圖片', value: number.format(content.images), icon: 'image' },
+    { label: '影片', value: number.format(content.videos), icon: 'video' },
+    { label: '版本', value: number.format(content.versions), icon: 'history' },
     { label: '集合', value: number.format(content.collections), icon: 'folder', to: { name: 'app-taxonomy' } },
     { label: '標籤', value: number.format(content.tags), icon: 'sliders', to: { name: 'app-taxonomy' } },
+    { label: '回收桶', value: number.format(content.trashed), icon: 'trash', to: { name: 'app-trash' } },
   ]
+})
+
+/** Who sees the kinds that can never be public. */
+const readers: Partial<Record<Kind, string>> = { pdf: '只給成員看', mistakes: '只給成員看', links: '只給管理員看' }
+/** One tile per kind; each opens the document list with only that kind. Switched off, the lists do not show a kind, so its
+ *  tile opens nothing, and with no documents either it is left out. */
+const contentKinds = computed(() => {
+  const kinds = report.value?.content.kinds
+  if (!kinds) return []
+  return KINDS.map(({ id, name }) => {
+    const { documents, published } = kinds[id]
+    const off = (id === 'mistakes' && !mistakes.enabled) || (id === 'links' && !linkBooks.enabled)
+    const badge = id === 'gallery' ? { kind: 'gallery', icon: 'gallery' as const, text: '' }
+      : badgeOf(id === 'mistakes' || id === 'links' ? { format: 'md', presentation: id } : { format: id })
+    return {
+      id, name, badge, documents, off, published: published > 0,
+      note: off ? '功能已關閉' : readers[id] ?? (published ? `${number.format(published)} 份已公開` : documents ? '都沒有公開' : '還沒有文件'),
+      to: off ? undefined : { name: 'app-library', query: { kind: id } },
+    }
+  }).filter(kind => !kind.off || kind.documents)
 })
 
 /** Where each warning is dealt with. */
@@ -107,12 +134,29 @@ onMounted(() => {
       <div class="grid">
         <section id="content" class="card wide" aria-labelledby="content-title">
           <h2 id="content-title">內容</h2>
-          <ul class="stats">
+          <ul class="stats totals">
             <li v-for="stat in contentStats" :key="stat.label">
               <component :is="stat.to ? RouterLink : 'div'" :to="stat.to" class="stat" :class="{ link: stat.to }">
                 <UiIcon :name="stat.icon" :size="16" />
                 <span class="stat-value">{{ stat.value }}</span>
                 <span class="stat-label">{{ stat.label }}</span>
+              </component>
+            </li>
+          </ul>
+          <div class="kinds-head">
+            <h3 id="kinds-title">文件種類</h3>
+            <p>不含回收桶。點一下到「全部文件」，只列出那一種。</p>
+          </div>
+          <ul class="kinds" aria-labelledby="kinds-title">
+            <li v-for="kind in contentKinds" :key="kind.id">
+              <component :is="kind.to ? RouterLink : 'div'" :to="kind.to" class="kind" :class="{ link: kind.to }">
+                <span class="mark" :class="kind.badge.kind" aria-hidden="true">
+                  <UiIcon v-if="kind.badge.icon" :name="kind.badge.icon" :size="17" /><template v-else>{{ kind.badge.text }}</template>
+                </span>
+                <span class="kind-text"><strong>{{ kind.name }}</strong>
+                  <span class="kind-note" :class="{ public: kind.published }">{{ kind.note }}</span></span>
+                <span class="kind-count">{{ number.format(kind.documents) }}</span>
+                <UiIcon v-if="kind.to" name="chevronRight" :size="14" />
               </component>
             </li>
           </ul>
@@ -147,3 +191,29 @@ onMounted(() => {
 </template>
 
 <style scoped src="./systemPages.css"></style>
+<style scoped>
+#content { container-type: inline-size; }
+/* Eight figures: one row of eight is too tight, so even rows of four, or of two on a phone. */
+.totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kinds-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ui-space-1) var(--ui-space-4); padding-top: var(--ui-space-4); border-top: 1px solid var(--ui-border); }
+.kinds-head h3 { margin: 0; font-size: var(--ui-text-md); }
+.kinds-head p { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+.kinds { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-3); }
+.kind { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-bg-subtle); color: var(--ui-text-muted); text-decoration: none; }
+.kind.link:hover { border-color: var(--ui-border-strong); }
+.mark { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2rem; border-radius: var(--ui-radius-md); font-size: .6875rem; font-weight: 700; }
+.mark.md { background: var(--ui-accent-selected); color: var(--ui-accent-on-soft); }
+.mark.html { background: var(--ui-format-html-bg); color: var(--ui-format-html-text); }
+.mark.pdf { background: var(--ui-format-pdf-bg); color: var(--ui-format-pdf-text); }
+.mark.gallery { background: var(--ui-col-purple-bg); color: var(--ui-col-purple-fg); }
+.mark.mistakes { background: var(--ui-col-amber-bg); color: var(--ui-col-amber-fg); }
+.mark.links { background: var(--ui-col-teal-bg); color: var(--ui-col-teal-fg); }
+.kind-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.kind-text strong { color: var(--ui-text); font-weight: 600; }
+.kind-note { display: flex; align-items: center; gap: .375rem; font-size: var(--ui-text-sm); }
+.kind-note.public { color: var(--ui-public-text); }
+.kind-note.public::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-public-dot); }
+.kind-count { color: var(--ui-text); font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+@container (max-width: 52rem) { .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 34rem) { .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kinds { grid-template-columns: minmax(0, 1fr); } }
+</style>

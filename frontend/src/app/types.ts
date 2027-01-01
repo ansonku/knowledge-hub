@@ -2,6 +2,8 @@ import type { Limits } from '../fileLimits'
 import type { SearchMatches } from '../searchTerms'
 export type Format = 'html' | 'md' | 'pdf'
 export type Presentation = 'article' | 'gallery' | 'mistakes' | 'links'
+/** What a document is: albums, mistake notebooks and link books are Markdown files too. Every document is exactly one. */
+export type Kind = Format | 'gallery' | 'mistakes' | 'links'
 export type Label = { id: string; name: string }
 /** A tag from /api/tags/, with the number of non-trashed documents carrying it. */
 export type TagItem = Label & { document_count?: number }
@@ -76,6 +78,11 @@ export function badgeOf(row: { format: Format; presentation?: Presentation }) {
 const FORMATS: Record<Format, { label: string; badge: string }> = {
   html: { label: 'HTML', badge: 'HTML' }, md: { label: 'Markdown', badge: 'MD' }, pdf: { label: 'PDF', badge: 'PDF' },
 }
+/** In the order they are listed. */
+export const KINDS: { id: Kind; name: string }[] = [
+  { id: 'md', name: 'Markdown 文章' }, { id: 'html', name: 'HTML' }, { id: 'pdf', name: 'PDF' },
+  { id: 'gallery', name: '相簿' }, { id: 'mistakes', name: '錯題本' }, { id: 'links', name: '連結本' },
+]
 export const formatLabel = (format: Format) => FORMATS[format].label
 
 const timeOnly = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
