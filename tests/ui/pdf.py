@@ -11,6 +11,7 @@ from pdf_samples import sample
 
 TITLE = f"PDF 測試 {stamp}"
 PAGES = [f"Page {n} of the manual {stamp}" for n in range(1, 41)]
+PAGES[30:] = [f"Page {n} pressure valve" for n in range(31, 41)]
 PAGES[24] = f"REG A LOCK watchdog timer {stamp}"
 PAGES[29] = "watchdog again"
 BOOK = sample(PAGES, bookmarks=[("Introduction", 1), ("Registers", 25), ("Appendix", 40)], link="https://example.com/manual")
@@ -122,14 +123,29 @@ with sync_playwright() as p:
     pg.goto(f"{BASE}/app/library/?q={word}")
     row = pg.locator("tr", has=pg.get_by_role("link", name=TITLE, exact=True))
     check("the result names its pages", lambda: row.locator(".doc-page").all_inner_texts()[0] == "第 25 頁", lambda: str(row.locator(".doc-page").all_inner_texts()))
-    check("and marks the words", lambda: row.locator(".doc-snippet mark").first.inner_text().lower() == "watchdog")
+    check("and marks the words", lambda: row.locator(".found mark").first.inner_text().lower() == "watchdog")
     pg.screenshot(path=str(out / "pdf-results-1440.png"))
+    check("one page has both words: nothing to open", lambda: row.locator(".more").count() == 0)
+    pg.goto(f"{BASE}/app/library/?q=valve pressure")
+    expand = row.get_by_role("button", name="符合的頁")
+    check("says how many pages", lambda: "共 10 頁符合" in expand.inner_text() and row.locator(".doc-page").count() == 2)
+    expand.click()
+    check("opens every page in order", lambda: row.locator(".doc-page").all_inner_texts() == [f"第 {n} 頁" for n in range(31, 41)])
+    pg.screenshot(path=str(out / "pdf-pages-1440.png"))
+    expand.click()
+    check("and closes", lambda: row.locator(".doc-page").count() == 2)
+    pg.goto(f"{BASE}/app/library/?q=page")
+    expand.click()
+    check("twenty at a time", lambda: row.locator(".doc-page").count() == 20)
+    row.get_by_role("button", name="再顯示").click()
+    check("then the rest", lambda: row.locator(".doc-page").count() == 38 and row.get_by_role("button", name="再顯示").count() == 0, lambda: str(row.locator(".doc-page").count()))
+    pg.goto(f"{BASE}/app/library/?q={word}")
     row.locator(".doc-page").first.click()
     check("the page opens", lambda: page_number(pg) == "25" and drawn(pg, 25) and "page=25" in pg.url)
     check("its words are marked", lambda: {m.lower() for m in pg.locator('.page[data-page-number="25"] .highlight').all_inner_texts()} == {"watchdog", str(stamp)})
     check("the toolbar stays in sight", lambda: pg.locator(".pdf .bar").bounding_box()["y"] > 56)
     pg.goto(f"{BASE}/app/library/?q=REG_A_LOCK")
-    check("a name with drawn underscores", lambda: row.locator(".doc-page").all_inner_texts() == ["第 25 頁"] and row.locator(".doc-snippet mark").inner_text() == "REG A LOCK")
+    check("a name with drawn underscores", lambda: row.locator(".doc-page").all_inner_texts() == ["第 25 頁"] and row.locator(".found mark").inner_text() == "REG A LOCK")
     pg.keyboard.press("Control+k")
     pg.get_by_role("combobox", name="").last.fill("REG_A_LOCK")
     option = pg.get_by_role("option").filter(has_text="第 25 頁")
@@ -141,8 +157,8 @@ with sync_playwright() as p:
     check("the portal's card names the page", lambda: "第 25 頁" in card.inner_text() and "page=25" in card.get_attribute("href"))
     card.click()
     check("and leads there", lambda: page_number(pg) == "25" and pg.locator(".textLayer .highlight.selected").count() == 1)
-    pg.goto(f"{BASE}/app/library/?q={TITLE}"); row.get_by_role("link", name=TITLE, exact=True).click()
-    check("found by its title: opens at the start", lambda: page_number(pg) == "1" and box.input_value() == "")
+    pg.goto(f"{BASE}/app/library/?q=測試"); row.get_by_role("link", name=TITLE, exact=True).click()
+    check("found by its title: opens at the start", lambda: box.is_enabled() and page_number(pg) == "1" and box.input_value() == "" and "hl=" not in pg.url)
 
     # ---- Full window
     pg.get_by_label("頁碼").fill("25"); pg.get_by_label("頁碼").press("Enter")

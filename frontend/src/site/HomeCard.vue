@@ -39,10 +39,12 @@ const isPublic = computed(() => props.card.public ?? true)
       <template v-for="(piece, index) in card.matches.snippets" :key="index"><b v-if="card.matches.pages?.[index]" class="card-page">第 {{ card.matches.pages[index].toLocaleString() }} 頁</b><HighlightText :text="piece" :terms="marked" /><br v-if="index < card.matches.snippets.length - 1"></template>
     </span>
     <span v-else-if="card.excerpt" class="card-excerpt">{{ card.excerpt }}</span>
+    <span v-if="(card.matches?.page_total ?? 0) > 1" class="card-total">共 {{ card.matches!.page_total!.toLocaleString() }} 頁符合</span>
   </RouterLink>
 </template>
 
 <style scoped>
+.card-total { color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
 .card-page { margin-right: .375rem; color: var(--ui-text); font-weight: 600; white-space: nowrap; }
 .card { display: flex; flex-direction: column; gap: .625rem; overflow: hidden; padding: 0 1.375rem 1.25rem; border: 1px solid var(--ui-border); border-radius: .875rem; background: var(--ui-bg-surface); color: var(--ui-text); text-decoration: none; transition: border-color .15s, box-shadow .15s; }
 .card:hover { border-color: var(--ui-border-strong); box-shadow: var(--ui-shadow-sm); }

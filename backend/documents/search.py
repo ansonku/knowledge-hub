@@ -222,11 +222,37 @@ def closest(page, words, width=SNIPPET_WIDTH * 2 // 3):
     return best
 
 
+def pdf_words(terms):
+    return [re.compile("|".join(map(re.escape, pdf_spellings(term))), re.IGNORECASE) for term in terms]
+
+
+def pages_with_all(text, terms):
+    """[(page number, its text)] in the order of the file: the pages with every word. Words nowhere in the text (they
+    are in the title or a tag) do not count."""
+    words = [word for word in pdf_words(terms) if word.search(text)]
+    return [(number, page) for number, page in enumerate(text.split("\f"), 1) if all(word.search(page) for word in words)] \
+        if words else []
+
+
+PAGES_SHOWN = 20
+
+
+def pdf_pages(text, terms, page):
+    """One part of the full list of pages with every word, each with the piece where the words stand closest."""
+    found = pages_with_all(text, terms)
+    words = pdf_words(terms)
+    return {
+        "count": len(found), "page": page, "page_size": PAGES_SHOWN,
+        "results": [{"page": number, "snippet": piece(body, *window(body, closest(body, words)[1], SNIPPET_WIDTH))}
+                    for number, body in found[(page - 1) * PAGES_SHOWN:page * PAGES_SHOWN]],
+    }
+
+
 def pdf_snippets(text, terms, *, count=SNIPPET_COUNT):
     """(pieces, their page numbers) for a PDF's text, best page first: the one with the most of the words, and with them
     closest together; then the one with the most of those still missing. Otherwise earlier pages win, and a table of
     contents comes after the rest."""
-    words = [re.compile("|".join(map(re.escape, pdf_spellings(term))), re.IGNORECASE) for term in terms]
+    words = pdf_words(terms)
     pages = []
     for number, page in enumerate(text.split("\f"), 1):
         if found := {index for index, word in enumerate(words) if word.search(page)}:
@@ -266,7 +292,8 @@ def match_details(terms, *, title, body, document_format, collection="", tags=()
         fields.append("tags")
     if document_format == "pdf":
         pieces, pages = pdf_snippets(body or "", terms)
-        return {"fields": [*fields, "body"] if pieces else fields, "snippets": pieces, "pages": pages}
+        return {"fields": [*fields, "body"] if pieces else fields, "snippets": pieces, "pages": pages,
+                "page_total": len(pages_with_all(body or "", terms))}
     text = readable_text(body or "", document_format)
     # Many documents open by repeating their title, which the result already shows.
     if title and text.startswith(title):

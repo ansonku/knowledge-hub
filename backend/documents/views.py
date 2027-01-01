@@ -198,6 +198,18 @@ def document_detail(request, document_id):
     })
 
 
+@never_cache
+@api_view(["GET"])
+@permission_classes([CanReadLibrary])
+def matching_pages(request, document_id):
+    """Every page of a PDF with the search words, for a result that shows only the best of them."""
+    document = get_object_or_404(services.active_documents(request.user), pk=document_id, format=Document.Format.PDF)
+    terms = search.terms_of(serializers.CharField(max_length=240).run_validation(request.query_params.get("q", "")))
+    page = serializers.IntegerField(min_value=1, max_value=1_000_000).run_validation(request.query_params.get("page", 1))
+    text = Version.objects.filter(pk=document.current_version_id).values_list("search_text", flat=True).first()
+    return Response(search.pdf_pages(text or "", terms, page))
+
+
 # ---- Member workspace: favourites, recent views, activity, bulk changes ----
 
 RECENT_LIMIT = 50

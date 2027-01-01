@@ -207,7 +207,7 @@ class PdfSearchTests(PdfFixture):
         created = self.added("x")
         Version.objects.filter(pk=created["current_version"]["id"]).update(search_text=text)
         row, = self.find("WATCHDOG")
-        self.assertEqual(row["matches"], {"fields": ["body"], "snippets": ["The watchdog timer resets the chip."], "pages": [400]})
+        self.assertEqual(row["matches"], {"fields": ["body"], "snippets": ["The watchdog timer resets the chip."], "pages": [400], "page_total": 1})
         card, = self.as_user(self.viewer).get("/api/read/articles/", {"q": "watchdog"}).json()["results"]
         self.assertEqual(card["matches"]["pages"], [400])
 
@@ -250,4 +250,31 @@ class PdfSearchTests(PdfFixture):
         created = self.added("前言", "看門狗計時器")
         self.assertEqual(self.find("計時器")[0]["matches"]["pages"], [2])
         self.client.patch(f"/api/documents/{created['id']}/", {"title": "Aurora"}, content_type="application/json")
-        self.assertEqual(self.find("aurora")[0]["matches"], {"fields": ["title"], "snippets": [], "pages": []})
+        self.assertEqual(self.find("aurora")[0]["matches"], {"fields": ["title"], "snippets": [], "pages": [], "page_total": 0})
+
+    def test_every_page_with_the_words(self):
+        created = self.added("x")
+        text = "\f".join(["watchdog alone", *["the watchdog timer"] * 25, "timer alone"])
+        Version.objects.filter(pk=created["current_version"]["id"]).update(search_text=text)
+        # A word that is only in the title does not empty the list.
+        self.client.patch(f"/api/documents/{created['id']}/", {"title": "Aurora"}, content_type="application/json")
+        for words in ("watchdog timer", "aurora watchdog timer"):
+            self.assertEqual(self.find(words)[0]["matches"]["page_total"], 25, words)
+        url = f"/api/documents/{created['id']}/pages/"
+        reader = self.as_user(self.viewer)
+        first = reader.get(url, {"q": "watchdog timer"}).json()
+        self.assertEqual((first["count"], first["page_size"], [row["page"] for row in first["results"]]), (25, 20, list(range(2, 22))))
+        self.assertEqual(first["results"][0]["snippet"], "the watchdog timer")
+        last = reader.get(url, {"q": "watchdog timer", "page": 2}).json()
+        self.assertEqual([row["page"] for row in last["results"]], list(range(22, 27)))
+        self.assertEqual(reader.get(url, {"q": "aurora"}).json()["count"], 0)
+        self.assertEqual(reader.get(url, {"q": ""}).status_code, 400)
+        self.assertEqual(reader.get(f"/api/documents/{self.doc}/pages/", {"q": "x"}).status_code, 404)
+        self.assertIn(self.as_user().get(url, {"q": "watchdog"}).status_code, (401, 403))
+        self.client.delete(f"/api/documents/{created['id']}/")
+        self.assertEqual(reader.get(url, {"q": "watchdog"}).status_code, 404)
+
+    def test_words_never_on_one_page(self):
+        self.added("watchdog", "timeout")
+        matches = self.find("watchdog timeout")[0]["matches"]
+        self.assertEqual((matches["pages"], matches["page_total"]), ([1, 2], 0))

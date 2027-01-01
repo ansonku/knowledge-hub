@@ -16,11 +16,11 @@ export function markedTerms(format: string, terms: string[]) {
   return format === 'pdf' ? terms.flatMap(spellings) : terms
 }
 
-/** What the address of a search result carries: the words to mark and, for a PDF, the page of one of its snippets. */
-export function resultQuery(format: string, terms: string[], matches?: SearchMatches, snippet = 0): Record<string, string> {
+/** What the address of a search result carries: the words to mark and, for a PDF, the page that fits best. */
+export function resultQuery(format: string, terms: string[], matches?: SearchMatches): Record<string, string> {
   if (!terms.length) return {}
   if (format !== 'pdf') return { hl: terms.join(' ') }
-  const page = matches?.pages?.[snippet]
+  const page = matches?.pages?.[0]
   // Found by its title or tags only: there is nothing to look for inside.
   return page ? { page: String(page), hl: terms.join(' ') } : {}
 }

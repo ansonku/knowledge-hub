@@ -17,8 +17,9 @@ import { UNCATEGORIZED, useTaxonomy } from '../stores/taxonomy'
 import BulkDialog, { type BulkAction } from './components/BulkDialog.vue'
 import { editCollection } from './collectionEditor'
 import HighlightText from '../HighlightText.vue'
-import { markedTerms, resultQuery } from '../pdf/page'
+import { resultQuery } from '../pdf/page'
 import { matchedFields, searchTerms } from '../searchTerms'
+import PdfMatches from './components/PdfMatches.vue'
 import MetadataDialog from './components/MetadataDialog.vue'
 import FoundLinks from './linkbooks/FoundLinks.vue'
 import DocumentBadge from './components/DocumentBadge.vue'
@@ -72,8 +73,8 @@ const sortOptions = computed(() => [
   { id: 'title', name: '標題 A → Z' }, { id: '-title', name: '標題 Z → A' },
 ])
 /** Opening a result from a search marks the words in the document (P16c). */
-const documentLink = (row: DocumentRow, snippet = 0) =>
-  ({ name: 'app-document', params: { id: row.id }, query: resultQuery(row.format, terms.value, row.matches, snippet) })
+const documentLink = (row: DocumentRow) =>
+  ({ name: 'app-document', params: { id: row.id }, query: resultQuery(row.format, terms.value, row.matches) })
 const visibilityOptions = [{ id: 'public', name: '公開' }, { id: 'lagging', name: '公開 · 落後' }, { id: 'private', name: '私人' }]
 const page = computed(() => Math.max(1, Number.parseInt(queryText('page') || '1', 10) || 1))
 
@@ -466,11 +467,10 @@ function onSaved() {
                 <div class="doc-text">
                   <RouterLink :to="documentLink(row)" class="doc-title"><HighlightText :text="row.title" :terms="terms" /></RouterLink>
                   <span class="doc-path">{{ taxonomy.pathLabel(row.category) }}</span>
-                  <template v-if="row.matches">
+                  <PdfMatches v-if="row.matches?.pages?.length" :id="row.id" :title="row.title" :terms="terms" :matches="row.matches" />
+                  <template v-else-if="row.matches">
                     <span v-for="(piece, index) in row.matches.snippets" :key="index" class="doc-snippet">
-                      <!-- In a PDF every piece leads to its own page. -->
-                      <RouterLink v-if="row.matches.pages?.[index]" :to="documentLink(row, index)" class="doc-page">第 {{ row.matches.pages[index].toLocaleString() }} 頁</RouterLink>
-                      <HighlightText :text="piece" :terms="markedTerms(row.format, terms)" />
+                      <HighlightText :text="piece" :terms="terms" />
                     </span>
                     <span v-if="!row.matches.snippets.length && matchedFields(row.matches)" class="doc-fields">{{ matchedFields(row.matches) }}</span>
                   </template>
@@ -582,7 +582,6 @@ h1 { margin: 0; font-size: var(--ui-text-title); line-height: var(--ui-leading-t
 .doc-title:hover { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .18em; }
 .doc-path { color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
 .doc-snippet { margin-top: 2px; color: var(--ui-text-secondary); font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
-.doc-page { margin-right: .375rem; color: var(--ui-accent); font-weight: 600; white-space: nowrap; }
 .doc-fields { margin-top: 2px; color: var(--ui-text-muted); font-size: var(--ui-text-xs); }
 .tags { display: flex; flex-wrap: wrap; gap: var(--ui-space-1); }
 .tag { padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-pill); background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: var(--ui-text-xs); white-space: nowrap; }
