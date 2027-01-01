@@ -1,6 +1,6 @@
 import type { Limits } from '../fileLimits'
 import type { SearchMatches } from '../searchTerms'
-export type Format = 'html' | 'md'
+export type Format = 'html' | 'md' | 'pdf'
 export type Presentation = 'article' | 'gallery' | 'mistakes' | 'links'
 export type Label = { id: string; name: string }
 /** A tag from /api/tags/, with the number of non-trashed documents carrying it. */
@@ -70,10 +70,13 @@ export const contentsOf = (row: { presentation?: Presentation }) => isNotebook(r
 export function badgeOf(row: { format: Format; presentation?: Presentation }) {
   if (isNotebook(row)) return { kind: 'mistakes', icon: 'mistake' as const, text: '錯題本', title: '錯題本' }
   if (isLinkBook(row)) return { kind: 'links', icon: 'link' as const, text: '連結本', title: '連結本' }
-  return { kind: row.format, icon: undefined, text: row.format === 'html' ? 'HTML' : 'MD', title: formatLabel(row.format) }
+  return { kind: row.format, icon: undefined, text: FORMATS[row.format].badge, title: formatLabel(row.format) }
 }
 
-export const formatLabel = (format: Format) => (format === 'html' ? 'HTML' : 'Markdown')
+const FORMATS: Record<Format, { label: string; badge: string }> = {
+  html: { label: 'HTML', badge: 'HTML' }, md: { label: 'Markdown', badge: 'MD' }, pdf: { label: 'PDF', badge: 'PDF' },
+}
+export const formatLabel = (format: Format) => FORMATS[format].label
 
 const timeOnly = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
 const monthDay = new Intl.DateTimeFormat('zh-TW', { month: '2-digit', day: '2-digit' })

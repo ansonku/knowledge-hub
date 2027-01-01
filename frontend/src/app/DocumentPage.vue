@@ -33,6 +33,7 @@ import OutlineNav from '../OutlineNav.vue'
 import SearchHighlightBar from '../SearchHighlightBar.vue'
 import { useSearchHighlight } from '../searchHighlight'
 import { searchTerms } from '../searchTerms'
+import { pageOf } from '../pdf/page'
 import ActivityTab from './inspector/ActivityTab.vue'
 import LinksTab from './inspector/LinksTab.vue'
 import PublishTab from './inspector/PublishTab.vue'
@@ -57,6 +58,11 @@ const versionId = computed(() => typeof route.query.version === 'string' ? route
 const doc = useDocument(documentId, versionId)
 const { file, historical, shownVersion, draft, dirty, loading, error, saving, saveError } = doc
 
+const PdfView = defineAsyncComponent(() => import('../pdf/PdfView.vue'))
+/** One file per version, so the address is always the version's own. */
+const pdfUrl = computed(() => file.value?.format === 'pdf' && shownVersion.value
+  ? `/api/documents/${encodeURIComponent(file.value.id)}/versions/${encodeURIComponent(shownVersion.value.id)}/download/` : '')
+const pdfPage = computed(() => pageOf(route.query.page))
 const NotebookView = defineAsyncComponent(() => import('./mistakes/NotebookView.vue'))
 /** A mistake notebook keeps this page's frame, but has no editor, versions or publishing. */
 const notebook = computed(() => isNotebook(file.value))
@@ -573,7 +579,7 @@ const menuItems = computed<MenuItem[]>(() => {
     items.push(
       { label: '編輯標題與標籤', command: () => { editing.value = asRow.value } },
     )
-    // P27a: only admins add HTML versions.
+    // P27a: only admins add HTML and PDF versions.
     if (file.value.format === 'md' || session.isAdmin) items.push({ label: '上傳新版本', command: () => { uploadOpen.value = true } })
   }
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: moveToTrash })
@@ -720,6 +726,7 @@ onBeforeUnmount(() => {
             <h1>{{ file.title }}</h1>
             <div class="meta">
               <span class="chip">{{ formatLabel(file.format) }}</span>
+              <span v-if="shownVersion.page_count" class="chip">{{ shownVersion.page_count.toLocaleString() }} 頁</span>
               <span class="chip">v{{ shownVersion.number }}</span>
               <button v-if="visibility && session.isAdmin" type="button" class="chip status" :class="visibility.kind" @click="openTab('publish')">
                 <span class="dot" aria-hidden="true" />{{ visibility.label }}
@@ -761,7 +768,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <SearchHighlightBar v-if="highlightTerms.length && mode === 'read'" :terms="highlightTerms" :count="highlight.count.value"
+          <SearchHighlightBar v-if="highlightTerms.length && mode === 'read' && !pdfUrl" :terms="highlightTerms" :count="highlight.count.value"
             :index="highlight.index.value" :unsupported="file.format !== 'md'" @previous="highlight.previous" @next="highlight.next"
             @close="highlight.close" />
 
@@ -800,6 +807,14 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+
+          <!-- PDF -->
+          <template v-else-if="pdfUrl">
+            <Message v-if="file.has_text === false && !historical" severity="info" size="small" class="banner">
+              這份 PDF 沒有文字（可能是掃描檔），搜尋不到內文。
+            </Message>
+            <PdfView :url="pdfUrl" :page="pdfPage" :find="highlightTerms[0]" />
+          </template>
 
           <!-- HTML -->
           <div v-else class="html">

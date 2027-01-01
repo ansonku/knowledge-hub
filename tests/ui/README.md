@@ -18,6 +18,7 @@ tests/ui/run.sh search drafts     # 只跑幾支
 | `document_title` | 改標題、已公開文章的標題提示、重新發布 |
 | `upload_and_organize` | 上傳多個檔案並設定集合與標籤 |
 | `new_collection` | 新增集合與子集合 |
+| `pdf` | PDF：上傳與拒絕、閱讀器（跳頁、縮放、目錄、搜尋、全畫面）、版本、掃描檔、不能公開、閱讀入口、手機 |
 | `interrupted` | 回應傳到一半中斷：說明無法載入、可以重試，不會當成空的內容 |
 | `search` | 搜尋片段與標示、排序、指令面板、閱讀入口、公開站 |
 | `bulk_withdraw` | 一次下架多篇公開文章 |

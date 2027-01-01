@@ -63,6 +63,7 @@ step "testing"
 status=0
 docker run --rm --network host --ipc=host -v "$here:/tests:ro" -v "$work/credentials:/credentials:ro" \
     -v "$repo/extension:/extension:ro" -v "$repo/tests/clipper/pages:/pages:ro" \
+    -v "$repo/backend/documents/pdf_samples.py:/samples/pdf_samples.py:ro" \
     -v "$wheels:/wheels:ro" -v "$out:/out" -e UI_BASE="http://127.0.0.1:$port" -e OWNER="$(id -u):$(id -g)" \
     -e PYTHONDONTWRITEBYTECODE=1 -e JOBS="${UI_JOBS:-1}" "$playwright_image" bash -c "$playwright_install"'
         one() {

@@ -138,7 +138,7 @@ onMounted(() => {
             </li>
           </ul>
           <p class="note">
-            單一檔案上限：Markdown {{ bytes(report.config.file_limits.markdown_bytes) }}、HTML {{ bytes(report.config.file_limits.html_bytes) }}、圖片 {{ bytes(report.config.file_limits.image_bytes) }}、影片 {{ bytes(report.config.file_limits.video_bytes) }}（在「儲存空間」調整）；每批 {{ report.config.max_batch }} 檔。
+            單一檔案上限：Markdown {{ bytes(report.config.file_limits.markdown_bytes) }}、HTML {{ bytes(report.config.file_limits.html_bytes) }}、PDF {{ bytes(report.config.file_limits.pdf_bytes) }}、圖片 {{ bytes(report.config.file_limits.image_bytes) }}、影片 {{ bytes(report.config.file_limits.video_bytes) }}（在「儲存空間」調整）；每批 {{ report.config.max_batch }} 檔。
           </p>
         </section>
       </div>

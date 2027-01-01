@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
       <NewMarkdownDialog v-model:visible="creating" :default-category="createCategory" />
       <NewNotebookDialog v-if="mistakes.canCreate" v-model:visible="creatingNotebook" :default-category="createCategory" />
       <NewLinkBookDialog v-if="linkBooks.canCreate" v-model:visible="creatingLinkBook" :default-category="createCategory" />
-      <input ref="chooser" type="file" :accept="session.isAdmin ? '.md,.html' : '.md'" multiple hidden @change="onChosen">
+      <input ref="chooser" type="file" :accept="session.isAdmin ? '.md,.html,.pdf' : '.md'" multiple hidden @change="onChosen">
       <UploadTray />
       <CollectionDialog />
       <div v-if="dragDepth > 0 && !overEditor" class="drop" aria-hidden="true">

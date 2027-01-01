@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { HTML_ADMIN_ONLY, overLimit } from '../fileLimits'
+import { adminOnly, documentKind, formatOfName, overLimit } from '../fileLimits'
 import { computed, ref } from 'vue'
 import { ApiError, upload } from '../api'
 import type { DocumentRow } from '../app/types'
@@ -34,11 +34,13 @@ export const useUploads = defineStore('uploads', () => {
 
   function validate(file: File) {
     const session = useSession()
-    if (!/\.(md|html)$/i.test(file.name)) return '只支援 .md 或 .html 檔案。'
-    // P27a: HTML can run scripts once an admin allows it, so only admins add it (the server checks too).
-    if (/\.html$/i.test(file.name) && !session.isAdmin) return HTML_ADMIN_ONLY
+    const format = formatOfName(file.name)
+    if (!format) return '只支援 .md、.html 或 .pdf 檔案。'
+    // P27a: HTML can run scripts once an admin allows it, so only admins add it; PDFs too (the server checks as well).
+    const refused = adminOnly(format, session.isAdmin)
+    if (refused) return refused
     if (!file.size) return '空白檔案無法上傳。'
-    const tooBig = overLimit(/\.md$/i.test(file.name) ? 'markdown' : 'html', file.size, session.limits)
+    const tooBig = overLimit(documentKind(format), file.size, session.limits)
     if (tooBig) return tooBig
     return ''
   }

@@ -18,9 +18,10 @@ def rc4(key, data):
     return bytes(out)
 
 
-def sample(pages, *, password=None, no_copying=False):
+def sample(pages, *, password=None, no_copying=False, bookmarks=(), link=None):
     """A PDF with one line of text per page ("": an empty page). `password`: needed to open it.
-    `no_copying`: anyone can open it, but it asks readers not to copy or print."""
+    `no_copying`: anyone can open it, but it asks readers not to copy or print.
+    `bookmarks`: (title, page number) for its table of contents. `link`: an address the first page's text leads to."""
     chinese = "/F2 12 Tf"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>", b"",
@@ -57,6 +58,17 @@ def sample(pages, *, password=None, no_copying=False):
         objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R"
                        b" /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>" % number)
         kids.append(b"%d 0 R" % (number + 1))
+    if link:
+        objects.append(b"<< /Type /Annot /Subtype /Link /Rect [40 770 300 800] /Border [0 0 0] /A << /S /URI /URI (%s) >> >>" % link.encode())
+        first = int(kids[0].split()[0]) - 1
+        objects[first] = objects[first].replace(b" /Resources", b" /Annots [%d 0 R] /Resources" % len(objects))
+    if bookmarks:
+        top = len(objects) + 1
+        objects.append(b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (top + 1, top + len(bookmarks), len(bookmarks)))
+        for index, (title, page) in enumerate(bookmarks, 1):
+            near = (b" /Prev %d 0 R" % (top + index - 1) if index > 1 else b"") + (b" /Next %d 0 R" % (top + index + 1) if index < len(bookmarks) else b"")
+            objects.append(b"<< /Title (%s) /Parent %d 0 R /Dest [%s /Fit]%s >>" % (title.encode(), top, kids[page - 1], near))
+        objects[0] = b"<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R >>" % top
     objects[1] = b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(kids), b" ".join(kids))
     if entry:
         objects.append(entry)

@@ -11,6 +11,8 @@ export type VersionInfo = {
   author: string | null
   created_at: string
   size?: number
+  /** PDFs only. */
+  page_count?: number | null
   restored_from_number: number | null
 }
 
@@ -33,6 +35,8 @@ export type DocumentDetails = {
     crop: { x: number; y: number; width: number } | null; cropped: string | null
   } | null
   preview_available?: boolean
+  /** False for a PDF without any text (a scan): a search cannot find its words. */
+  has_text?: boolean
   /** P27: an admin's choice for HTML documents, and whether the site runs interactive ones at all. */
   html_mode: 'static' | 'interactive'
   html_run_site_enabled?: boolean

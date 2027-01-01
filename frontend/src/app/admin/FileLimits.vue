@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// P23c: per-file limits (Markdown, HTML, images, videos): a slider and a number field per kind, in whole MB.
+// P23c: per-file limits (Markdown, HTML, PDF, images, videos): a slider and a number field per kind, in whole MB.
 // Videos run from 10 MB to 1 GB, so their slider is logarithmic: the common 10–100 MB stretch stays usable.
 import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
@@ -8,7 +8,7 @@ import { api } from '../../api'
 import { useSession } from '../../stores/session'
 
 export type FileLimit = { label: string; mb: number; min: number; max: number; default: number }
-export type FileLimitSet = Record<'markdown' | 'html' | 'image' | 'video', FileLimit>
+export type FileLimitSet = Record<'markdown' | 'html' | 'pdf' | 'image' | 'video', FileLimit>
 type Kind = keyof FileLimitSet
 
 const props = defineProps<{ limits: FileLimitSet }>()
@@ -16,13 +16,13 @@ const emit = defineEmits<{ saved: [response: { file_limits: FileLimitSet }] }>()
 const toast = useToast()
 const session = useSession()
 
-const KINDS: Kind[] = ['markdown', 'html', 'image', 'video']
+const KINDS: Kind[] = ['markdown', 'html', 'pdf', 'image', 'video']
 const STEPS = 1000
 const CLOUDFLARE_MB = 100
-const values = ref<Record<Kind, number>>({ markdown: 0, html: 0, image: 0, video: 0 })
+const values = ref<Record<Kind, number>>({ markdown: 0, html: 0, pdf: 0, image: 0, video: 0 })
 const saving = ref(false)
 watch(() => props.limits, limits => {
-  values.value = { markdown: limits.markdown.mb, html: limits.html.mb, image: limits.image.mb, video: limits.video.mb }
+  values.value = { markdown: limits.markdown.mb, html: limits.html.mb, pdf: limits.pdf.mb, image: limits.image.mb, video: limits.video.mb }
 }, { immediate: true })
 
 const logScale = (kind: Kind) => kind === 'video'

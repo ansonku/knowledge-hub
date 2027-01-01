@@ -95,7 +95,7 @@ watch(searchText, (text, _, onCleanup) => {
   onCleanup(() => clearTimeout(timer))
 })
 
-const formatOptions = [{ id: 'md', name: 'Markdown' }, { id: 'html', name: 'HTML' }]
+const formatOptions = [{ id: 'md', name: 'Markdown' }, { id: 'html', name: 'HTML' }, { id: 'pdf', name: 'PDF' }]
 const hasFilters = computed(() => !isRecent.value && Boolean(keywords.value || format.value || tag.value || (!preset.value && visibility.value)))
 function clearFilters() {
   searchText.value = ''
@@ -258,7 +258,7 @@ const menuItems = computed<MenuItem[]>(() => {
         : isLinkBook(row) ? [] : [{ label: '新增版本', command: () => openUpload(row) }]),
     )
   }
-  if (session.isAdmin && !isCollectionOfItems(row)) items.push({ label: '發布管理', command: () => { publishing.value = row } })
+  if (session.isAdmin && !isCollectionOfItems(row) && row.format !== 'pdf') items.push({ label: '發布管理', command: () => { publishing.value = row } })
   if (session.canEdit) items.push({ separator: true }, { label: '移入回收桶', class: 'danger-item', command: () => moveToTrash(row) })
   return items
 })
@@ -502,7 +502,7 @@ function onSaved() {
       <div v-if="!loading && !rows.length" class="empty">
         <UiIcon :name="isRecent ? 'clock' : 'folder'" :size="28" />
         <p class="empty-title">{{ hasFilters ? '找不到符合條件的文件' : isRecent ? '還沒有閱讀紀錄' : preset === 'favorites' ? '還沒有收藏的文件' : preset === 'published' ? (visibility === 'lagging' ? '所有公開文章都是最新版本' : '還沒有公開文章') : '這裡還沒有文件' }}</p>
-        <p class="empty-text">{{ hasFilters ? '換個關鍵字，或清除篩選條件再試一次。' : isRecent ? '開啟任何文件後，就會出現在這裡。' : preset === 'favorites' ? '在文件頁按下星號，就能把常用文件收進這裡。' : preset === 'published' ? 'Admin 可在文件頁的「公開」分頁發布文章。' : (session.isAdmin ? '上傳 Markdown 或 HTML 檔案開始建立知識庫。' : session.canEdit ? '上傳 Markdown 檔案開始建立知識庫。' : '有文件加入後會顯示在這裡。') }}</p>
+        <p class="empty-text">{{ hasFilters ? '換個關鍵字，或清除篩選條件再試一次。' : isRecent ? '開啟任何文件後，就會出現在這裡。' : preset === 'favorites' ? '在文件頁按下星號，就能把常用文件收進這裡。' : preset === 'published' ? 'Admin 可在文件頁的「公開」分頁發布文章。' : (session.isAdmin ? '上傳 Markdown、HTML 或 PDF 檔案開始建立知識庫。' : session.canEdit ? '上傳 Markdown 檔案開始建立知識庫。' : '有文件加入後會顯示在這裡。') }}</p>
         <Button v-if="hasFilters" label="清除篩選" outlined size="small" @click="clearFilters" />
         <Button v-else-if="session.canEdit && !preset" label="上傳文件" size="small" @click="emit('upload')" />
       </div>
@@ -530,7 +530,7 @@ function onSaved() {
     <UploadDialog v-if="versionTarget" v-model:visible="uploadOpen" :target="versionTarget" @uploaded="load" />
     <BulkDialog :action="bulkAction" :ids="selected" @close="bulkAction = undefined" @done="bulkDone" />
     <MetadataDialog :document="editing" @close="editing = undefined" @saved="onSaved" />
-    <PublicationDialog v-if="publishing" :id="publishing.id" :format="publishing.format" :csrf="getCsrfToken()"
+    <PublicationDialog v-if="publishing" :id="publishing.id" :format="publishing.format === 'html' ? 'html' : 'md'" :csrf="getCsrfToken()"
       @close="publishing = undefined" @changed="load" />
   </div>
 </template>

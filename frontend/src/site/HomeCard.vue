@@ -28,6 +28,7 @@ const isPublic = computed(() => props.card.public ?? true)
       <span v-if="member" class="visibility" :class="{ public: isPublic }">{{ isPublic ? '公開' : '內部' }}</span>
       <time v-if="!featured" :datetime="cardDate(card)">{{ publicDate(cardDate(card)) }}</time>
       <span v-if="card.questions !== undefined" class="notebook">錯題本</span>
+      <span v-else-if="card.page_count">{{ card.page_count.toLocaleString() }} 頁</span>
       <span v-else>約 {{ card.reading_minutes }} 分鐘</span>
     </span>
     <span class="card-title"><HighlightText :text="card.title" :terms="terms ?? []" /></span>
