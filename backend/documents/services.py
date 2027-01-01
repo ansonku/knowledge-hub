@@ -15,7 +15,7 @@ from linkbooks import hooks as linkbooks
 from mistakes import hooks as mistakes
 from users.permissions import ensure_admin_mfa, has_role
 
-from . import activity, cover_crop, limits, quota, search, storage
+from . import activity, cover_crop, limits, pdf, quota, search, storage
 from .models import ArticlePublication, Document, DocumentImage, DocumentTrashAudit, Tag, Version, VersionRestoreAudit
 from .publication import withdraw_publication
 from .visibility import visible
@@ -53,6 +53,15 @@ def require_html_uploader(actor):
     ensure_admin_mfa(actor)
 
 
+PDF_ADMIN_ONLY = "PDF 文件只限管理員上傳。"
+
+
+def require_pdf_uploader(actor):
+    if not has_role(actor, User.Role.ADMIN):
+        raise PermissionDenied({"detail": PDF_ADMIN_ONLY, "pdf_admin_only": True})
+    ensure_admin_mfa(actor)
+
+
 def active_documents(user=None):
     """Documents this person can open: not in the trash, and mistake notebooks only while the site has them on.
 
@@ -74,47 +83,55 @@ def add_upload(actor, data, document_id=None):
     filename = upload.name
     suffix = Path(upload.name).suffix.lower().removeprefix(".")
     if suffix not in Document.Format.values:
-        raise ValidationError({"file": "只接受 .html 或 .md 檔案。"})
+        raise ValidationError({"file": "只接受 .md、.html 或 .pdf 檔案。"})
     if suffix == Document.Format.HTML:
         require_html_uploader(actor)
+    is_pdf = suffix == Document.Format.PDF
+    if is_pdf:
+        require_pdf_uploader(actor)
     kind = limits.kind_of(suffix)
     if upload.size > limits.max_bytes(kind):  # P23c: before reading it
         raise ValidationError({"file": limits.too_big(kind)})
     if base_version is None:
         # P23: uploads count against the limit; saving Markdown text in the editor does not (too small to matter).
         quota.check_space(upload.size)
-    with storage.stage(upload, max_bytes=limits.max_bytes(kind), too_big=limits.too_big(kind)) as (temporary, sha256, size), transaction.atomic():
-        lock_storage(sha256)
-        if document_id is None:
-            duplicate = Version.objects.filter(visible(actor, "document__"), sha256=sha256, document__is_trashed=False).exists()
-            if duplicate and not data["force"]:
-                raise DuplicateContent()
-            document = Document.objects.create(
-                title=data.get("title") or Path(upload.name).stem[:240] or upload.name[:240],
-                format=suffix, category=data.get("category"), created_by=actor,
-            )
-            document.tags.set(data.get("tags", []))
-            number = 1
-        else:
-            document = get_object_or_404(active_documents().select_for_update(), pk=document_id)
-            require_versions(document)
-            if document.format != suffix:
-                raise ValidationError({"file": "新版本必須維持原始文件格式。"})
-            current = Version.objects.defer("search_text").get(pk=document.current_version_id)
-            if base_version is not None:
-                if document.format != Document.Format.MARKDOWN:
-                    raise ValidationError({"file": "只支援編輯 Markdown 文件。"})
-                if current.pk != base_version:
-                    raise VersionConflict()
-                filename = current.filename
-            if current.sha256 == sha256 and not data["force"]:
-                raise DuplicateContent()
-            number = current.number + 1
+    with storage.stage(
+        upload, max_bytes=limits.max_bytes(kind), too_big=limits.too_big(kind), text=not is_pdf,
+    ) as (temporary, sha256, size):
+        # A long PDF takes seconds: before the transaction, so nothing waits on its locks.
+        content = pdf.extract(temporary) if is_pdf else None
+        with transaction.atomic():
+            lock_storage(sha256)
+            if document_id is None:
+                duplicate = Version.objects.filter(visible(actor, "document__"), sha256=sha256, document__is_trashed=False).exists()
+                if duplicate and not data["force"]:
+                    raise DuplicateContent()
+                document = Document.objects.create(
+                    title=data.get("title") or Path(upload.name).stem[:240] or upload.name[:240],
+                    format=suffix, category=data.get("category"), created_by=actor,
+                )
+                document.tags.set(data.get("tags", []))
+                number = 1
+            else:
+                document = get_object_or_404(active_documents().select_for_update(), pk=document_id)
+                require_versions(document)
+                if document.format != suffix:
+                    raise ValidationError({"file": "新版本必須維持原始文件格式。"})
+                current = Version.objects.defer("search_text").get(pk=document.current_version_id)
+                if base_version is not None:
+                    if document.format != Document.Format.MARKDOWN:
+                        raise ValidationError({"file": "只支援編輯 Markdown 文件。"})
+                    if current.pk != base_version:
+                        raise VersionConflict()
+                    filename = current.filename
+                if current.sha256 == sha256 and not data["force"]:
+                    raise DuplicateContent()
+                number = current.number + 1
 
-        publish_version(
-            document, actor, temporary, sha256, size, number, filename,
-            data.get("note", ""), "markdown_edit" if base_version else "upload",
-        )
+            publish_version(
+                document, actor, temporary, sha256, size, number, filename,
+                data.get("note", ""), "markdown_edit" if base_version else "upload", content=content,
+            )
     return document
 
 
@@ -259,16 +276,21 @@ def lock_storage(sha256):
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [int.from_bytes(bytes.fromhex(sha256[:16]), "big", signed=True)])
 
 
-def publish_version(document, actor, temporary, sha256, size, number, filename, note, source, restored_from=None):
-    with temporary.open("rb") as stream:
-        search_text = search.extract(stream, document.format)
+def publish_version(document, actor, temporary, sha256, size, number, filename, note, source, restored_from=None, content=None):
+    """`content`: the text and page count of a PDF, which the caller has read already."""
+    if document.format == Document.Format.PDF:
+        search_text, page_count = content or pdf.extract(temporary)
+    else:
+        page_count = None
+        with temporary.open("rb") as stream:
+            search_text = search.extract(stream, document.format)
     version_id = uuid.uuid4()
     path = storage.publish(temporary, document.id, version_id)
     version = Version.objects.create(
         id=version_id, document=document, number=number, path=path, filename=filename,
         sha256=sha256, size=size, note=note, created_by=actor, source=source,
         restored_from=restored_from, restored_from_number=restored_from.number if restored_from else None,
-        search_text=search_text,
+        search_text=search_text, page_count=page_count,
     )
     document.current_version = version
     document.save(update_fields=["current_version", "updated_at"])
@@ -287,9 +309,12 @@ def publish_version(document, actor, temporary, sha256, size, number, filename, 
 
 def restore_version(actor, document_id, version_id, *, base_version, note=""):
     require_editor(actor)
-    selected = get_object_or_404(Version.objects.defer("search_text"), pk=version_id, document_id=document_id, document__is_trashed=False)
+    selected = get_object_or_404(
+        Version.objects.select_related("document").defer("search_text"), pk=version_id, document_id=document_id, document__is_trashed=False,
+    )
+    is_pdf = selected.document.format == Document.Format.PDF
     with storage.open_version(selected, document_id) as original, storage.stage(
-        File(original), max_bytes=selected.size,
+        File(original), max_bytes=selected.size, text=not is_pdf,
     ) as (temporary, sha256, size), transaction.atomic():
         if sha256 != selected.sha256 or size != selected.size:
             raise ValidationError({"detail": "舊版檔案完整性檢查失敗。"})
@@ -304,6 +329,8 @@ def restore_version(actor, document_id, version_id, *, base_version, note=""):
         version = publish_version(
             document, actor, temporary, sha256, size, previous.number + 1,
             selected.filename, note, "restore", restored_from=selected,
+            # The same bytes, so the text read from them the first time still holds.
+            content=(selected.search_text, selected.page_count) if is_pdf and selected.search_text is not None else None,
         )
         VersionRestoreAudit.objects.create(
             document=document, actor=actor, restored_from=selected, previous_version=previous, new_version=version,

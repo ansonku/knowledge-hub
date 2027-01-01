@@ -15,7 +15,8 @@ def root():
 
 
 @contextmanager
-def stage(upload, *, max_bytes, too_big="檔案超過大小上限。"):
+def stage(upload, *, max_bytes, too_big="檔案超過大小上限。", text=True):
+    """A checked copy of an upload in staging/, removed afterwards. `text`: it must be UTF-8 (everything but a PDF)."""
     limit = max_bytes
     directory = root() / "staging"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -28,7 +29,8 @@ def stage(upload, *, max_bytes, too_big="檔案超過大小上限。"):
                 size += len(chunk)
                 if size > limit:
                     raise ValidationError({"file": too_big})
-                decoder.decode(chunk)
+                if text:
+                    decoder.decode(chunk)
                 sha.update(chunk)
                 temporary.write(chunk)
             decoder.decode(b"", final=True)

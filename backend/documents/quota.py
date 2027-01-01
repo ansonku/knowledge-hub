@@ -119,6 +119,7 @@ class FileLimitsInput(serializers.Serializer):
     """P23c: whole MB within each kind's range; null goes back to the default."""
     markdown = serializers.IntegerField(required=False, allow_null=True, min_value=limits.RANGES["markdown"][1], max_value=limits.RANGES["markdown"][2])
     html = serializers.IntegerField(required=False, allow_null=True, min_value=limits.RANGES["html"][1], max_value=limits.RANGES["html"][2])
+    pdf = serializers.IntegerField(required=False, allow_null=True, min_value=limits.RANGES["pdf"][1], max_value=limits.RANGES["pdf"][2])
     image = serializers.IntegerField(required=False, allow_null=True, min_value=limits.RANGES["image"][1], max_value=limits.RANGES["image"][2])
     video = serializers.IntegerField(required=False, allow_null=True, min_value=limits.RANGES["video"][1], max_value=limits.RANGES["video"][2])
 
