@@ -50,7 +50,7 @@ Two places hold everything, and they only make sense together:
 
 | What | Where |
 |---|---|
-| File contents: Markdown and HTML versions, images, videos | Compose volume `document_data`, mounted at `DOCUMENT_STORAGE` (default `/var/lib/knowledge-hub/documents`) |
+| File contents: Markdown, HTML and PDF versions, images, videos | Compose volume `document_data`, mounted at `DOCUMENT_STORAGE` (default `/var/lib/knowledge-hub/documents`) |
 | Everything else: titles, collections, tags, version history, activity, publication state, search text, link and image references | PostgreSQL (volume `postgres_data`) |
 
 Back up and restore both volumes together, from the same moment. Either one alone cannot be matched to the other.
@@ -58,7 +58,7 @@ Back up and restore both volumes together, from the same moment. Either one alon
 Layout under `DOCUMENT_STORAGE`:
 
 ```
-versions/<document id>/<version id>        one file per version of a Markdown or HTML document, no extension
+versions/<document id>/<version id>        one file per version of a Markdown, HTML or PDF document, no extension
 images/<document id>/<image id>.<format>   png, jpeg, gif or webp, pasted into Markdown
 videos/<document id>/<video id>.<format>   mp4 or webm, embedded in Markdown
 staging/                                   uploads being checked; empty when idle

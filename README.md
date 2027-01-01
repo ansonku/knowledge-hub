@@ -188,9 +188,9 @@ docker compose run --rm --user "$(id -u):$(id -g)" \
 
 ## M2 文件庫
 
-登入後開啟 [全部文件](http://localhost:18080/app/library/)。Admin 和 Editor 可管理集合與標籤、上傳 UTF-8 Markdown 或 HTML（可直接把檔案拖進視窗），以及從文件頁或清單列選單更新指定文件的版本。Viewer 可讀取清單與下載原始檔。上傳匣會逐檔上傳，因此其中一檔失敗時，其他檔案仍可成功儲存。每個成功上傳的檔案各自建立一份文件和 v1。
+登入後開啟 [全部文件](http://localhost:18080/app/library/)。Admin 和 Editor 可管理集合與標籤、上傳 UTF-8 Markdown（可直接把檔案拖進視窗），以及從文件頁或清單列選單更新指定文件的版本。HTML 和 PDF 只有 Admin 能上傳；PDF 只給登入的成員看，不能公開。Viewer 可讀取清單與下載原始檔。上傳匣會逐檔上傳，因此其中一檔失敗時，其他檔案仍可成功儲存。每個成功上傳的檔案各自建立一份文件和 v1。
 
-單一檔案的上限由 Admin 在「管理 › 系統狀態 › 儲存空間」設定（Markdown 1～50 MB、HTML 1～100 MB、圖片 1～30 MB、影片 10 MB～1 GB；預設 50、50、10、200 MB），瀏覽器在送出前檢查，伺服器也會再檢查。Nginx 的 `client_max_body_size` 已涵蓋各類範圍的上端，不需要隨設定調整。每批最多 20 檔，可用 `DOCUMENT_MAX_BATCH` 調整。
+單一檔案的上限由 Admin 在「管理 › 系統狀態 › 儲存空間」設定（Markdown 1～50 MB、HTML 1～100 MB、PDF 1～100 MB、圖片 1～30 MB、影片 10 MB～1 GB；預設 50、50、50、10、200 MB），瀏覽器在送出前檢查，伺服器也會再檢查。Nginx 的 `client_max_body_size` 已涵蓋各類範圍的上端，不需要隨設定調整。每批最多 20 檔，可用 `DOCUMENT_MAX_BATCH` 調整。
 
 文件原始內容存在 Compose 的 `document_data` volume。備份須同時包含這個 volume 和 PostgreSQL 的 `postgres_data`；開發環境的 `backup` 服務會把備份放在 `backup_data` volume（因為和文件不在同一個 volume，快照是複製而不是硬連結）。Markdown 中嵌入的影片也在同一個 volume 的 `videos/` 目錄（單檔上限由 Admin 設定，預設 200 MB、最大 1 GB），會讓備份明顯變大。完整的目錄結構、命名規則與清理方式見 [ARCHITECTURE.md 的 File storage](docs/docs/ARCHITECTURE.md#file-storage)。
 
@@ -224,7 +224,7 @@ Admin 和 Editor 可從舊版選擇還原。系統會複製舊版內容，建立
 
 ## M5 搜尋與回收桶
 
-文件清單與 Ctrl／⌘K 指令面板可搜尋標題、集合、標籤及目前版本正文。HTML 索引只擷取文字，略過腳本與樣式。PostgreSQL 全文搜尋處理詞彙比對，中文可用連續字串查詢。啟動後會補建舊文件目前版本的索引；若需手動重試，可執行 `docker compose exec backend python manage.py index_document_search`。
+文件清單與 Ctrl／⌘K 指令面板可搜尋標題、集合、標籤及目前版本正文。HTML 索引只擷取文字，略過腳本與樣式。PDF 索引整份文字，結果標出頁碼，點下去開到那一頁。PostgreSQL 全文搜尋處理詞彙比對，中文可用連續字串查詢。啟動後會補建舊文件目前版本的索引；若需手動重試，可執行 `docker compose exec backend python manage.py index_document_search`。
 
 Admin 和 Editor 可在回收桶 `/app/trash/` 還原文件及所有版本，也可批次還原。只有 Admin 可以永久刪除（從每列的「⋯」選單），必須輸入完整文件標題。移入回收桶、還原及永久刪除都會留下稽核紀錄。若檔案清理暫時失敗，系統保留清理工作，可在重新啟動環境時重試，或執行 `docker compose exec backend python manage.py finish_document_deletions`。
 
