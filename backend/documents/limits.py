@@ -13,6 +13,7 @@ MB = 1024 * 1024
 RANGES = {
     "markdown": ("Markdown 文件", 1, 50, 50),
     "html": ("HTML 文件", 1, 100, 50),
+    "pdf": ("PDF 文件", 1, 100, 50),
     "image": ("圖片", 1, 30, 10),
     "video": ("影片", 10, 1024, 200),
 }
@@ -20,7 +21,7 @@ FIELDS = {kind: f"{kind}_max_mb" for kind in RANGES}
 
 
 def kind_of(document_format):
-    return "markdown" if document_format == Document.Format.MARKDOWN else "html"
+    return {Document.Format.MARKDOWN: "markdown", Document.Format.PDF: "pdf"}.get(document_format, "html")
 
 
 def megabytes(kind, site=None):

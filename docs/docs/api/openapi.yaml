@@ -962,6 +962,7 @@ paths:
                 limits:
                   markdown_bytes: 52428800
                   html_bytes: 52428800
+                  pdf_bytes: 52428800
                   image_bytes: 10485760
                   video_bytes: 209715200
                   batch: 20
@@ -1044,6 +1045,7 @@ paths:
                 limits:
                   markdown_bytes: 52428800
                   html_bytes: 52428800
+                  pdf_bytes: 52428800
                   image_bytes: 10485760
                   video_bytes: 209715200
                   batch: 20
@@ -1494,6 +1496,7 @@ paths:
           enum:
           - md
           - html
+          - pdf
       - name: tag
         in: query
         required: false
@@ -1608,6 +1611,7 @@ paths:
                 limits:
                   markdown_bytes: 52428800
                   html_bytes: 52428800
+                  pdf_bytes: 52428800
                   image_bytes: 10485760
                   video_bytes: 209715200
                   batch: 20
@@ -1634,7 +1638,7 @@ paths:
                 file:
                   type: string
                   contentMediaType: application/octet-stream
-                  description: .md 或 .html
+                  description: .md、.html 或 .pdf；HTML 和 PDF 只限管理員
                 title:
                   type: string
                   maxLength: 240
@@ -1709,7 +1713,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
-          description: 沒有權限，或非管理員上傳 HTML
+          description: 沒有權限，或非管理員上傳 HTML 或 PDF（PDF 是 pdf_admin_only）
           content:
             application/json:
               schema:
@@ -1935,6 +1939,7 @@ paths:
                     enum:
                     - md
                     - html
+                    - pdf
                   category:
                     type:
                     - string
@@ -1994,6 +1999,9 @@ paths:
                   preview_available:
                     type: boolean
                     description: 現在能不能執行這份 HTML
+                  has_text:
+                    type: boolean
+                    description: PDF 沒有文字（掃描檔）時是 false，搜尋不到內文
                   html_run_site_enabled:
                     type: boolean
                     description: 網站是否允許執行 HTML
@@ -2062,6 +2070,7 @@ paths:
                 is_public: true
                 published_version: 2
                 preview_available: false
+                has_text: true
                 html_run_site_enabled: false
                 comments_site_enabled: true
                 clipped: null
@@ -2162,6 +2171,7 @@ paths:
                     enum:
                     - md
                     - html
+                    - pdf
                   category:
                     type:
                     - string
@@ -2323,6 +2333,15 @@ paths:
                 contentMediaType: application/octet-stream
         '400':
           $ref: '#/components/responses/BadRequest'
+        '206':
+          description: 檔案的一段；請求要帶單一區段的 Range
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        '416':
+          description: Range 超出檔案範圍
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2503,6 +2522,7 @@ paths:
                           enum:
                           - md
                           - html
+                          - pdf
                         category:
                           type:
                           - string
@@ -2570,6 +2590,14 @@ paths:
                               type: array
                               items:
                                 type: string
+                            pages:
+                              type: array
+                              items:
+                                type: integer
+                              description: 只有 PDF 才有：每個片段在檔案裡的第幾頁
+                            page_total:
+                              type: integer
+                              description: 只有 PDF 才有：同時有全部的字的頁數
                           description: 搜尋命中的欄位與片段；只有搜尋時才有
                         viewed_at:
                           type: string
@@ -2627,6 +2655,77 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+      security:
+      - sessionCookie: []
+  /api/documents/{id}/pages/:
+    get:
+      operationId: listMatchingPages
+      tags:
+      - 文件
+      summary: 列出 PDF 符合搜尋的頁
+      x-permission: 成員
+      description: 只適用 PDF。列出同時有全部的字的頁，依檔案裡的順序，每次 20 頁。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 資源的 id
+        schema:
+          type: string
+          format: uuid
+      - name: q
+        in: query
+        required: true
+        description: 搜尋字，以空白分詞，最多 240 字
+        schema:
+          type: string
+          maxLength: 240
+      - name: page
+        in: query
+        required: false
+        description: 第幾批
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    description: 符合的總頁數
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        page:
+                          type: integer
+                          description: 檔案裡的第幾頁
+                        snippet:
+                          type: string
+              example:
+                count: 37
+                page: 1
+                page_size: 20
+                results:
+                - page: 312
+                  snippet: …The watchdog timer resets the chip…
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
       security:
       - sessionCookie: []
   /api/documents/{id}/activity/:
@@ -3340,6 +3439,15 @@ paths:
               schema:
                 type: string
                 contentMediaType: application/octet-stream
+        '206':
+          description: 檔案的一段；請求要帶單一區段的 Range
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        '416':
+          description: Range 超出檔案範圍
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5498,6 +5606,7 @@ paths:
                     type: string
                   body:
                     type: string
+                    description: PDF 是空字串
                   image_sizes:
                     type: object
                     additionalProperties:
@@ -5516,8 +5625,19 @@ paths:
                       format: uuid
                     description: 文中連到、而且讀者能開啟的文件 id
                   reading_minutes:
-                    type: integer
-                    description: 預估閱讀分鐘數
+                    type:
+                    - integer
+                    - 'null'
+                    description: 預估閱讀分鐘數；PDF 是 null
+                  page_count:
+                    type:
+                    - integer
+                    - 'null'
+                    description: PDF 的頁數；其他格式是 null
+                  version_id:
+                    type: string
+                    format: uuid
+                    description: 目前版本的 id；PDF 從這個版本的下載網址讀取
                   collection:
                     anyOf:
                     - $ref: '#/components/schemas/CollectionRef'
@@ -6806,6 +6926,7 @@ paths:
                   file_limits:
                     markdown_bytes: 52428800
                     html_bytes: 52428800
+                    pdf_bytes: 52428800
                     image_bytes: 10485760
                     video_bytes: 209715200
                     batch: 20
@@ -7065,6 +7186,19 @@ paths:
                             type: integer
                           default:
                             type: integer
+                      pdf:
+                        type: object
+                        properties:
+                          label:
+                            type: string
+                          mb:
+                            type: integer
+                          min:
+                            type: integer
+                          max:
+                            type: integer
+                          default:
+                            type: integer
                       image:
                         type: object
                         properties:
@@ -7130,6 +7264,12 @@ paths:
                     min: 1
                     max: 100
                     default: 50
+                  pdf:
+                    label: PDF 文件
+                    mb: 50
+                    min: 1
+                    max: 100
+                    default: 50
                   image:
                     label: 圖片
                     mb: 10
@@ -7168,7 +7308,7 @@ paths:
                   description: 全站上限（位元組）；null 為不限
                 file_limits:
                   type: object
-                  description: markdown、html、image、video 的單檔上限（MB）；null 回到預設
+                  description: markdown、html、pdf、image、video 的單檔上限（MB）；null 回到預設
             example:
               limit: 536870912000
               file_limits:
@@ -7279,6 +7419,19 @@ paths:
                             type: integer
                           default:
                             type: integer
+                      pdf:
+                        type: object
+                        properties:
+                          label:
+                            type: string
+                          mb:
+                            type: integer
+                          min:
+                            type: integer
+                          max:
+                            type: integer
+                          default:
+                            type: integer
                       image:
                         type: object
                         properties:
@@ -7340,6 +7493,12 @@ paths:
                     default: 50
                   html:
                     label: HTML 文件
+                    mb: 50
+                    min: 1
+                    max: 100
+                    default: 50
+                  pdf:
+                    label: PDF 文件
                     mb: 50
                     min: 1
                     max: 100
@@ -16293,6 +16452,11 @@ components:
           description: 檔案內容的 SHA-256
         size:
           type: integer
+        page_count:
+          type:
+          - integer
+          - 'null'
+          description: PDF 的頁數；其他格式是 null
         note:
           type: string
         created_at:
@@ -16367,6 +16531,7 @@ components:
           enum:
           - md
           - html
+          - pdf
         category:
           type:
           - string
@@ -16425,6 +16590,7 @@ components:
           enum:
           - md
           - html
+          - pdf
         category:
           type:
           - string
@@ -16492,6 +16658,14 @@ components:
               type: array
               items:
                 type: string
+            pages:
+              type: array
+              items:
+                type: integer
+              description: 只有 PDF 才有：每個片段在檔案裡的第幾頁
+            page_total:
+              type: integer
+              description: 只有 PDF 才有：同時有全部的字的頁數
           description: 搜尋命中的欄位與片段；只有搜尋時才有
     Limits:
       type: object
@@ -16499,6 +16673,8 @@ components:
         markdown_bytes:
           type: integer
         html_bytes:
+          type: integer
+        pdf_bytes:
           type: integer
         image_bytes:
           type: integer
@@ -16686,12 +16862,20 @@ components:
           enum:
           - md
           - html
+          - pdf
         excerpt:
           type: string
           description: 摘要，約 120 字
         reading_minutes:
-          type: integer
-          description: 預估閱讀分鐘數
+          type:
+          - integer
+          - 'null'
+          description: 預估閱讀分鐘數；PDF 是 null
+        page_count:
+          type:
+          - integer
+          - 'null'
+          description: PDF 的頁數；其他格式是 null
         collection:
           anyOf:
           - $ref: '#/components/schemas/CollectionRef'
@@ -16729,6 +16913,14 @@ components:
               type: array
               items:
                 type: string
+            pages:
+              type: array
+              items:
+                type: integer
+              description: 只有 PDF 才有：每個片段在檔案裡的第幾頁
+            page_total:
+              type: integer
+              description: 只有 PDF 才有：同時有全部的字的頁數
           description: 搜尋命中的欄位與片段；只有搜尋時才有
         updated_at:
           type: string

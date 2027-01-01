@@ -106,6 +106,7 @@
 | --- | --- | --- |
 | Markdown | 1–50 MB | 50 MB |
 | HTML | 1–100 MB | 50 MB |
+| PDF | 1–100 MB | 50 MB |
 | 圖片 | 1–30 MB | 10 MB |
 | 影片 | 10–1024 MB | 200 MB |
 
@@ -198,7 +199,7 @@
   "id": "…", "username": "…", "email": "…", "display_name": "…", "role": "admin",
   "csrf_token": "…",
   "mfa": {"enabled": true, "recovery_codes": 10, "required": false},
-  "limits": {"markdown_bytes": 52428800, "html_bytes": 52428800, "image_bytes": 10485760, "video_bytes": 209715200, "batch": 20}
+  "limits": {"markdown_bytes": 52428800, "html_bytes": 52428800, "pdf_bytes": 52428800, "image_bytes": 10485760, "video_bytes": 209715200, "batch": 20}
 }
 ```
 
@@ -267,6 +268,7 @@
 | `PUT /api/documents/<id>/html-mode/` | 管理員 | HTML 的顯示方式 |
 | `PUT`、`DELETE /api/documents/<id>/favorite/` | 成員 | 加入、取消收藏（204） |
 | `POST /api/documents/<id>/view/` | 成員 | 記錄最近閱讀，保留 50 份（204） |
+| `GET /api/documents/<id>/pages/` | 成員 | PDF 裡有全部搜尋字的頁，`q` 必填，每次 20 頁 |
 | `GET /api/documents/<id>/activity/` | 成員 | 這份文件的活動 |
 | `GET /api/activity/` | 成員 | 全部活動 |
 | `GET /api/me/recent/` | 成員 | 最近閱讀，`limit` 1–50，預設 10 |
@@ -281,7 +283,7 @@
 | `ordering` | `-updated_at`、`updated_at`、`title`、`-title`、`relevance`。有 `q` 時預設 `relevance`，否則 `-updated_at` |
 | `category` | 集合 id，或 `uncategorized` |
 | `category_scope` | `subtree`（預設，含子集合）或 `direct` |
-| `file_format` | `md` 或 `html` |
+| `file_format` | `md`、`html` 或 `pdf` |
 | `tag` | 標籤 id |
 | `visibility` | `public`、`private`、`lagging`（公開版本落後） |
 | `favorite` | `1` 或 `true` |
@@ -289,19 +291,23 @@
 
 回應：`count`、`page`、`page_size`、`ordering`、`results`、`limits`。每筆是文件物件加上 `is_public`、`is_favorite`、`published_version`；錯題本另有 `question_count`，連結本另有 `link_count`。有 `q` 時附 `matches: {"fields": ["title", "collection", "tags", "body"], "snippets": […]}`。
 
+PDF 的 `matches` 另有 `pages`：每個片段在檔案裡的第幾頁，順序和 `snippets` 相同，第一個是最符合的頁；以及 `page_total`：同時有全部的字的頁數（只出現在標題、標籤或集合的字不算）。帶底線的字也會找到底線是畫上去的寫法，例如 `REG_A_LOCK` 找得到 `REG A LOCK`。閱讀入口的搜尋也一樣。
+
 ### 建立與修改
 
 **`POST /api/documents/`**（`multipart/form-data`）
 
 | 欄位 | 說明 |
 | --- | --- |
-| `file` | 必填，`.md` 或 `.html`。HTML 只限管理員 |
+| `file` | 必填，`.md`、`.html` 或 `.pdf`。HTML 和 PDF 只限管理員 |
 | `title` | 選填，預設用檔名 |
 | `category`、`tags` | 選填，id；`tags` 可重複 |
 | `note` | 選填，版本備註，最多 500 字 |
 | `force` | 內容與既有文件相同時，仍要儲存 |
 
-內容重複且沒有 `force` 時回 409。非管理員上傳 HTML 回 403 與 `html_admin_only: true`。
+內容重複且沒有 `force` 時回 409。非管理員上傳 HTML 回 403 與 `html_admin_only: true`，上傳 PDF 回 403 與 `pdf_admin_only: true`。
+
+PDF 有密碼、已損壞，或在 30 秒內讀不完時回 400，說明在 `file`。沒有文字的 PDF（掃描檔）可以上傳，但搜尋不到內文。PDF 不能公開，`POST /api/documents/<id>/publication/` 會回 400。
 
 **`POST /api/documents/new/`**：`{"title", "category", "tags"}`，只有 `title` 必填。
 
@@ -317,7 +323,7 @@
 | `cover_image` | 這份文件自己的圖片 id；`null` 移除 |
 | `cover_crop` | `{"x", "y", "width"}`，原圖像素；`null` 清除 |
 
-`GET` 的回應除了文件物件，還有 `is_favorite`、`is_public`、`published_version`、`preview_available`、`html_run_site_enabled`、`comments_site_enabled`。`PATCH` 只附後三項。
+`GET` 的回應除了文件物件，還有 `is_favorite`、`is_public`、`published_version`、`preview_available`、`html_run_site_enabled`、`comments_site_enabled`、`has_text`（PDF 沒有文字時是 `false`）。`PATCH` 只附 `preview_available`、`html_run_site_enabled`、`comments_site_enabled`。
 
 **`POST /api/documents/bulk/`**：`{"ids": [1–100 個], "action", "category", "tags"}`，回 `{"count"}`。全部成功或全部不變。
 
@@ -331,7 +337,7 @@
 
 **`PUT /api/documents/<id>/html-mode/`**：`{"html_mode": "static|interactive"}`，只適用 HTML 文件。
 
-**`GET /api/documents/<id>/download/`**：以附件下載。可帶 `?version=<id>` 確認仍是目前版本，不是則回 409。
+**`GET /api/documents/<id>/download/`**：以附件下載，支援單一區段的 Range 和 `If-Range`。可帶 `?version=<id>` 確認仍是目前版本，不是則回 409。
 
 ### 活動紀錄
 
@@ -349,13 +355,14 @@
 | `POST versions/` | 編輯 | 上傳新版本（201） |
 | `POST markdown/` | 編輯 | 儲存編輯器內容為新版本（201） |
 | `GET versions/<vid>/` | 成員 | 單一版本的資訊 |
-| `GET versions/<vid>/download/` | 成員 | 下載這個版本 |
+| `GET versions/<vid>/download/` | 成員 | 下載這個版本，支援單一區段的 Range |
 | `GET versions/<vid>/reading/` | 成員 | HTML 版本的靜態閱讀內容 `{"body"}` |
 | `POST versions/<vid>/restore/` | 編輯 | 以舊版內容建立新版本（201） |
 | `POST versions/<vid>/delete/` | 管理員 | 永久刪除這個版本（204） |
 
 - 版本歷史回 `current`、`count`、`page_size`、`results`，以及已刪除版本的 `deleted`（`number`、`deleted_at`、`deleted_by`、`reason`）。
 - 上傳與儲存都用 `multipart/form-data`：`file`、`note`、`force`。`markdown/` 另外必填 `base_version`。
+- PDF 版本有 `page_count`（頁數），其他格式是 `null`。
 - 新版本必須維持原本的格式。內容與目前版本相同時回 409，可用 `force` 略過。
 - `base_version` 不是目前版本時回 409，表示有人先存了新版本。
 - 還原的內容是 `{"base_version", "note"}`。
@@ -490,6 +497,8 @@
 | `GET /api/read/nav/` | 成員 | 側邊導覽，最多 2000 篇 |
 | `GET /api/read/articles/` | 成員 | 清單與搜尋，每頁 20 筆；參數同公開站 |
 | `GET /api/read/articles/<id>/` | 成員 | 目前版本的內容 |
+
+清單與文章都有 `page_count`。PDF 的 `reading_minutes` 是 `null`、`body` 是空字串；用 `version_id` 從 `/api/documents/<id>/versions/<version_id>/download/` 讀取檔案。
 
 格式和公開站相近，但以 `updated_at` 取代 `published_at`，並多了 `public`（是否已公開）；單篇另有 `version_number`。錯題本的卡片附 `questions`（題數）。
 

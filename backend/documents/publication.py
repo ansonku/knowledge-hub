@@ -84,6 +84,8 @@ def publish(document, actor, data):
         raise ValidationError({"detail": "連結本不能公開。"})
     if clipper.is_clipped(document):
         raise ValidationError({"detail": "收藏的文章不能公開。要分享給別人，請傳原文網址。"})
+    if document.format == Document.Format.PDF:
+        raise ValidationError({"detail": "PDF 文件不能公開，只有登入的成員看得到。"})
     if data["title"] != document.title:
         raise ValidationError("文件標題已變更，請重新開啟發布設定後確認。")
     version = get_object_or_404(document.versions.defer("search_text"), pk=data["version"])

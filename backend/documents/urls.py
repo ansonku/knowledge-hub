@@ -37,6 +37,7 @@ urlpatterns = [
     path("documents/<uuid:document_id>/favorite/", views.favorite),
     path("documents/<uuid:document_id>/view/", views.record_view),
     path("documents/<uuid:document_id>/activity/", views.document_activity),
+    path("documents/<uuid:document_id>/pages/", views.matching_pages),
     path("activity/", views.activity_feed),
     path("me/recent/", views.recent),
     path("trash/", views.trash_list),

@@ -6,7 +6,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.utils import timezone
 from django.db.models.deletion import ProtectedError
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers, status, viewsets
@@ -30,6 +30,7 @@ from .models import (
 )
 from .public_html import readable_html
 from .publication import album_filter, published_articles, version_body
+from .ranges import file_response
 from .serializers import (
     ActivitySerializer,
     BulkChange,
@@ -190,8 +191,23 @@ def document_detail(request, document_id):
         # P27b: whether the site lets admins run HTML at all, so the document settings can say so.
         "html_run_site_enabled": htmlrun.site_allows(),
         "comments_site_enabled": CommentSettings.current().enabled,
+        # False for a PDF without any text (a scan): its words cannot be searched.
+        "has_text": document.format != Document.Format.PDF
+        or not Version.objects.filter(pk=document.current_version_id, search_text="").exists(),
         "clipped": clipper.source_of(document),  # where a clipped article came from, or null
     })
+
+
+@never_cache
+@api_view(["GET"])
+@permission_classes([CanReadLibrary])
+def matching_pages(request, document_id):
+    """Every page of a PDF with the search words, for a result that shows only the best of them."""
+    document = get_object_or_404(services.active_documents(request.user), pk=document_id, format=Document.Format.PDF)
+    terms = search.terms_of(serializers.CharField(max_length=240).run_validation(request.query_params.get("q", "")))
+    page = serializers.IntegerField(min_value=1, max_value=1_000_000).run_validation(request.query_params.get("page", 1))
+    text = Version.objects.filter(pk=document.current_version_id).values_list("search_text", flat=True).first()
+    return Response(search.pdf_pages(text or "", terms, page))
 
 
 # ---- Member workspace: favourites, recent views, activity, bulk changes ----
@@ -375,9 +391,13 @@ def html_mode(request, document_id):
     return Response({"html_mode": document.html_mode, "html_run_site_enabled": htmlrun.site_allows()})
 
 
-def version_attachment(version, document_id):
+def version_attachment(request, version, document_id):
     file = storage.open_version(version, document_id)
-    response = FileResponse(file, as_attachment=True, filename=version.filename, content_type="application/octet-stream")
+    # In parts when asked: the PDF reader fetches what it shows.
+    response = file_response(
+        request, file, version.size, version.sha256,
+        as_attachment=True, filename=version.filename, content_type="application/octet-stream",
+    )
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     return response
@@ -394,14 +414,14 @@ def download(request, document_id):
     requested = request.query_params.get("version")
     if requested and requested != str(version.pk):
         return Response({"detail": "文件已有新版本，請重新載入。"}, status=status.HTTP_409_CONFLICT)
-    return version_attachment(version, document_id)
+    return version_attachment(request, version, document_id)
 
 
 @never_cache
 @api_view(["GET"])
 @permission_classes([CanReadLibrary])
 def download_version(request, document_id, version_id):
-    return version_attachment(get_object_or_404(document_versions(document_id), pk=version_id), document_id)
+    return version_attachment(request, get_object_or_404(document_versions(document_id), pk=version_id), document_id)
 
 
 @never_cache

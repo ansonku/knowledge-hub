@@ -72,6 +72,7 @@ async function load() {
   texts.value = undefined
   try {
     await loadMeta()
+    if (file.value?.format === 'pdf') throw new Error('PDF 不能比較差異。請分別開啟兩個版本查看。')
     if (!older.value || !newer.value) throw new Error('請選擇兩個要比較的版本。')
     const [original, modified] = await Promise.all([older.value, newer.value].map(async version => {
       const response = await fetch(`${base.value}versions/${version.id}/download/`, { cache: 'no-store', signal: request.signal })
@@ -129,7 +130,7 @@ onBeforeUnmount(() => controller?.abort())
       <div v-else-if="loading" class="loading" role="status"><ProgressSpinner style="width: 2rem; height: 2rem" aria-label="正在讀取版本內容" /></div>
       <div v-else-if="texts && file" class="diff">
         <div class="legend"><span>v{{ older?.number }}</span><span>v{{ newer?.number }}</span></div>
-        <DiffEditor :key="`${fromId}-${toId}`" :original="texts.original" :modified="texts.modified" :format="file.format" compact />
+        <DiffEditor :key="`${fromId}-${toId}`" :original="texts.original" :modified="texts.modified" :format="file.format === 'html' ? 'html' : 'md'" compact />
       </div>
     </div>
   </div>

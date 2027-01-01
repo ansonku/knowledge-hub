@@ -53,6 +53,7 @@ class Document(models.Model):
     class Format(models.TextChoices):
         HTML = "html", "HTML"
         MARKDOWN = "md", "Markdown"
+        PDF = "pdf", "PDF"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=240)
@@ -110,6 +111,7 @@ class Version(models.Model):
     sha256 = models.CharField(max_length=64, db_index=True)
     search_text = models.TextField(null=True, editable=False)
     size = models.PositiveBigIntegerField()
+    page_count = models.PositiveIntegerField(null=True, editable=False)  # PDF only
     note = models.CharField(max_length=500, blank=True)
     source = models.CharField(max_length=16, default="upload", editable=False)
     # SET_NULL so an Admin can delete the source version; the number keeps "還原自 v3" readable afterwards.
@@ -303,6 +305,7 @@ class SiteSettings(models.Model):
     # P23c: per-file limits in MB, set by admins within documents.limits.RANGES; null means the default.
     markdown_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
     html_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
+    pdf_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
     image_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
     video_max_mb = models.PositiveSmallIntegerField(null=True, blank=True)
     # P25: admins must use two-factor to manage the site. Sites made by the setup wizard start with it on.

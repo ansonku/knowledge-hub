@@ -135,6 +135,7 @@ function comparePublished() {
   <div class="publish">
     <Message v-if="error" severity="error" size="small">{{ error }}</Message>
     <Message v-else-if="document.clipped" severity="info" size="small">這是從網路收藏的文章，不能公開。登入的成員都看得到。</Message>
+    <Message v-else-if="document.format === 'pdf'" severity="info" size="small">PDF 文件不能公開。登入的成員都看得到。</Message>
     <p v-else-if="!status" class="muted" role="status">正在讀取發布狀態…</p>
     <template v-else>
       <div v-if="published && behind > 0" class="card lagging">

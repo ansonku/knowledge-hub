@@ -48,6 +48,8 @@ const entries = computed<Entry[]>(() => {
     ...deletedVersions.value.filter(item => item.number > oldest).map(deleted => ({ kind: 'deleted' as const, number: deleted.number, deleted })),
   ].sort((a, b) => b.number - a.number)
 })
+/** A PDF has no text of its own to put side by side. */
+const comparable = computed(() => props.document.format !== 'pdf')
 const pair = computed(() => versions.value.filter(version => selected.value.includes(version.id)).sort((a, b) => a.number - b.number))
 
 async function load(reset = true) {
@@ -161,7 +163,7 @@ async function restore() {
 
 <template>
   <div class="versions">
-    <div class="compare">
+    <div v-if="comparable" class="compare">
       <Button v-if="pair.length === 2" :label="`比較 v${pair[0].number} → v${pair[1].number}`" size="small" fluid @click="compare" />
       <p v-else class="hint">勾選兩個版本以比較差異</p>
     </div>
@@ -184,7 +186,7 @@ async function restore() {
           </div>
         </li>
         <li v-else class="entry" :class="{ shown: entry.version.id === (shownId ?? current) }">
-          <input :id="`version-${entry.version.id}`" type="checkbox" class="check" :checked="selected.includes(entry.version.id)"
+          <input v-if="comparable" :id="`version-${entry.version.id}`" type="checkbox" class="check" :checked="selected.includes(entry.version.id)"
             :aria-label="`選取 v${entry.version.number} 進行比較`" @change="toggle(entry.version.id)">
           <div class="body">
             <div class="head">

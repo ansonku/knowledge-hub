@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Skeleton from 'primevue/skeleton'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UiIcon from '../app/components/UiIcon.vue'
 import MarkdownBody from '../MarkdownBody.vue'
@@ -13,12 +13,15 @@ import CommentSection from './CommentSection.vue'
 import SearchHighlightBar from '../SearchHighlightBar.vue'
 import { useSearchHighlight } from '../searchHighlight'
 import { searchTerms } from '../searchTerms'
+import { pageOf } from '../pdf/page'
 import { staticHtmlDocument } from '../staticHtml'
 import { api } from '../api'
 import { cardDate, collectionStyle, colorClass, portalMode, portals, publicApi, publicDate, usePublicNav, type PublicArticle } from './public'
 import { useSession } from '../stores/session'
 import { useSite } from '../stores/site'
 import { usePortalWords } from './wording'
+
+const PdfView = defineAsyncComponent(() => import('../pdf/PdfView.vue'))
 
 const site = useSite()
 const session = useSession()
@@ -157,6 +160,11 @@ const highlight = useSearchHighlight({
   },
 })
 
+// ---- PDF (member portal only) ----
+const pdfUrl = computed(() => member && article.value?.format === 'pdf' && article.value.version_id
+  ? `/api/documents/${encodeURIComponent(id.value)}/versions/${encodeURIComponent(article.value.version_id)}/download/` : '')
+const pdfPage = computed(() => pageOf(route.query.page))
+
 // ---- HTML: static, script-free reading copy (sandbox="" and a restrictive CSP, see staticHtml.ts) ----------
 const htmlDocument = computed(() => staticHtmlDocument(article.value?.body ?? ''))
 
@@ -214,7 +222,8 @@ async function copyLink() {
             <span v-if="member && article.version_number">v{{ article.version_number }}</span>
             <span>{{ member ? '更新於' : '發布於' }} <time :datetime="cardDate(article)">{{ publicDate(cardDate(article)) }}</time></span>
             <span aria-hidden="true">·</span>
-            <span>約 {{ article.reading_minutes }} 分鐘閱讀</span>
+            <span v-if="article.page_count">{{ article.page_count.toLocaleString() }} 頁</span>
+            <span v-else>約 {{ article.reading_minutes }} 分鐘閱讀</span>
             <span class="spacer" />
             <a v-if="member" :href="`/app/docs/${id}/`" class="copy">
               <UiIcon name="edit" :size="15" />在工作區開啟
@@ -228,7 +237,7 @@ async function copyLink() {
 
       <div class="columns">
         <article class="body" :aria-busy="loading">
-          <SearchHighlightBar v-if="highlightTerms.length && article" :terms="highlightTerms" :count="highlight.count.value"
+          <SearchHighlightBar v-if="highlightTerms.length && article && !pdfUrl" :terms="highlightTerms" :count="highlight.count.value"
             :index="highlight.index.value" :unsupported="!rendered" @previous="highlight.previous" @next="highlight.next"
             @close="highlight.close" />
           <div v-if="rendered" ref="content" class="reading" :class="{ 'skip-title': leadingTitle }">
@@ -236,6 +245,7 @@ async function copyLink() {
             <MarkdownBody :rendered="rendered" :download="session.status === 'member'"
               :site-links="{ base: member ? '/read' : '/articles', allowed: article.linked_documents ?? [] }" />
           </div>
+          <PdfView v-else-if="pdfUrl" :url="pdfUrl" :page="pdfPage" :find="highlightTerms.join(' ')" />
           <template v-else>
             <div v-if="article.interactive" class="run-bar">
               <p>{{ runUrl ? '以下是文件內容，不是本站的介面。' : '這篇文章有互動內容。執行後會在隔離的區塊裡載入文件的程式與外部資源。' }}</p>

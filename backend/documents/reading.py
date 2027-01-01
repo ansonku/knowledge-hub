@@ -91,7 +91,7 @@ def read_articles(request):
         if terms else documents.order_by("-updated_at", "pk")
     rows = documents.annotate(
         sample=Left("current_version__search_text", SAMPLE_LENGTH), text_length=Length("current_version__search_text"),
-    ).values("pk", "title", "format", "updated_at", "category_id", "public", "sample", "text_length", "presentation")
+    ).values("pk", "title", "format", "updated_at", "category_id", "public", "sample", "text_length", "presentation", "current_version__page_count")
     paginator = Paginator(rows, PAGE_SIZE)
     page = paginator.get_page(request.query_params.get("page"))
     matches = search.document_matches([row["pk"] for row in page], terms)
@@ -100,7 +100,10 @@ def read_articles(request):
             {
                 "document_id": row["pk"], "title": row["title"], "format": row["format"], "updated_at": row["updated_at"],
                 "excerpt": summarise(row["sample"] or "", row["title"], row["format"]),
-                "reading_minutes": reading_minutes(row["sample"] or "", row["text_length"] or 0),
+                # A PDF is looked things up in rather than read through: its pages say more than minutes.
+                "reading_minutes": None if row["format"] == Document.Format.PDF
+                else reading_minutes(row["sample"] or "", row["text_length"] or 0),
+                "page_count": row["current_version__page_count"],
                 "collection": collection_ref(row["category_id"], index), "path": path_of(row["category_id"], index),
                 "public": row["public"],
                 **({"matches": matches.get(row["pk"], {"fields": [], "snippets": []})} if terms else {}),
@@ -117,11 +120,14 @@ def read_articles(request):
 def read_article(request, document_id):
     document = get_object_or_404(readable().select_related("current_version"), pk=document_id)
     version = document.current_version
-    body, text = publication_body(version, document.format)
+    is_pdf = document.format == Document.Format.PDF
+    body, text = ("", "") if is_pdf else publication_body(version, document.format)
     index = category_index()
     return Response({
         "title": document.title, "format": document.format, "body": body, "updated_at": document.updated_at,
-        "version_number": version.number, "reading_minutes": reading_minutes(text[:SAMPLE_LENGTH], len(text)),
+        "version_number": version.number, "reading_minutes": None if is_pdf else reading_minutes(text[:SAMPLE_LENGTH], len(text)),
+        # A PDF has no body: the page loads the file, a part at a time.
+        "page_count": version.page_count, "version_id": version.pk,
         "collection": collection_ref(document.category_id, index), "path": path_of(document.category_id, index),
         "public": document.public, "siblings": [],
         "image_sizes": version_image_sizes(version) if document.format == Document.Format.MARKDOWN else {},

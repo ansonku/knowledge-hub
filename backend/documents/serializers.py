@@ -51,7 +51,7 @@ class VersionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Version
         fields = [
-            "id", "number", "filename", "sha256", "size", "note", "created_at", "source", "created_by",
+            "id", "number", "filename", "sha256", "size", "page_count", "note", "created_at", "source", "created_by",
             "author", "restored_from", "restored_from_number",
         ]
 

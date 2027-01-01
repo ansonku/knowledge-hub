@@ -120,7 +120,7 @@ class FileLimitTests(ImageFixture):
     def test_defaults_match_the_old_limits(self):
         found = self.as_user(self.admin).get("/api/admin/storage/").json()["file_limits"]
         self.assertEqual({kind: (row["mb"], row["min"], row["max"]) for kind, row in found.items()}, {
-            "markdown": (50, 1, 50), "html": (50, 1, 100), "image": (10, 1, 30), "video": (200, 10, 1024),
+            "markdown": (50, 1, 50), "html": (50, 1, 100), "pdf": (50, 1, 100), "image": (10, 1, 30), "video": (200, 10, 1024),
         })
         members = self.client.get("/api/auth/me").json()["limits"]
         self.assertEqual(members["markdown_bytes"], 50 * limits.MB)

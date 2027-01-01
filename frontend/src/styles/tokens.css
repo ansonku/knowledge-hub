@@ -89,6 +89,8 @@
   /* Format badges */
   --ui-format-html-bg: #e3f4f1;
   --ui-format-html-text: #0f6b62;
+  --ui-format-pdf-bg: #fdeae7;
+  --ui-format-pdf-text: #a3281b;
 
   /* Code */
   --ui-code-bg: #0f172a;
@@ -134,6 +136,8 @@
 
   --ui-format-html-bg: #0f2e2b;
   --ui-format-html-text: #7fe0d2;
+  --ui-format-pdf-bg: #3a1a17;
+  --ui-format-pdf-text: #ffb3a8;
 
   --ui-code-bg: #0a0f1a;
   --ui-code-inline-bg: #1d2738;

@@ -28,7 +28,9 @@ export type PublicCard = {
   questions?: number
   /** P16: present when the list was searched. */
   matches?: SearchMatches
-  reading_minutes: number
+  /** Null for a PDF, which has `page_count` instead (member portal only). */
+  reading_minutes: number | null
+  page_count?: number | null
   collection: PublicCollection | null
   path: PublicCollection[]
 }
@@ -47,7 +49,11 @@ export type PublicArticle = {
   updated_at?: string
   public?: boolean
   version_number?: number
-  reading_minutes: number
+  /** Member portal: the version shown; a PDF is loaded from it. */
+  version_id?: string
+  /** Null for a PDF, which has `page_count` instead (member portal only). */
+  reading_minutes: number | null
+  page_count?: number | null
   collection: PublicCollection | null
   path: PublicCollection[]
   siblings: { document_id: string; title: string }[]

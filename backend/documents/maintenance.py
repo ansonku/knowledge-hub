@@ -3,12 +3,13 @@ import logging
 
 from django.db.models import F
 from django.http import Http404
+from rest_framework.exceptions import ValidationError
 
-from . import search, storage
+from . import pdf, search, storage
 from .images import collect_unused_images
 from .videos import collect_unused_videos
 from .consistency import inspect_storage
-from .models import PendingDocumentDeletion, Version
+from .models import Document, PendingDocumentDeletion, Version
 from .trash import finish_permanent_deletion
 
 logger = logging.getLogger(__name__)
@@ -34,8 +35,11 @@ def index_missing():
     for version in pending.iterator(chunk_size=25):
         try:
             with storage.open_version(version, version.document_id) as stream:
-                text = search.extract(stream, version.document.format)
-        except (Http404, OSError, UnicodeError):
+                if version.document.format == Document.Format.PDF:
+                    text, _ = pdf.extract(stream.name)
+                else:
+                    text = search.extract(stream, version.document.format)
+        except (Http404, OSError, UnicodeError, ValidationError):
             logger.warning("Could not index version %s.", version.pk)
             failed += 1
         else:

@@ -2,6 +2,7 @@
 import Skeleton from 'primevue/skeleton'
 import CoverPicture from '../CoverPicture.vue'
 import HomeCard from './HomeCard.vue'
+import { resultQuery } from '../pdf/page'
 import { searchTerms } from '../searchTerms'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
@@ -230,7 +231,7 @@ watch([listHeading, listing, () => site.name], () => site.setTitle(listing.value
       <div v-else-if="loading && !data" class="cards"><Skeleton v-for="index in 6" :key="index" height="10rem" border-radius="14px" /></div>
       <div v-else-if="data?.results.length" class="cards" :class="{ stale: loading }">
         <HomeCard v-for="card in data.results" :key="card.document_id" :card="card" :member="member" :terms="terms"
-          :to="{ name: names.articleRoute, params: { id: card.document_id }, query: terms.length ? { hl: terms.join(' ') } : {} }" />
+          :to="{ name: names.articleRoute, params: { id: card.document_id }, query: resultQuery(card.format, terms, card.matches) }" />
       </div>
       <div v-else class="empty">
         <UiIcon name="search" :size="28" />
