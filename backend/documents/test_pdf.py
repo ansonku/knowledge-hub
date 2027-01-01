@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.exceptions import ValidationError
 
-from . import limits, maintenance, pdf
+from . import limits, maintenance, pdf, search
 from .models import ArticlePublication, Document, Version
 from .pdf_samples import sample
 from .test_images import ImageFixture
@@ -195,3 +195,59 @@ class PdfReadingTests(PdfFixture):
             response = self.admin_client.post(f"/api/documents/{self.pdf}/{path}", {"version": self.version}, content_type="application/json")
             self.assertEqual(response.status_code, 404, path)
         self.assertEqual(self.client.get(f"/api/documents/{self.pdf}/versions/{self.version}/reading/").status_code, 404)
+
+
+class PdfSearchTests(PdfFixture):
+    def find(self, words, **filters):
+        return self.client.get("/api/documents/", {"q": words, **filters}).json()["results"]
+
+    def test_a_match_far_into_the_file_has_its_page(self):
+        # Further in than the 200,000 characters read of other formats.
+        text = "\f".join(["filler " * 100] * 399 + ["The watchdog timer resets the chip."])
+        created = self.added("x")
+        Version.objects.filter(pk=created["current_version"]["id"]).update(search_text=text)
+        row, = self.find("WATCHDOG")
+        self.assertEqual(row["matches"], {"fields": ["body"], "snippets": ["The watchdog timer resets the chip."], "pages": [400]})
+        card, = self.as_user(self.viewer).get("/api/read/articles/", {"q": "watchdog"}).json()["results"]
+        self.assertEqual(card["matches"]["pages"], [400])
+
+    def test_the_page_with_every_word_comes_first(self):
+        self.added("watchdog", "timeout", "watchdog timeout", "watchdog")
+        self.assertEqual(self.find("watchdog timeout")[0]["matches"]["pages"], [3, 1])
+
+    def test_words_standing_together_win(self):
+        apart = "reset " + "x " * 200 + "hot"
+        pieces, pages = search.pdf_snippets(f"{apart}\f{apart} " + "y " * 100 + "after a hot reset event", ["hot", "reset"])
+        self.assertEqual(pages, [2, 1])
+        self.assertIn("after a hot reset event", pieces[0])
+
+    def test_words_on_different_pages_both_show(self):
+        self.added("watchdog", "watchdog", "timeout")
+        self.assertEqual(self.find("watchdog timeout")[0]["matches"]["pages"], [1, 3])
+
+    def test_a_table_of_contents_comes_after_the_text(self):
+        contents = " ".join(f"{n} Part . . . . . . . . {n}" for n in range(8))
+        self.assertEqual(search.pdf_snippets(f"{contents} Watchdog\fother\fWatchdog here", ["watchdog"])[1], [3, 1])
+        self.assertEqual(search.pdf_snippets(f"{contents} Watchdog\fother", ["watchdog"])[1], [1])
+
+    def test_one_page_may_show_two_pieces(self):
+        pieces, pages = search.pdf_snippets("a\fwatchdog " + "x " * 200 + "timeout", ["watchdog", "timeout"])
+        self.assertEqual((len(pieces), pages), (2, [2, 2]))
+
+    def test_underscores_drawn_as_lines(self):
+        created = self.added("first", "REG A LOCK resets")
+        # Further in than the full-text search reads, which takes such a name apart in any format.
+        far = "filler " * 20_000
+        Version.objects.filter(pk=created["current_version"]["id"]).update(search_text=f"{far}\fREG A LOCK resets")
+        self.create(f"# Note\n\n{far} REG A LOCK\n", "note.md")
+        row, = self.find("reg_a_lock")
+        self.assertEqual((row["id"], row["matches"]["pages"], row["matches"]["snippets"]), (created["id"], [2], ["REG A LOCK resets"]))
+        written = self.added("real REG_A_LOCK")
+        self.assertEqual({row["id"] for row in self.find("REG_A_LOCK")}, {created["id"], written["id"]})
+        self.assertEqual(self.find("_", file_format="pdf"), [row for row in self.find("_") if row["id"] == written["id"]])
+
+    def test_chinese_and_a_title_match(self):
+        created = self.added("前言", "看門狗計時器")
+        self.assertEqual(self.find("計時器")[0]["matches"]["pages"], [2])
+        self.client.patch(f"/api/documents/{created['id']}/", {"title": "Aurora"}, content_type="application/json")
+        self.assertEqual(self.find("aurora")[0]["matches"], {"fields": ["title"], "snippets": [], "pages": []})

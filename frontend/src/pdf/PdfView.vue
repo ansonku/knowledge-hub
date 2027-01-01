@@ -5,7 +5,9 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PDFViewer, PDFLinkService, EventBus } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiIcon from '../app/components/UiIcon.vue'
-import { loadEngine, openPdf, spellings } from './engine'
+import { searchTerms, termPattern } from '../searchTerms'
+import { loadEngine, openPdf } from './engine'
+import { spellings } from './page'
 import PdfOutline, { type OutlineItem } from './PdfOutline.vue'
 
 const props = defineProps<{
@@ -13,7 +15,7 @@ const props = defineProps<{
   url: string
   /** Open at this page (1 is the first of the file). */
   page?: number
-  /** Words to mark from the start, from a search. */
+  /** Words to mark from the start, from a search of the site: each on its own, not as a phrase. */
   find?: string
 }>()
 
@@ -56,6 +58,7 @@ function shut() {
 async function open() {
   shut()
   const mine = run
+  arrived()
   state.value = 'loading'
   error.value = ''
   found.value = undefined
@@ -73,7 +76,17 @@ async function open() {
     })
     const addLink = links.addLinkAttributes.bind(links)
     links.addLinkAttributes = (link, url, newWindow) => { if (/^(https?|mailto):/i.test(url)) addLink(link, url, newWindow) }
+    // A match found late must not pull back a reader who has moved on.
+    Object.defineProperty(links, 'page', {
+      get: () => viewer?.currentPageNumber ?? 1,
+      set: (page: number) => { if (viewer && !left()) viewer.currentPageNumber = page },
+    })
     const finder = new parts.PDFFindController({ eventBus: bus, linkService: links })
+    const showMatch = finder.scrollMatchIntoView.bind(finder)
+    // Only the pages move: the browser's own way would push the toolbar off the screen too.
+    finder.scrollMatchIntoView = match => showMatch({
+      ...match, element: match.element && { scrollIntoView: () => { if (!left()) reveal(match.element as HTMLElement) } } as HTMLElement,
+    })
     viewer = new parts.PDFViewer({
       container: container.value, viewer: pages.value, eventBus: bus, linkService: links, findController: finder,
       // Links work; forms are only shown, and scripts inside the file never run (there is no scripting manager).
@@ -85,16 +98,15 @@ async function open() {
     bus.on('updatefindcontrolstate', (event: { state: number; matchesCount: { current: number; total: number } }) => {
       finding.value = event.state === parts.FindState.PENDING
       found.value = { ...event.matchesCount }
+      if (!finding.value) CSS.highlights?.delete(ARRIVAL)
     })
+    bus.on('textlayerrendered', (event: { pageNumber: number }) => { if (event.pageNumber === arrival?.page) markArrival(event.pageNumber) })
     bus.on('pagesinit', () => {
       if (!viewer) return
       viewer.currentScaleValue = 'page-width'
       if (props.page) goTo(props.page)
       state.value = 'ready'
-      if (props.find) {
-        query.value = props.find
-        look()
-      }
+      if (props.find) lookFromSite(props.find)
     })
     const file = await opened.ready
     if (mine !== run) return
@@ -116,29 +128,87 @@ function goTo(page: number) {
 }
 function typedPage(event: Event) {
   const input = event.target as HTMLInputElement
+  moved()
   goTo(Math.round(Number(input.value)) || current.value)
   input.value = String(current.value)
 }
 const zoom = (direction: 1 | -1) => viewer?.updateScale({ steps: direction, drawingDelay: 200 })
 const fitWidth = () => { if (viewer) viewer.currentScaleValue = 'page-width' }
 function openEntry(dest: NonNullable<OutlineItem['dest']>) {
+  moved()
   void links?.goToDestination(dest as never)
   if (window.matchMedia('(max-width: 700px)').matches) outlineOpen.value = false
 }
 
 // ---- Search inside the document -----------------------------------------------------
 let sought = ''
-function look(again?: 'next' | 'previous') {
+function look(again?: 'next' | 'previous', words?: string[]) {
   clearTimeout(typing)
+  if (!words) arrived()
   const text = query.value.trim()
   const repeat = again && text === sought
   sought = text
   if (!text) { found.value = undefined; finding.value = false }
   bus?.dispatch('find', {
-    source: globalThis, type: repeat ? 'again' : '', query: text ? spellings(text) : '', caseSensitive: false, entireWord: false,
+    source: globalThis, type: repeat ? 'again' : '', query: text ? (words ?? [text]).flatMap(spellings) : '', caseSensitive: false, entireWord: false,
     highlightAll: true, findPrevious: repeat ? again === 'previous' : false, matchDiacritics: false,
   })
 }
+
+// Opened from a search of the site. PDF.js reads every page before this one first, some seconds in a long datasheet, so
+// the words on the page opened are marked at once, and until it is done the reader may move away.
+const ARRIVAL = 'pdf-arrival'
+let arrival: { page: number; moved: boolean } | undefined
+function lookFromSite(text: string) {
+  arrival = { page: props.page ?? 1, moved: false }
+  query.value = text
+  look(undefined, searchTerms(text))
+}
+function arrived() {
+  arrival = undefined
+  CSS.highlights?.delete(ARRIVAL)
+}
+function moved() {
+  if (arrival) arrival.moved = true
+}
+const left = () => Boolean(arrival?.moved)
+function markArrival(page: number) {
+  const layer = pages.value?.querySelector(`.page[data-page-number="${page}"] .textLayer`)
+  const pattern = termPattern(searchTerms(query.value).flatMap(spellings))
+  if (!finding.value || !layer || !pattern || !CSS.highlights) return
+  // One string of the whole page, as a name may be in several pieces.
+  const pieces: { node: Text; start: number }[] = []
+  let text = ''
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    pieces.push({ node, start: text.length })
+    text += node.data
+  }
+  const place = (at: number) => {
+    const piece = pieces.filter(({ start }) => start <= at).at(-1)!
+    return [piece.node, at - piece.start] as const
+  }
+  const ranges = Array.from(text.matchAll(pattern), match => {
+    const range = new Range()
+    range.setStart(...place(match.index))
+    const [node, offset] = place(match.index + match[0].length - 1)
+    range.setEnd(node, offset + 1)
+    return range
+  })
+  if (!ranges.length) return
+  CSS.highlights.set(ARRIVAL, new Highlight(...ranges))
+  if (!left()) reveal(ranges[0])
+}
+/** Scroll the pages, and nothing else, until a match is in sight. */
+function reveal(match: HTMLElement | Range) {
+  const frame = container.value
+  if (!frame) return
+  const at = match.getBoundingClientRect()
+  const view = frame.getBoundingClientRect()
+  if (at.top < view.top || at.bottom > view.bottom - view.height / 4) frame.scrollTop += at.top - view.top - view.height / 4
+  if (at.left < view.left || at.right > view.right) frame.scrollLeft += at.left - view.left - view.width / 4
+}
+
 let typing: ReturnType<typeof setTimeout> | undefined
 function typed() {
   clearTimeout(typing)
@@ -175,6 +245,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearTimeout(typing)
+  arrived()
   resized.disconnect()
   window.removeEventListener('keydown', onEscape)
   if (full.value) document.documentElement.style.overflow = ''
@@ -184,7 +255,8 @@ watch(() => props.url, open)
 watch(() => props.page, page => { if (page && state.value === 'ready') goTo(page) })
 watch(() => props.find, text => {
   if (state.value !== 'ready') return
-  query.value = text ?? ''
+  if (text) return lookFromSite(text)
+  query.value = ''
   look()
 })
 </script>
@@ -220,7 +292,8 @@ watch(() => props.find, text => {
       <nav v-if="outlineOpen && outline.length" class="outline" aria-label="PDF 目錄"><PdfOutline :items="outline" @go="openEntry" /></nav>
       <div class="view">
         <!-- PDF.js needs an absolutely positioned scroll container. -->
-        <div ref="container" class="scroller" tabindex="0" aria-label="PDF 頁面"><div ref="pages" class="pdfViewer" /></div>
+        <div ref="container" class="scroller" tabindex="0" aria-label="PDF 頁面"
+          @wheel.passive="moved" @touchmove.passive="moved" @pointerdown="moved" @keydown="moved"><div ref="pages" class="pdfViewer" /></div>
         <p v-if="state === 'loading'" class="cover" role="status">正在開啟 PDF…</p>
         <div v-else-if="state === 'failed'" class="cover" role="alert">
           <p>{{ error }}</p>
@@ -259,7 +332,7 @@ watch(() => props.find, text => {
   .find { order: 1; flex-basis: 100%; }
   .find input { flex: 1; }
   .pages { margin-right: auto; }
-  .page { width: 3.25rem; }
+  .bar .page { width: 3.25rem; padding: 0 .25rem; }
   .bar .fit { display: none; }
   .outline { position: absolute; inset: 0; z-index: 2; border: 0; }
   .bar input { font-size: 1rem; }
@@ -290,7 +363,8 @@ watch(() => props.find, text => {
 .pdfViewer :deep(.textLayer .markedContent) { display: contents; }
 .pdfViewer :deep(.textLayer .highlight) { margin: -1px; padding: 1px; border-radius: 3px; background: rgb(255 200 0 / .45); }
 .pdfViewer :deep(.textLayer .highlight.appended) { position: initial; }
-.pdfViewer :deep(.textLayer .highlight.selected) { background: rgb(255 120 0 / .6); scroll-margin-top: 50px; }
+.pdfViewer :deep(.textLayer .highlight.selected) { background: rgb(255 120 0 / .6); }
+.pdfViewer :deep(.textLayer)::highlight(pdf-arrival) { background: rgb(255 120 0 / .6); }
 .pdfViewer :deep(.textLayer ::selection) { background: rgb(0 90 255 / .25); color: transparent; }
 .pdfViewer :deep(.textLayer br::selection) { background: transparent; }
 .pdfViewer :deep(.textLayer .endOfContent) { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }

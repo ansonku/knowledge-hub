@@ -245,7 +245,7 @@ async function copyLink() {
             <MarkdownBody :rendered="rendered" :download="session.status === 'member'"
               :site-links="{ base: member ? '/read' : '/articles', allowed: article.linked_documents ?? [] }" />
           </div>
-          <PdfView v-else-if="pdfUrl" :url="pdfUrl" :page="pdfPage" :find="highlightTerms[0]" />
+          <PdfView v-else-if="pdfUrl" :url="pdfUrl" :page="pdfPage" :find="highlightTerms.join(' ')" />
           <template v-else>
             <div v-if="article.interactive" class="run-bar">
               <p>{{ runUrl ? '以下是文件內容，不是本站的介面。' : '這篇文章有互動內容。執行後會在隔離的區塊裡載入文件的程式與外部資源。' }}</p>

@@ -813,7 +813,7 @@ onBeforeUnmount(() => {
             <Message v-if="file.has_text === false && !historical" severity="info" size="small" class="banner">
               這份 PDF 沒有文字（可能是掃描檔），搜尋不到內文。
             </Message>
-            <PdfView :url="pdfUrl" :page="pdfPage" :find="highlightTerms[0]" />
+            <PdfView :url="pdfUrl" :page="pdfPage" :find="highlightTerms.join(' ')" />
           </template>
 
           <!-- HTML -->

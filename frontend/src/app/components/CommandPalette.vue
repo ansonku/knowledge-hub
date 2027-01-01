@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import HighlightText from '../../HighlightText.vue'
+import { markedTerms, resultQuery } from '../../pdf/page'
 import { matchedFields, searchTerms } from '../../searchTerms'
 import { groupsFor } from '../admin/adminNav'
 import { currentPublicArticle, openPublic } from '../publicLink'
@@ -25,7 +26,7 @@ const theme = useTheme()
 const mistakes = useMistakes()
 const linkBooks = useLinkBooks()
 
-type Command = { id: string; group: string; label: string; hint?: string; snippet?: string; keywords?: string; icon: IconName; run: () => void }
+type Command = { id: string; group: string; label: string; hint?: string; snippet?: string; page?: number; terms?: string[]; keywords?: string; icon: IconName; run: () => void }
 
 const query = ref('')
 const active = ref(0)
@@ -74,7 +75,8 @@ function documentCommand(row: DocumentRow, group: string, words: string[] = []):
     id: `doc-${group}-${row.id}`, group, label: row.title, hint: taxonomy.pathLabel(row.category), icon: badgeOf(row).icon ?? 'files',
     // P16b: a search result shows where it matched and opens with the words marked.
     snippet: row.matches?.snippets[0] ?? (matchedFields(row.matches) || undefined),
-    run: () => go({ name: 'app-document', params: { id: row.id }, query: words.length ? { hl: words.join(' ') } : {} }),
+    page: row.matches?.pages?.[0], terms: markedTerms(row.format, words),
+    run: () => go({ name: 'app-document', params: { id: row.id }, query: resultQuery(row.format, words, row.matches) }),
   }
 }
 const words = computed(() => searchTerms(query.value))
@@ -237,7 +239,7 @@ watch(active, async index => {
               <UiIcon :name="item.icon" :size="16" />
               <span v-if="item.snippet" class="label stacked">
                 <span class="label-title"><HighlightText :text="item.label" :terms="words" /></span>
-                <span class="snippet"><HighlightText :text="item.snippet" :terms="words" /></span>
+                <span class="snippet"><template v-if="item.page">第 {{ item.page.toLocaleString() }} 頁・</template><HighlightText :text="item.snippet" :terms="item.terms ?? words" /></span>
               </span>
               <span v-else class="label">{{ item.label }}</span>
               <span v-if="item.hint" class="hint">{{ item.hint }}</span>

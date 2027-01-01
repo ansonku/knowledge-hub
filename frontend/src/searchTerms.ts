@@ -1,5 +1,5 @@
 // P16: search words and highlighting, matching the server: whitespace-separated words, case-insensitive substrings.
-export type SearchMatches = { fields: ('title' | 'collection' | 'tags' | 'body')[]; snippets: string[] }
+export type SearchMatches = { fields: ('title' | 'collection' | 'tags' | 'body')[]; snippets: string[]; /** PDFs: the page of each snippet. */ pages?: number[] }
 
 export const MAX_TERMS = 10
 

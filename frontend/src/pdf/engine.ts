@@ -28,8 +28,3 @@ export function openPdf(core: Awaited<ReturnType<typeof loadEngine>>['core'], ur
     close: () => { void task.destroy().catch(() => undefined).finally(() => { worker.destroy(); thread.terminate() }) },
   }
 }
-
-/** Some datasheets draw the underscores of a name as lines, and their text has spaces there: look for both. */
-export function spellings(query: string) {
-  return [...new Set([query, query.replaceAll('_', ' ')])].filter(text => text.trim())
-}
