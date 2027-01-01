@@ -288,6 +288,18 @@ def main():
         check("removed, the first is left", lambda: window.is_visible("#clip") and chosen() == "Knowledge Hub" and window.locator("#hub option").count() == 2)
         c.request.delete(f"{BASE}/api/clipper/connections/{second['id']}/", headers=headers)
 
+        # An article in a page inside the page, with a drawing that has no address.
+        framed = "http://blog.example.com/framed"
+        window = reader.press(framed)
+        check("found inside", lambda: window.is_enabled("#save") and "2 張圖都下載得到" in window.inner_text("#pictures"))
+        window.click("#save")
+        check("the drawing and its legend are kept", lambda: "2 張圖都存好了" in window.inner_text("#job-text"))
+        pk = titled("The harbour at night")[0]
+        text = body(pk)
+        check("as pictures in KM", len(re.findall(r"!\[(?:Both walls from above|圖例：Left wall；Right wall)\]\(/api/images/[0-9a-f-]{36}/\)", text)) == 2
+              and "### Fog comes in" in text and "drawing.invalid" not in text, text)
+        check("the source is the page the person saw", document(pk)["clipped"]["url"] == framed)
+
         c.request.put(f"{BASE}/api/admin/clipper/", data={"enabled": False}, headers=headers)
         window = reader.press("http://new.example.com/bold")
         check("switched off on the site", lambda: "目前是關閉的" in window.inner_text("#message") and window.is_disabled("#save"))
@@ -312,7 +324,7 @@ def main():
         # The site's own pages.
         pg.goto(f"{BASE}/app/settings/")
         card = pg.locator("#clipper")
-        check("個人設定 lists it", lambda: "收藏了 6 篇" in card.inner_text() and "已登出" in card.inner_text())
+        check("個人設定 lists it", lambda: "收藏了 7 篇" in card.inner_text() and "已登出" in card.inner_text())
         card.screenshot(path=str(out / "clipper-card.png"))
         card.get_by_role("button", name="下載與安裝").click()
         check("how to install", lambda: BASE in pg.locator(".p-dialog").inner_text())

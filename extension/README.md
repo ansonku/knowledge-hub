@@ -22,6 +22,7 @@ KM 要先由管理員打開網頁剪藏；目前只有管理員能連接。
 | `hub.js` | 記住登入過的 KM 網站、登入、呼叫 API |
 | `background.js` | 在背景存圖片和文章，小視窗關掉也會繼續 |
 | `capture.js` | 在網頁裡擷取正文，轉成 Markdown |
+| `drawings.js` | 把直接畫在網頁裡的 SVG 和圖例變成圖片 |
 | `sites.js` | 個別網站的規則 |
 | `pictures.js` | 下載圖片，不送來源網址和 Cookie |
 | `popup.*` | 小視窗 |
