@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>The harbour at night</title><style>
+:root { --red: rgb(200, 30, 40); --blue: rgb(30, 60, 200); --paper: rgb(250, 245, 230); }
+body { font: 15px sans-serif; } figure { background: var(--paper); margin: 0; }
+.left { fill: var(--red); } .right { fill: var(--blue); } .hidden { display: none; }
+.legend { list-style: none; display: flex; gap: 16px; padding: 0; } .legend li { display: flex; gap: 6px; align-items: center; }
+.box { display: inline-block; width: 12px; height: 12px; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.card { border: 1px solid #ccc; display: flex; flex-direction: column; } .name { font-size: 11px; color: #666; }
+.same li { list-style: none; } .same .box { background: var(--red); }
+.plain { display: flex; flex-direction: column; } </style></head><body>
+<h1>The harbour at night</h1>
+<p>Ships read the shore by its lamps: red on one side, blue on the other, so that a crew coming home in the dark knows where the deep water is.</p>
+<h2>The entrance</h2>
+<p>The drawing shows both walls from above. It is made in the page itself, with the colours kept in the page's own style.</p>
+<figure><svg viewBox="0 0 400 100" width="400" height="100" role="img" aria-label="Both walls from above"><rect class="left" width="100" height="100"/><rect class="right" x="300" width="100" height="100"/><text x="150" y="55">Water</text></svg>
+<ul class="legend"><li><svg width="14" height="14"><rect class="left" width="14" height="14"/></svg>Left wall</li><li><span class="box" style="background: var(--blue)"></span>Right wall</li></ul>
+<figcaption>Not to scale.</figcaption></figure>
+<h2>What the keepers say</h2>
+<div class="cards"><div class="card"><span class="name">A lamp goes out</span><p>The keeper lights the spare one within ten minutes, and writes the time in the book that hangs beside the door.</p></div>
+<div class="card"><span class="name">Fog comes in</span><p>Nobody can see a lamp in fog, so the bell is rung twice a minute until the far wall can be seen again.</p></div></div>
+<div class="plain"><span class="name">Only a small line</span><p>This one has no frame around it, so nothing says that the line above it is a title of anything.</p></div>
+<ul class="same"><li><span class="box"></span>Oil for a week</li><li><span class="box"></span>A dry match</li></ul>
+<p>The book is read once a year, in the spring, when the lamps are cleaned and the walls are painted again. <svg width="16" height="16"><rect width="16" height="16"/></svg></p>
+</body></html>

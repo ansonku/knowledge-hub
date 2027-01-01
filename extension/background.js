@@ -41,7 +41,8 @@ const LINKED = /\[!\[([^\]]*)\]\(km-image:(\d+)\)\]\([^)\s]*(?: "[^"]*")?\)/g
 
 /** The text with the pictures' places in KM; for a lost one, a line with its address. */
 function finished(text, images, done) {
-  const lost = (alt, index) => `*（圖片沒有存到：[${alt || '原圖'}](${images[index].replace(/[()]/g, escape)})）*`
+  // A drawing of the page has no address of its own to go to.
+  const lost = (alt, index) => /^https:\/\/drawing\.invalid\//.test(images[index]) ? `*（圖片沒有存到：${alt || '原圖'}）*` : `*（圖片沒有存到：[${alt || '原圖'}](${images[index].replace(/[()]/g, escape)})）*`
   return text.replace(LINKED, (whole, alt, index) => done[index] ? whole : lost(alt, index))
     .replace(PICTURE, (whole, alt, index) => done[index] ? `![${alt}](clip-image:${done[index]})` : lost(alt, index))
 }

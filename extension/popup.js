@@ -4,7 +4,7 @@ import MarkdownIt from './vendor/markdown-it.mjs'
 import { fetchAll } from './pictures.js'
 
 const ALL_SITES = {origins: ['https://*/*', 'http://*/*']}
-const SCRIPTS = ['vendor/Readability.js', 'vendor/turndown.js', 'vendor/turndown-plugin-gfm.js', 'sites.js', 'capture.js']
+const SCRIPTS = ['vendor/Readability.js', 'vendor/turndown.js', 'vendor/turndown-plugin-gfm.js', 'sites.js', 'drawings.js', 'capture.js']
 const DRAWN_LIMIT = 3_000_000  // storage.session holds 10 MB in all
 const $ = id => document.getElementById(id)
 // The page's own HTML is never shown: only Markdown, drawn the way KM draws it.
@@ -118,6 +118,7 @@ $('connect').addEventListener('submit', async event => {
 
 // ---- The article ---------------------------------------------------------------------------------------------------
 let clip
+let asking = false  // why the right to read sites is asked for
 let options
 let tags = []
 let again = false
@@ -165,6 +166,17 @@ async function drawVector(image, address) {
   if (used + reader.result.length <= DRAWN_LIMIT) drawn[clip.images.indexOf(address)] = reader.result
 }
 
+const REASONS = {
+  pictures: ['允許讀取網站資料後，才能下載放在其他網域的圖片。只有你按圖示時才會讀那一頁。', '允許下載圖片'],
+  inside: ['這一頁的內容放在另一個內嵌的網頁裡。允許讀取網站資料後，才讀得到。只有你按圖示時才會讀那一頁。', '允許讀取內容'],
+}
+/** Ask for the right to read sites, saying why; `reason` is a key of REASONS, or false for not asking. */
+function permission(reason) {
+  asking = reason
+  $('permission').hidden = !reason
+  if (reason) [$('permission').querySelector('p').textContent, $('allow').textContent] = REASONS[reason]
+}
+
 async function drawPictures(mine) {
   const total = clip.images.length
   if (!total) {
@@ -173,7 +185,7 @@ async function drawPictures(mine) {
   }
   const allowed = await chrome.permissions.contains(ALL_SITES)
   if (mine !== round) return
-  $('permission').hidden = allowed
+  permission(!allowed && 'pictures')
   const boxes = address => [...$('preview').querySelectorAll('.lost')].filter(box => box.dataset.address === address)
   if (!allowed) {
     $('pictures').textContent = `${total} 張圖，允許後才會下載`
@@ -185,7 +197,7 @@ async function drawPictures(mine) {
     : lost ? `${total} 張圖，有 ${lost} 張下載不到` : `${total} 張圖都下載得到` }
   tell()
   const vectors = []
-  await fetchAll(clip.images, clip.url, (address, blob) => {
+  const arrived = (address, blob) => {
     if (mine !== round) return
     if (blob) got++
     else lost++
@@ -206,7 +218,10 @@ async function drawPictures(mine) {
       }
     }
     tell()
-  })
+  }
+  const drawing = address => clip.drawings[address]
+  for (const address of clip.images.filter(drawing)) arrived(address, new Blob([drawing(address)], {type: 'image/svg+xml'}))
+  await fetchAll(clip.images.filter(address => !drawing(address)), clip.url, arrived)
   await Promise.all(vectors)
 }
 
@@ -216,26 +231,46 @@ async function pageTab() {
   return named ? chrome.tabs.get(Number(named)) : (await chrome.tabs.query({active: true, currentWindow: true}))[0]
 }
 
+/** What a script says in the page, or in the pages inside it (`allFrames`) that have something to say. */
+async function read(target, mode) {
+  await chrome.scripting.executeScript({target, files: SCRIPTS})
+  const said = await chrome.scripting.executeScript({target, func: wanted => globalThis.kmCapture?.(wanted), args: [mode]})
+  return said.map(one => one.result).filter(Boolean)
+}
+
+/** An article may be in a page inside the page (iframe), as claude.ai shows its artifacts. */
+async function readInside(tabId, mode, {url, site}) {
+  const found = (await read({tabId, allFrames: true}, mode)).filter(one => !one.empty)
+  const longest = found.sort((a, b) => b.characters - a.characters)[0]
+  return longest && {...longest, url, site}
+}
+
 async function capture(mode) {
   const mine = ++round
   for (const id of ['article', 'selection']) $(id).setAttribute('aria-pressed', String(id === mode))
   say(unread = '')
-  let found, readable = false
+  let found, readable = false, askFirst = false
   try {
-    const target = {tabId: (await pageTab()).id}
-    await chrome.scripting.executeScript({target, files: SCRIPTS})
+    const tabId = (await pageTab()).id
+    const target = {tabId}
+    await chrome.scripting.executeScript({target, func: () => true})
     readable = true
-    ;[{result: found}] = await chrome.scripting.executeScript({target, func: wanted => globalThis.kmCapture(wanted), args: [mode]})
+    ;[found] = await read(target, mode)
+    if (found?.empty && found.frames) {
+      askFirst = !await chrome.permissions.contains(ALL_SITES)
+      if (!askFirst) found = await readInside(tabId, mode, found) ?? found
+    }
   } catch (cause) {
     console.warn(cause)
   }
   if (mine !== round) return
   const usable = Boolean(found && !found.empty)
   for (const id of ['result', 'preview', 'actions']) $(id).hidden = !usable
-  $('permission').hidden = true
+  permission(askFirst && 'inside')
   $('selection').disabled = !found?.canSelect
   if (!usable) {
-    say(unread = !found && readable ? '擷取這一頁時出錯了。可以重新整理網頁再試一次。'
+    say(unread = askFirst ? ''
+      : !found && readable ? '擷取這一頁時出錯了。可以重新整理網頁再試一次。'
       : !found ? 'Chrome 不讓擴充功能讀這一頁，例如設定頁、商店或 PDF。'
       : found.canSelect ? '這一頁找不到完整的文章，可以改用「只存選取的範圍」。'
         : '這一頁找不到完整的文章。可以先在網頁上選取要的段落，再按一次圖示。')
@@ -255,7 +290,9 @@ async function capture(mode) {
 $('article').addEventListener('click', () => capture('article'))
 $('selection').addEventListener('click', () => capture('selection'))
 $('allow').addEventListener('click', async () => {
-  if (await chrome.permissions.request(ALL_SITES)) await (pictures = drawPictures(round))
+  if (!await chrome.permissions.request(ALL_SITES)) return
+  if (asking === 'inside') await capture($('selection').ariaPressed === 'true' ? 'selection' : 'article')
+  else await (pictures = drawPictures(round))
 })
 
 // ---- Where to put it, and saving -----------------------------------------------------------------------------------

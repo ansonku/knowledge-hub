@@ -4,6 +4,7 @@ globalThis.kmCapture = (() => {
   'use strict'
   const LAZY = ['data-original-src', 'data-original', 'data-actualsrc', 'data-lazy-src', 'data-src']
   const NUMBERS = /^[\s\d]+$/
+  const words = value => (value || '').replace(/\s+/g, ' ').trim()
 
   // ---- The copy: real picture addresses, clean code ------------------------------------------------------------------
   function address(value) {
@@ -37,6 +38,27 @@ globalThis.kmCapture = (() => {
     })
     // Left in place, a <source> could win over the address chosen above.
     root.querySelectorAll('picture > source').forEach(source => source.remove())
+  }
+
+  // ---- Small titles that only look like one ----------------------------------------------------------------------------
+  /** A card's own line above its text, made with styles alone, becomes a real heading under the one before it. */
+  function fixLabels(copy) {
+    const places = [...copy.querySelectorAll('*')]
+    let level = 1
+    ;[...document.querySelectorAll('*')].forEach((node, index) => {
+      if (/^H[1-6]$/.test(node.nodeName)) level = Number(node.nodeName[1])
+      const text = words(node.textContent), next = node.nextElementSibling
+      if (!/^(SPAN|DIV|STRONG|B)$/.test(node.nodeName) || !text || text.length > 40 || /[。.!?！？,，;；]$/.test(text)) return
+      if (node.previousElementSibling || next?.nodeName !== 'P' || words(next.textContent).length <= text.length) return
+      if (node.querySelector('img, svg, a, button, input, p, div')) return
+      const looks = getComputedStyle(node), body = getComputedStyle(next), card = getComputedStyle(node.parentElement)
+      const framed = parseFloat(card.borderTopWidth) + parseFloat(card.borderLeftWidth) > 0 || !/^rgba\(.*, 0\)$/.test(card.backgroundColor)
+      const differs = ['fontFamily', 'fontSize', 'fontWeight', 'color'].some(name => looks[name] !== body[name])
+      if (looks.display.startsWith('inline') || !framed || !differs || node.parentElement === document.body) return
+      const heading = copy.createElement(`h${Math.min(level + 1, 6)}`)
+      heading.textContent = text
+      places[index].replaceWith(heading)
+    })
   }
 
   const languageOf = (...nodes) => {
@@ -74,8 +96,6 @@ globalThis.kmCapture = (() => {
   }
 
   // ---- What is left of the article -----------------------------------------------------------------------------------
-  const words = value => (value || '').replace(/\s+/g, ' ').trim()
-
   /** Drop the site's name from "Title - Site" when the page itself also shows the title alone. */
   function titleOf(full) {
     const title = words(full || document.title)
@@ -157,7 +177,7 @@ globalThis.kmCapture = (() => {
     const canSelect = !getSelection().isCollapsed && Boolean(getSelection().toString().trim())
     const base = {url: location.href, site: location.hostname, canSelect}
     const copy = document.cloneNode(true)
-    let root, article
+    let root, article, drawings = {}
     if (mode === 'selection') {
       root = canSelect ? selected(copy) : null
       if (root) {
@@ -165,7 +185,9 @@ globalThis.kmCapture = (() => {
         fixCode(root)
       }
     } else {
+      fixLabels(copy)
       fixPictures(copy, document.images)
+      drawings = globalThis.kmDrawings(copy)
       fixCode(copy)
       article = new Readability(copy, {keepClasses: true}).parse()
       if (article?.content) {
@@ -175,7 +197,7 @@ globalThis.kmCapture = (() => {
         if (size(root) < 100 || [...root.querySelectorAll('a')].reduce((sum, link) => sum + size(link), 0) > size(root) * 0.6) root = null
       }
     }
-    if (!root || !words(root.textContent) && !root.querySelector('img')) return {...base, empty: true, title: titleOf()}
+    if (!root || !words(root.textContent) && !root.querySelector('img')) return {...base, empty: true, title: titleOf(), frames: Boolean(document.querySelector('iframe'))}
     const title = titleOf(article?.title)
     tidy(root, title)
     const byline = words(article?.byline)
@@ -189,7 +211,7 @@ globalThis.kmCapture = (() => {
       // "Name 发表于 2022/07/05 00:02:50"
       author: words(byline.replace(/(发表于|發表於|发布于|發布於)?\s*\d{4}[-/.年]\d.*$/, '').replace(/^(by|作者)\s*[:：]?\s+/i, '')).slice(0, 100),
       published: dayIn(article?.publishedTime) || dayIn(byline) || dayIn(document.querySelector('time[datetime]')?.getAttribute('datetime')),
-      characters, images,
+      characters, images, drawings,
     }
   }
 })()

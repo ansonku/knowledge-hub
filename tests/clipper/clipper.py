@@ -95,7 +95,7 @@ class Browser:
         window.goto(f"chrome-extension://{self.id}/popup.html")
         tab = window.evaluate("async address => (await chrome.tabs.query({})).find(tab => tab.url === address)?.id ?? null", page.url)
         window.goto(f"chrome-extension://{self.id}/popup.html?tab={tab}")
-        until(window, "!document.querySelector('#preview').hidden || !document.querySelector('#message').hidden")
+        until(window, "['preview', 'message', 'permission'].some(id => !document.getElementById(id).hidden)")
         self.page, self.window, self.tab = page, window, tab
         return window
 
@@ -175,6 +175,38 @@ def selection(browser):
     lacks(window.inner_text("#preview"), "The second rise")
 
 
+# The colour of one point of a picture in the window, drawn 100 dots wide for each 100 of the page.
+DOT = """async ([index, x, y]) => {
+    const image = document.querySelectorAll('#preview img')[index]
+    await image.decode()
+    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight), pen = canvas.getContext('2d')
+    pen.drawImage(image, 0, 0)
+    return [...pen.getImageData(x, y, 1, 1).data].slice(0, 3)
+}"""
+RED, BLUE, PAPER = [200, 30, 40], [30, 60, 200], [250, 245, 230]
+
+
+def framed(browser):
+    """The article is two pages inside the page, with a drawing, its legend, and titles made with styles alone."""
+    window = browser.open("bread.example.com", "framed")
+    until(window, "document.querySelector('#pictures').textContent === '2 張圖都下載得到'")
+    assert window.input_value("#title") == "The harbour at night", window.input_value("#title")
+    shown = window.inner_text("#preview")
+    has(shown, "Ships read the shore", "Oil for a week", "A dry match", "painted again")
+    lacks(shown, "Share", "Left wall")
+    titles = window.evaluate("[...document.querySelectorAll('#preview h2, #preview h3')].map(one => one.nodeName + ' ' + one.textContent)")
+    assert titles == ["H2 The entrance", "H2 What the keepers say", "H3 A lamp goes out", "H3 Fog comes in"], titles
+    names = window.evaluate("[...document.querySelectorAll('#preview img')].map(one => one.alt)")
+    assert names == ["Both walls from above", "圖例：Left wall；Right wall"], names
+    dots = [window.evaluate(DOT, at) for at in ([0, 50, 50], [0, 350, 50], [0, 120, 20])]
+    assert dots == [RED, BLUE, PAPER], dots
+    row = [window.evaluate(DOT, [1, x, y]) for x in range(0, 160, 2) for y in (14, 18, 22)]
+    assert RED in row and BLUE in row and row[0] == PAPER, row
+    window.screenshot(path=OUT / "framed.png")
+    window.evaluate("document.querySelector('#preview img').scrollIntoView()")
+    window.screenshot(path=OUT / "framed-drawing.png")
+
+
 def nothing(browser):
     window = browser.open("bread.example.com", "home")
     has(window.inner_text("#message"), "找不到完整的文章")
@@ -208,6 +240,11 @@ def not_allowed(browser):
     window.wait_for_selector("#permission:not([hidden])")
     has(window.inner_text("#pictures"), "2 張圖，允許後才會下載")
     window.screenshot(path=OUT / "not-allowed.png")
+    window = browser.open("bread.example.com", "framed")
+    window.wait_for_selector("#permission:not([hidden])")
+    has(window.inner_text("#permission"), "內嵌的網頁", "允許讀取內容")
+    assert window.is_hidden("#message") and window.is_hidden("#actions")
+    window.screenshot(path=OUT / "not-allowed-inside.png")
 
 
 def main():
@@ -215,7 +252,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failed = 0
     with sync_playwright() as play, tempfile.TemporaryDirectory() as work:
-        for allowed, tests in ((True, [lazy, bold, numbers, selection, nothing, moved, private]), (False, [not_allowed])):
+        for allowed, tests in ((True, [lazy, bold, numbers, selection, framed, nothing, moved, private]), (False, [not_allowed])):
             browser = Browser(play, work, server.server_port, allowed)
             for test in tests:
                 asked.clear()
