@@ -16,7 +16,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from backups.api import health as backup_health
-from documents import limits
+from documents import kinds, limits
 from documents.images import unused_images
 from documents.videos import unused_videos
 from documents.models import (
@@ -134,9 +134,11 @@ def system_status(request):
         active=Count("pk", filter=Q(is_trashed=False)), trashed=Count("pk", filter=Q(is_trashed=True)),
     )
     versions = Version.objects.aggregate(count=Count("pk"), bytes=Sum("size"))
-    images = DocumentImage.objects.aggregate(count=Count("pk"), bytes=Sum("size"))
+    # Counted like the documents, without the trash; the bytes are all that is stored.
+    shown = Count("pk", filter=Q(document__is_trashed=False))
+    images = DocumentImage.objects.aggregate(count=shown, bytes=Sum("size"))
     unused = unused_images().aggregate(count=Count("pk"), bytes=Sum("size"))
-    videos = DocumentVideo.objects.aggregate(count=Count("pk"), bytes=Sum("size"))
+    videos = DocumentVideo.objects.aggregate(count=shown, bytes=Sum("size"))
     unused_video = unused_videos().aggregate(count=Count("pk"), bytes=Sum("size"))
     pending = PendingDocumentDeletion.objects.aggregate(count=Count("pk"), oldest=Min("created_at"))
     people = User.objects.aggregate(
@@ -155,7 +157,7 @@ def system_status(request):
             "documents": documents["active"], "trashed": documents["trashed"], "versions": versions["count"],
             "published": ArticlePublication.objects.filter(document__is_trashed=False).count(),
             "collections": Category.objects.count(), "tags": Tag.objects.count(), "images": images["count"],
-            "videos": videos["count"],
+            "videos": videos["count"], "kinds": kinds.counts(),
         },
         "storage": {
             "versions_bytes": versions["bytes"] or 0, "images_bytes": images["bytes"] or 0,

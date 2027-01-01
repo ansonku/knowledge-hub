@@ -13,6 +13,8 @@ from django.db import close_old_connections, connections
 from django.test import Client, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from linkbooks.models import LinkSettings
+from mistakes.models import MistakeSettings
 from users.models import User
 
 from .models import (
@@ -34,8 +36,9 @@ class DocumentTests(TransactionTestCase):
         self.viewer = User.objects.create_user("reader", "reader@example.test")
         self.client.force_login(self.editor)
         # P27a: only admins add HTML; some tests below create their own "admin", so this one has its own name.
+        self.admin = User.objects.create_user("html-admin", "html-admin@example.test", role=User.Role.ADMIN)
         self.admin_client = Client()
-        self.admin_client.force_login(User.objects.create_user("html-admin", "html-admin@example.test", role=User.Role.ADMIN))
+        self.admin_client.force_login(self.admin)
 
     def post_file(self, content, name="test.md", url="/api/documents/", **data):
         # P27a: only admins add HTML, so HTML files are posted by the admin.
@@ -401,6 +404,30 @@ class DocumentTests(TransactionTestCase):
                 response = self.client.get("/api/documents/", {"file_format": file_format})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual([item["id"] for item in response.json()["results"]], [document.json()["id"]])
+
+    def test_filter_by_kind(self):
+        made = {"html": self.post_file(b"<p>HTML</p>", "page.html").json()["id"]}
+        for kind, presentation in (("md", "article"), ("gallery", "gallery"), ("mistakes", "mistakes"), ("links", "links")):
+            made[kind] = self.post_file(b"# " + kind.encode(), f"{kind}.md").json()["id"]
+            Document.objects.filter(pk=made[kind]).update(presentation=presentation)
+        MistakeSettings.objects.update_or_create(pk=1, defaults={"enabled": True})
+        LinkSettings.objects.update_or_create(pk=1, defaults={"enabled": True})
+
+        def found(user, **filters):
+            self.client.force_login(user)
+            response = self.client.get("/api/documents/", filters)
+            self.assertEqual(response.status_code, 200, response.content)
+            return {item["id"] for item in response.json()["results"]}
+
+        for kind, document_id in made.items():
+            with self.subTest(kind=kind):
+                # Link books are for admins only, whatever is asked for.
+                self.assertEqual(found(self.viewer, kind=kind), set() if kind == "links" else {document_id})
+        self.assertEqual(found(self.viewer, kind="pdf"), set())
+        self.assertEqual(found(self.admin, kind="links"), {made["links"]})
+        # The file format still means the file: every Markdown one, whatever it is used for.
+        self.assertEqual(found(self.admin, file_format="md"), {made[k] for k in ("md", "gallery", "mistakes", "links")})
+        self.assertEqual(self.client.get("/api/documents/", {"kind": "article"}).status_code, 400)
 
     def test_taxonomy_and_metadata_with_nested_filter(self):
         def create(endpoint, **data):

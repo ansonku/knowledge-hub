@@ -1487,6 +1487,19 @@ paths:
           - subtree
           - direct
           default: subtree
+      - name: kind
+        in: query
+        required: false
+        description: 文件種類；每份文件只屬於一種
+        schema:
+          type: string
+          enum:
+          - md
+          - html
+          - pdf
+          - gallery
+          - mistakes
+          - links
       - name: file_format
         in: query
         required: false
@@ -6667,6 +6680,16 @@ paths:
                         type: integer
                       videos:
                         type: integer
+                      kinds:
+                        type: object
+                        description: 各種類的文件數與已公開數，不含回收桶。鍵是 md、html、pdf、gallery、mistakes、links
+                        additionalProperties:
+                          type: object
+                          properties:
+                            documents:
+                              type: integer
+                            published:
+                              type: integer
                   storage:
                     type: object
                     properties:
@@ -6887,6 +6910,25 @@ paths:
                   tags: 37
                   images: 1620
                   videos: 22
+                  kinds:
+                    md:
+                      documents: 98
+                      published: 40
+                    html:
+                      documents: 9
+                      published: 3
+                    pdf:
+                      documents: 6
+                      published: 0
+                    gallery:
+                      documents: 10
+                      published: 5
+                    mistakes:
+                      documents: 2
+                      published: 0
+                    links:
+                      documents: 1
+                      published: 0
                 storage:
                   versions_bytes: 21000000
                   images_bytes: 1900000000

@@ -283,7 +283,8 @@
 | `ordering` | `-updated_at`、`updated_at`、`title`、`-title`、`relevance`。有 `q` 時預設 `relevance`，否則 `-updated_at` |
 | `category` | 集合 id，或 `uncategorized` |
 | `category_scope` | `subtree`（預設，含子集合）或 `direct` |
-| `file_format` | `md`、`html` 或 `pdf` |
+| `kind` | 文件種類：`md`（Markdown 文章）、`html`、`pdf`、`gallery`（相簿）、`mistakes`（錯題本）、`links`（連結本）。每份文件只屬於一種 |
+| `file_format` | 檔案格式：`md`、`html` 或 `pdf`。相簿、錯題本和連結本的檔案格式也是 `md` |
 | `tag` | 標籤 id |
 | `visibility` | `public`、`private`、`lagging`（公開版本落後） |
 | `favorite` | `1` 或 `true` |
@@ -523,7 +524,7 @@ PDF 有密碼、已損壞，或在 30 秒內讀不完時回 400，說明在 `fil
 
 | 方法與路徑 | 權限 | 用途 |
 | --- | --- | --- |
-| `GET /api/admin/system/` | 管理員 | 系統狀態與警告 |
+| `GET /api/admin/system/` | 管理員 | 系統狀態與警告。`content.kinds` 是各種類的文件數與已公開數；和 `images`、`videos` 一樣不含回收桶 |
 | `POST /api/admin/system/maintenance/` | 管理員 | 立即執行維護；執行中回 409 |
 | `GET`、`PUT /api/admin/storage/` | 管理員 | 儲存空間用量與上限 |
 | `GET /api/admin/audit/` | 管理員 | 稽核紀錄，每頁 50 筆 |

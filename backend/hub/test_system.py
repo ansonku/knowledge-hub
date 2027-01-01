@@ -5,7 +5,7 @@ from pathlib import Path
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TransactionTestCase, override_settings
 
-from documents.models import PendingDocumentDeletion, Version
+from documents.models import Document, DocumentImage, DocumentVideo, PendingDocumentDeletion, Version
 from users.models import User
 
 
@@ -49,7 +49,8 @@ class SystemStatusTests(TransactionTestCase):
 
         report = self.report()
         self.assertEqual(report["content"] | {}, {"documents": 1, "trashed": 1, "versions": 2, "published": 0,
-                                                 "collections": 0, "tags": 0, "images": 0, "videos": 0})
+                                                 "collections": 0, "tags": 0, "images": 0, "videos": 0,
+                                                 "kinds": self.kinds(md=(1, 0))})
         self.assertEqual(report["storage"]["versions_bytes"], len(b"first") + len(b"second!"))
         self.assertGreater(report["storage"]["database_bytes"], 0)
         self.assertGreater(report["storage"]["disk"]["total_bytes"], 0)
@@ -67,6 +68,44 @@ class SystemStatusTests(TransactionTestCase):
         dumped = json.dumps(report)
         for leak in (str(self.storage), "SECRET", "secret", "/var/lib", "@example.test"):
             self.assertNotIn(leak, dumped)
+
+    @staticmethod
+    def kinds(**some):
+        return {kind: dict(zip(("documents", "published"), some.get(kind, (0, 0)), strict=True))
+                for kind in ("md", "html", "pdf", "gallery", "mistakes", "links")}
+
+    def test_every_document_counts_as_one_kind(self):
+        def add(name, presentation="article", published=False, trashed=False):
+            row = self.client.post("/api/documents/", {"file": SimpleUploadedFile(name, f"<p>{name}</p>".encode())}).json()
+            document = Document.objects.get(pk=row["id"])
+            if published:
+                response = self.client.post(f"/api/documents/{document.pk}/publication/", {
+                    "title": document.title, "version": str(document.current_version_id)}, content_type="application/json")
+                self.assertIn(response.status_code, (200, 201), response.content)
+            Document.objects.filter(pk=document.pk).update(presentation=presentation, is_trashed=trashed)
+
+        add("a.md", published=True)
+        add("b.md", published=True)
+        add("c.md")
+        add("gone.md", published=True, trashed=True)
+        add("album.md", presentation="gallery", published=True)
+        add("album2.md", presentation="gallery")
+        add("wrong.md", presentation="mistakes")
+        add("links.md", presentation="links")
+        add("page.html", published=True)
+        content = self.report()["content"]
+        self.assertEqual(content["kinds"], self.kinds(md=(3, 2), gallery=(2, 1), mistakes=(1, 0), links=(1, 0), html=(1, 1)))
+        self.assertEqual(sum(kind["documents"] for kind in content["kinds"].values()), content["documents"])
+        self.assertEqual(sum(kind["published"] for kind in content["kinds"].values()), content["published"])
+
+    def test_pictures_and_videos_are_counted_without_the_trash_but_their_bytes_with_it(self):
+        for name, trashed in (("kept", False), ("gone", True)):
+            document = Document.objects.create(title=name, format="md", is_trashed=trashed)
+            DocumentImage.objects.create(document=document, sha256="0" * 64, format="png", width=1, height=1, size=10)
+            DocumentVideo.objects.create(document=document, sha256="0" * 64, format="mp4", size=100)
+        report = self.report()
+        self.assertEqual((report["content"]["images"], report["content"]["videos"]), (1, 1))
+        self.assertEqual((report["storage"]["images_bytes"], report["storage"]["videos_bytes"]), (20, 200))
 
     def test_https_without_mfa_key_is_flagged(self):
         with override_settings(PUBLIC_ORIGIN="https://hub.example.test", EMAIL_HOST="smtp.example.test"):

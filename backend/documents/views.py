@@ -24,6 +24,7 @@ from users.models import User
 from users.permissions import CanReadLibrary, IsAdmin, acts_as_admin
 
 from . import activity, cover_crop, htmlrun, images, limits, search, services, storage, trash
+from .kinds import KINDS
 from .models import (
     AUTO_COLLECTION_COLORS, ArticlePublication, Category, Document, DocumentActivity, DocumentView, Favorite, SiteSettings, Tag,
     Version,
@@ -127,6 +128,8 @@ def documents(request):
                 else query.filter(category_id__in=ids_in_subtree(category_id))
     if document_format := filters.get("file_format"):
         query = query.filter(format=serializers.ChoiceField(Document.Format.values).run_validation(document_format))
+    if kind := filters.get("kind"):
+        query = query.filter(KINDS[serializers.ChoiceField(list(KINDS)).run_validation(kind)])
     if tag := filters.get("tag"):
         query = query.filter(tags=serializers.UUIDField().run_validation(tag))
     if visibility := filters.get("visibility"):
