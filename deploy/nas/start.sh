@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Knowledge Hub on a NAS (M7). Keep this file next to compose.yaml and run it with sudo:
 #   sudo ./start.sh          install on the first run; afterwards dump the database, pull and restart
+#   sudo ./start.sh code     show the link for the first-run setup again (only while it is not finished)
 #   sudo ./start.sh status   version, services and recent deployments
 #   sudo ./start.sh stop     stop the services (data stays in the folders)
 #   sudo ./start.sh backup | backup-list | backup-delete NAME | backup-restore NAME   site backups (docs/docs/BACKUP_PLAN.md)
@@ -162,6 +163,23 @@ healthy() {
     return 1
 }
 
+# The first-run setup's address with its code, or nothing once an administrator exists. The code goes after the #,
+# which browsers keep to themselves: it reaches no server and no log.
+setup_link() {
+    local code
+    code=$(compose exec -T backend cat /var/lib/knowledge-hub/documents/setup-code.txt </dev/null 2>/dev/null | tr -d '\r\n' || true)
+    [[ $code =~ ^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || return 0
+    echo "$(env_value PUBLIC_ORIGIN)/setup/#code=$code"
+}
+
+show_setup_link() {
+    local link
+    link=$(setup_link)
+    [[ -n $link ]] || return 1
+    echo "    請用這個連結完成首次設定（拿到連結的人就能成為管理員，不要轉傳）："
+    echo "    $link"
+}
+
 running_revision() {
     local container
     container=$(compose ps -q backend 2>/dev/null)
@@ -202,6 +220,7 @@ start() {
         digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$(compose config --images | grep backend)" 2>/dev/null || true)
         printf '%s ok HUB_VERSION=%s revision=%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$version" "${revision:-?}" "$digest" >> "$history"
         say "完成：HUB_VERSION=$version，commit ${revision:-未知}"
+        show_setup_link || true
         return
     fi
     printf '%s failed HUB_VERSION=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$version" >> "$history"
@@ -521,7 +540,7 @@ backup_import() {
 # backup (any of them, the pre-reset one first) or starting a new site.
 
 site_reset() {
-    local host stamp output code rc skip=""
+    local host stamp output rc skip=""
     host=$(env_value PUBLIC_ORIGIN); host=${host#*://}
     [[ -n $host ]] || die "找不到 .env 的 PUBLIC_ORIGIN"
     if [[ -z "$(compose ps --status running -q backup 2>/dev/null)" ]]; then
@@ -582,12 +601,10 @@ site_reset() {
     trap - ERR
     set +o errtrace
 
-    code=$(compose exec -T backend cat /var/lib/knowledge-hub/documents/setup-code.txt </dev/null 2>/dev/null | tr -d '\r\n' || true)
     printf '%s reset pre-reset=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "${restore_pre:-none}" >> "$history"
 
     say "重設完成"
-    echo "    打開 $(env_value PUBLIC_ORIGIN)/ 進入首次設定精靈。"
-    [[ -n $code ]] && echo "    設定碼：$code（精靈的「從備份還原」一定要輸入；一小時後建立新網站也要）"
+    show_setup_link || echo "    打開 $(env_value PUBLIC_ORIGIN)/ 進入首次設定精靈。"
     if [[ -n $restore_pre ]]; then
         echo "    重設前的狀態：$restore_pre（在精靈選「從備份還原」，或執行 sudo ./start.sh backup-restore $restore_pre）"
     else
@@ -610,6 +627,10 @@ status)
     echo "最近的部署："
     tail -n 5 "$history" 2>/dev/null || echo "（還沒有紀錄）"
     ;;
+code)
+    [[ -n "$(compose ps --status running -q backend 2>/dev/null)" ]] || die "網站沒有在執行。請先執行 sudo ./start.sh"
+    show_setup_link || echo "首次設定已經完成，沒有設定碼。"
+    ;;
 stop) compose down ;;
 backup) backup_run create ;;
 backup-list) backup_list ;;
@@ -618,5 +639,5 @@ backup-restore) backup_restore "${2:-}" ;;
 backup-export) backup_export "${2:-}" "${3:-}" ;;
 backup-import) backup_import "${2:-}" ;;
 reset) site_reset ;;
-*) die "用法：sudo ./start.sh [start|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>|backup-export <名稱> <資料夾>|backup-import <檔案>|reset]" ;;
+*) die "用法：sudo ./start.sh [start|code|status|stop|backup|backup-list|backup-delete <名稱>|backup-restore <名稱>|backup-export <名稱> <資料夾>|backup-import <檔案>|reset]" ;;
 esac

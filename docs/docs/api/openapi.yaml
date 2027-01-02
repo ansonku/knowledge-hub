@@ -383,9 +383,6 @@ paths:
                 properties:
                   required:
                     type: boolean
-                  window_seconds:
-                    type: integer
-                    description: 免設定碼的剩餘秒數
                   code_required:
                     type: boolean
                     description: 是否必須輸入設定碼
@@ -407,7 +404,7 @@ paths:
                         description: 這個瀏覽器是否已取得許可
                       pass:
                         type: boolean
-                        description: 剛由管理員重設，可免設定碼還原
+                        description: 剛由管理員重設，可免設定碼
                       reset_at:
                         type:
                         - string
@@ -448,7 +445,6 @@ paths:
                         type: boolean
               example:
                 required: true
-                window_seconds: 2710
                 code_required: false
                 permitted: false
                 code_file: /var/lib/knowledge-hub/documents/setup-code.txt
@@ -480,7 +476,7 @@ paths:
       - 首次設定
       summary: 取得設定許可
       x-permission: 公開
-      description: 許可 30 分鐘有效。網站開放設定後的一小時內不需要設定碼。
+      description: 許可 30 分鐘有效。一定要設定碼，除非這個瀏覽器剛由管理員執行過重設。
       requestBody:
         required: false
         content:

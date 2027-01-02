@@ -52,11 +52,13 @@ NAS 上只放 `compose.yaml`、`start.sh` 和 `.env` 三個檔案。程式以 Do
 
 5. **Cloudflare Tunnel**：在 Cloudflare 後台的 tunnel 新增公開主機名稱，服務指向 `http://localhost:18080`（`.env` 的 `HUB_PORT`）。cloudflared 要能連到 NAS 的 127.0.0.1：主機上的服務，或用 `host` 網路的容器都可以。
 
-6. **首次設定精靈**：用公開網址開啟網站，建立管理員。精靈在啟動後開放一小時；超過時間要輸入設定碼，用這個指令查看：
+6. **首次設定精靈**：開啟 `start.sh` 最後印出的連結，建立管理員。連結裡帶著設定碼，拿到的人就能成為管理員，不要轉傳。要再看一次連結：
 
    ```
-   sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt
+   sudo ./start.sh code
    ```
+
+   沒有設定碼就不能設定，所以先打開網址的外人搶不走網站。還沒有管理員時，每次重新啟動都會換一組設定碼，舊的連結失效。
 
    完成後建議在管理中心把影片上限設為 100 MB（Cloudflare 免費方案單一請求的上限）。
 
@@ -117,6 +119,7 @@ sudo ./start.sh
 ## 其他指令
 
 ```
+sudo ./start.sh code     # 首次設定還沒完成時，再顯示一次設定連結
 sudo ./start.sh status   # HUB_VERSION、目前的 commit、服務狀態、最近 5 次部署
 sudo ./start.sh stop     # 停止服務；資料留在資料夾裡
 sudo ./start.sh backup                  # 建立備份
@@ -285,7 +288,7 @@ sudo ./start.sh backup-import /mnt/usb/knowledge-hub-full-20261201-153012.tar
 2. 執行 `sudo ./start.sh`，它會建立資料夾、以原本的設定啟動一個空的網站。
 3. 放回備份：`sudo ./start.sh backup-import /某處/knowledge-hub-full-20261201-153012.tar`。
 4. 二選一：
-   - 打開網站，在首次設定精靈選「從備份還原」，輸入設定碼（`sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt`），選這份備份，最後接手一個管理員帳號。
+   - 打開網站，在首次設定精靈選「從備份還原」，輸入設定碼（用 `sudo ./start.sh code` 印出的連結開啟就不用輸入），選這份備份，最後接手一個管理員帳號。
    - 或執行 `sudo ./start.sh backup-restore full-20261201-153012`，之後用原本的帳號密碼登入。
 5. 到 Cloudflare 後台確認路由指向這台主機。
 
@@ -305,7 +308,7 @@ sudo ./start.sh backup-import /mnt/usb/knowledge-hub-full-20261201-153012.tar
 
 - 空間足夠時先自動備份成 `pre-reset-<時間>`，再清空資料庫和檔案（網站在維護模式下進行，不停容器），然後開啟首次設定精靈。
 - 磁碟空間不夠做這份備份時，對話框會先警告；要勾選「我了解這次重設沒有備份，無法反悔」才能重設，而且這次沒有 `pre-reset`。
-- 按下的人會被登出、直接進到精靈；他的瀏覽器在 30 分鐘內選「從備份還原」不必再輸入設定碼（一次性通行證）。
+- 按下的人會被登出、直接進到精靈；他的瀏覽器在 30 分鐘內不必輸入設定碼，建立新網站或從備份還原都可以（一次性通行證）。
 
 ### 用指令重設
 
@@ -316,14 +319,14 @@ sudo ./start.sh reset
 1. 說明會清掉和保留什麼，檢查磁碟空間：夠就會先備份；不夠時警告，要輸入 `skip-backup` 才繼續。
 2. 要求輸入網站網址（`.env` 的 `PUBLIC_ORIGIN` 的主機名稱，例如 `hub.example.org`）。
 3. 備份成 `pre-reset-<時間>`，停止網站，清空資料庫，目前的 `documents/` 改名成 `documents.before-reset-<時間>/` 保留。
-4. 啟動網站，印出**新的設定碼**、網址，以及重設前的備份名稱。
+4. 啟動網站，印出帶著**新設定碼**的連結，以及重設前的備份名稱。
 5. 失敗時會說明停在哪一步，以及用 `sudo ./start.sh backup-restore pre-reset-<時間>` 回到重設前。
 
 ### 重設之後：首次設定精靈
 
 - **建立新的網站**：和第一次安裝一樣，建立管理員。備份都還在，之後可以在管理中心還原。
 - **從備份還原**：
-  1. 輸入設定碼（一小時內也要：還原會帶回所有帳號與文件）；剛在管理中心重設的瀏覽器可以略過。
+  1. 輸入設定碼；用 `start.sh` 印出的連結開啟，或剛在管理中心重設的瀏覽器，可以略過。
   2. 選一份備份；剛才的 `pre-reset` 排在最上面，每份都顯示成員數、管理員數與文件數（M7c 之前的備份只顯示檔案數）。
   3. 還原，期間顯示進度；失敗時網站維持原狀並說明原因。
   4. **接手管理員**：選備份裡的一位管理員，設定新密碼；手邊沒有他的驗證器時可以一併重設雙因素。其他成員的密碼不變，但所有人都要重新登入。接手會寫進稽核紀錄。

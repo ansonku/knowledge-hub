@@ -104,10 +104,10 @@ hub.example.org {
 }
 ```
 
-**6. 首次設定精靈**：用公開網址開啟網站，建立第一位管理員。啟動一小時後要輸入設定碼：
+**6. 首次設定精靈**：開啟 `start.sh` 最後印出的連結，建立第一位管理員。連結裡帶著設定碼，拿到的人就能成為管理員，不要轉傳。要再看一次連結：
 
 ```bash
-sudo docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt
+sudo ./start.sh code
 ```
 
 透過 Cloudflare 時，在管理中心把影片上限設為 100 MB（Cloudflare 免費方案單一請求的上限）。SMTP、Google 登入、Telegram 通知、留言、錯題本、連結本、網頁剪藏與人臉辨識可以之後再設定，見 [部署操作說明](docs/docs/DEPLOY.md)。
@@ -161,13 +161,13 @@ docker compose run --rm --user "$(id -u):$(id -g)" \
 
 第一次啟動、系統裡還沒有管理員時，打開網站會進入**首次設定精靈**（`/setup/`）：介紹系統、確認授權與開發者資訊、建立第一位管理員、網站基本設定與系統檢查，完成後以新管理員進入管理中心。
 
-- 服務啟動後一小時內可以直接設定。超過一小時需要輸入設定碼；設定碼只寫在主機的檔案中（後端記錄只寫出檔案位置）：
+- 一定要有設定碼，先打開網址的外人才搶不走網站。用 `start.sh` 部署時，它印出的連結已經帶著設定碼。開發環境用這個指令查看，再貼到精靈裡；後端記錄只寫出檔案位置：
 
   ```bash
   docker compose exec backend cat /var/lib/knowledge-hub/documents/setup-code.txt
   ```
 
-  重新啟動服務會重新開放一小時，並產生新的設定碼。設定完成後設定碼立即失效。
+  還沒有管理員時，重新啟動服務會換一組設定碼。設定完成後設定碼立即失效。
 - 也可以不用瀏覽器，直接在主機上建立第一位管理員（指令會互動提示輸入密碼，同樣會讓設定碼失效）：
 
   ```bash

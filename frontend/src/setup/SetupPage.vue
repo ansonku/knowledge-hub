@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // P24: the first-run setup wizard (mockup v8): brand panel with the step timeline on the left, one card on the
-// right. Steps: welcome → licence and developer → (setup code, only past the hour) → admin → site → checks.
-// Finishing signs the new admin in and opens the management centre.
+// right. Steps: welcome → licence and developer → (setup code) → admin → site → checks.
+// start.sh prints a link that carries the code (#code=…); with it, or after an admin's reset in this browser, nobody is
+// asked for the code. Finishing signs the new admin in and opens the management centre.
 // M7c: when the host has backups, a step after the licence chooses between a new site and restoring one:
-// start → setup code (always; or the pass from an admin's reset) → pick a backup → restoring → take over an admin.
+// start → setup code (or the pass from an admin's reset) → pick a backup → restoring → take over an admin.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { errorMessage } from '../api'
 import { useTheme } from '../stores/theme'
@@ -17,13 +18,13 @@ import {
 type StepId = 'welcome' | 'license' | 'start' | 'code' | 'rcode' | 'pick' | 'restoring' | 'takeover' | 'admin' | 'site' | 'checks'
 const STEP_INFO: Record<StepId, { name: string; hint: string }> = {
   start: { name: '開始方式', hint: '新的網站或從備份還原' },
-  rcode: { name: '設定碼', hint: '還原一定要輸入' },
+  rcode: { name: '設定碼', hint: '確認你是部署者' },
   pick: { name: '選擇備份', hint: '要換回哪一份' },
   restoring: { name: '還原', hint: '換回資料庫與檔案' },
   takeover: { name: '接手管理員', hint: '設定新密碼' },
   welcome: { name: '歡迎', hint: '這套系統能做什麼' },
   license: { name: '授權與開發者', hint: '開發者資訊與條款' },
-  code: { name: '設定碼', hint: '超過時限才需要' },
+  code: { name: '設定碼', hint: '確認你是部署者' },
   admin: { name: '管理員', hint: '第一位 Admin 帳號' },
   site: { name: '網站', hint: '名稱、介紹與空間' },
   checks: { name: '系統檢查', hint: '部署設定狀態' },
@@ -35,7 +36,6 @@ const loadError = ref('')
 const about = ref<About>()
 const checks = ref<Checks>()
 const codeFile = ref('')
-const secondsLeft = ref(0)
 const codeRequired = ref(false)
 const permitted = ref(false)
 const current = ref<StepId>('welcome')
@@ -50,9 +50,9 @@ const site = reactive<{ name: string; tagline: string; limit: string }>({ name: 
 const siteSkipped = ref(false)
 const openFix = ref<Record<string, boolean>>({})
 const heading = ref<HTMLElement>()
-let timer: number | undefined
 
-const needsCode = computed(() => codeRequired.value && !permitted.value)
+const linkCode = ref('')  // the code from start.sh's link, until the server refuses it
+const needsCode = computed(() => codeRequired.value && !permitted.value && !linkCode.value)
 const usedCode = ref(false)  // keeps the code step in the timeline, ticked, once it was passed
 
 // ---- M7c: restoring a backup ------------------------------------------------------------------------
@@ -79,14 +79,12 @@ const takeoverRules = computed<[string, boolean][]>(() => [
 
 const steps = computed<StepId[]>(() => {
   if (mode.value === 'restore') {
-    return ['welcome', 'license', 'start', ...(skipRestoreCode.value ? [] : ['rcode']), 'pick', 'restoring', 'takeover'] as StepId[]
+    return ['welcome', 'license', 'start', ...(skipRestoreCode.value || linkCode.value ? [] : ['rcode']), 'pick', 'restoring', 'takeover'] as StepId[]
   }
   return (['welcome', 'license', ...(hasBackups.value ? ['start'] : []), 'code', 'admin', 'site', 'checks'] as StepId[])
     .filter(id => id !== 'code' || needsCode.value || usedCode.value || current.value === 'code')
 })
 const index = computed(() => steps.value.indexOf(current.value))
-const minutesText = computed(() => `${Math.floor(secondsLeft.value / 60)} 分 ${String(secondsLeft.value % 60).padStart(2, '0')} 秒`)
-const showWindow = computed(() => !permitted.value && ['welcome', 'license', 'code', 'admin'].includes(current.value))
 
 async function refresh() {
   try {
@@ -107,7 +105,6 @@ async function refresh() {
     if (status.restore.pass || status.restore.permitted) skipRestoreCode.value = true
     checks.value = status.checks
     codeFile.value = status.code_file
-    secondsLeft.value = status.window_seconds
     codeRequired.value = status.code_required
     permitted.value = status.permitted
   } catch (cause) {
@@ -117,15 +114,22 @@ async function refresh() {
   }
 }
 
+/** start.sh's link: the part after # never reaches a server or its logs, and it leaves the address bar at once. */
+function readLink() {
+  const found = /^#code=([a-z0-9-]+)$/i.exec(window.location.hash)?.[1].replace(/-/g, '').toUpperCase()
+  if (found?.length !== 12) return
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  linkCode.value = found
+  code.value = found.split('')
+}
+
 onMounted(async () => {
   document.title = 'Knowledge Hub · 首次設定'
+  readLink()
+  window.addEventListener('hashchange', readLink)  // the link pasted into this tab
   await refresh()
-  timer = window.setInterval(() => {
-    if (secondsLeft.value > 0) secondsLeft.value--
-    if (secondsLeft.value === 0 && !permitted.value) codeRequired.value = true
-  }, 1000)
 })
-onBeforeUnmount(() => { window.clearInterval(timer); detachTheme() })
+onBeforeUnmount(() => { window.removeEventListener('hashchange', readLink); detachTheme() })
 
 watch(current, async () => {
   stepError.value = ''
@@ -189,27 +193,36 @@ async function afterLicense() {
   if (permitted.value) return go('admin')
   if (needsCode.value) return go('code')
   try {
-    await verify()
+    await verify(linkCode.value)
     permitted.value = true
     go('admin')
-  } catch {
-    // The hour ran out meanwhile: the server now wants the code.
+  } catch (cause) {
     await refresh()
     codeRequired.value = true
-    go('code')
+    await askAgain('code', cause)
   }
+}
+
+/** The code step, saying why the link (an old one) or the pass (used or run out) did not do. */
+async function askAgain(step: 'code' | 'rcode', cause: unknown) {
+  const sent = linkCode.value
+  linkCode.value = ''
+  go(step)
+  await nextTick()
+  if (!sent) stepError.value = '免輸入設定碼的時限已過或已經用過，請輸入設定碼。'
+  else stepError.value = isApiError(cause) ? (errorMessage(cause.body) || cause.message) : '無法驗證設定碼，請稍後再試。'
 }
 
 // ---- M7c: the restore path ----------------------------------------------------------------------------
 async function afterStart() {
   if (mode.value === 'new') return afterLicense()
-  if (!skipRestoreCode.value) return go('rcode')
+  if (!skipRestoreCode.value && !linkCode.value) return go('rcode')
   try {
-    if (!restore.value?.permitted) await verifyRestore()
+    if (!restore.value?.permitted) await verifyRestore(linkCode.value)
     await openPick()
-  } catch {
-    skipRestoreCode.value = false  // the pass was used or ran out: ask for the code
-    go('rcode')
+  } catch (cause) {
+    skipRestoreCode.value = false
+    await askAgain('rcode', cause)
   }
 }
 
@@ -314,7 +327,7 @@ async function finish() {
     const body = (cause.body ?? {}) as Record<string, unknown>
     if (cause.status === 410) { window.location.replace('/app/'); return }
     if (cause.status === 403) {
-      // The 30-minute permit ran out: start again from the licence (and the code, past the hour).
+      // The 30-minute permit ran out: start again from the licence (and the code).
       permitted.value = false
       await refresh()
       go('license')
@@ -363,9 +376,9 @@ function onCodePaste(event: ClipboardEvent) {
   boxes.value[Math.min(11, text.length)]?.focus()
 }
 const copied = ref(false)
-const command = computed(() => `docker compose exec backend cat ${codeFile.value}`)
+const COMMAND = 'sudo ./start.sh code'
 function copyCommand() {
-  navigator.clipboard?.writeText(command.value).then(() => { copied.value = true; window.setTimeout(() => { copied.value = false }, 2000) }, () => {})
+  navigator.clipboard?.writeText(COMMAND).then(() => { copied.value = true; window.setTimeout(() => { copied.value = false }, 2000) }, () => {})
 }
 
 // ---- System checks -------------------------------------------------------------------------------
@@ -469,14 +482,10 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
 
           <section class="card" :aria-labelledby="`step-${current}`">
             <form class="card-body" @submit.prevent="next">
-              <!-- Window: within the hour no code is needed; past it the code step appears. -->
-              <div v-if="showWindow && !needsCode" class="window" :class="{ low: secondsLeft < 600 }" role="status">
-                <span class="clock" v-html="svg('clock', 17)" />
-                <div><strong>首次設定開放中：剩 {{ minutesText }}</strong><br><span>在時限內開始設定即可，不需要設定碼。</span></div>
-              </div>
-              <div v-else-if="showWindow && needsCode" class="window expired" role="status">
-                <span class="clock" v-html="svg('clock', 17)" />
-                <div><strong>首次設定的一小時時限已過</strong><br><span>為了安全，需要輸入設定碼；也可以重新啟動服務，再在一小時內完成設定。</span></div>
+              <!-- Opened without start.sh's link: say early that a code will be asked for. -->
+              <div v-if="needsCode && !skipRestoreCode && current === 'welcome'" class="window" role="status">
+                <span class="clock" v-html="svg('shield', 17)" />
+                <div><strong>設定需要主機上的設定碼</strong><br><span>在主機上執行 <code>sudo ./start.sh code</code>，用它印出的連結開啟這一頁，就不用自己輸入。</span></div>
               </div>
 
               <!-- Welcome -->
@@ -515,8 +524,9 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                     <span><strong>建立新的網站</strong><span>建立第一位管理員，從空白的網站開始。備份都會保留，之後隨時可以在管理中心還原。</span></span></label>
                   <label class="choice" :class="{ on: mode === 'restore' }"><input v-model="mode" type="radio" value="restore" name="start-mode">
                     <span><strong>從備份還原</strong><span>把網站換回某一份備份的樣子，包括帳號、文件和設定；之後選一個管理員帳號，設定新密碼接手。</span>
-                      <em>{{ skipRestoreCode ? '你剛在管理中心重設過，不需要再輸入設定碼（30 分鐘內有效）' : '需要主機上的設定碼' }}</em></span></label>
+                    </span></label>
                 </div>
+                <p class="help">{{ restore?.pass ? '你剛在管理中心重設過，不需要再輸入設定碼（30 分鐘內有效）。' : linkCode || permitted ? '設定碼已經確認或帶入，不需要再輸入。' : '兩種方式都需要主機上的設定碼。' }}</p>
                 <p class="help">要用其他主機的備份：先在主機上執行 <code>sudo ./start.sh backup-import 檔案.tar</code>，再重新整理這一頁。</p>
               </template>
 
@@ -574,13 +584,13 @@ const STRENGTH = ['', '太弱', '普通', '不錯', '很強']
                 <p class="help">其他成員的密碼不變，但所有人都要重新登入。<template v-if="takeoverInfo?.missing">有 {{ takeoverInfo.missing }} 個檔案缺少，登入後到「維護與備份」查看。</template></p>
               </template>
 
-              <!-- Setup code (also M7c's restore code, which is always asked) -->
+              <!-- Setup code (for a new site and for M7c's restore) -->
               <template v-else-if="current === 'code' || current === 'rcode'">
-                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">{{ current === 'rcode' ? '輸入主機上的設定碼' : '輸入設定碼' }}</h1>
-                  <p class="sub" v-if="current === 'rcode'">從備份還原會帶回所有帳號和文件，所以和建立新網站不同，任何時候都要輸入設定碼。設定碼只有能登入主機的人看得到。</p>
-                  <p class="sub" v-else>確認你是這台主機的部署者。設定碼在服務啟動時產生，只有能登入主機的人看得到。</p></div>
-                <div class="field"><span class="label">在主機的專案資料夾執行</span>
-                  <div class="cmd"><code>{{ command }}</code><button type="button" class="copy" @click="copyCommand">{{ copied ? '已複製' : '複製' }}</button></div></div>
+                <div class="head"><h1 :id="`step-${current}`" ref="heading" tabindex="-1">輸入設定碼</h1>
+                  <p class="sub">確認你是這台主機的部署者。設定碼在服務啟動時產生，只有能登入主機的人看得到。</p></div>
+                <div class="field"><span class="label">在主機上安裝網站的資料夾執行，再開啟它印出的連結</span>
+                  <div class="cmd"><code>{{ COMMAND }}</code><button type="button" class="copy" @click="copyCommand">{{ copied ? '已複製' : '複製' }}</button></div>
+                  <span class="help">沒有 start.sh 時，用 <code>docker compose exec backend cat {{ codeFile }}</code> 查看設定碼。</span></div>
                 <div class="field"><span id="code-label" class="label">設定碼</span>
                   <div class="code-boxes" role="group" aria-labelledby="code-label" @paste="onCodePaste">
                     <template v-for="group in 3" :key="group">
@@ -742,9 +752,9 @@ h1:focus { outline: none; }
 .tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--ui-bg-muted); color: var(--ui-text-secondary); font-size: .74rem; font-weight: 600; }
 .head code { font-family: var(--ui-font-mono); font-size: .85em; }
 .window { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--ui-accent-soft); font-size: .84rem; }
-.window.low, .window.expired { background: var(--ui-lagging-bg); }
+.window.low { background: var(--ui-lagging-bg); }
 .clock { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--ui-bg-surface); color: var(--ui-accent); }
-.window.low .clock, .window.expired .clock { color: var(--ui-lagging-text); }
+.window.low .clock { color: var(--ui-lagging-text); }
 .window strong { font-variant-numeric: tabular-nums; }
 .window span { color: var(--ui-text-secondary); }
 

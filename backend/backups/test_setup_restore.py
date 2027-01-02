@@ -50,7 +50,7 @@ class WizardRestoreTests(StateTestCase):
         restore = self.status()["restore"]
         self.assertEqual((restore["backups"], restore["permitted"], restore["pass"]), (2, False, False))
 
-    def test_the_code_is_needed_even_within_the_hour(self):
+    def test_the_code_is_needed(self):
         self.assertEqual(self.client.get("/api/setup/restore/backups").status_code, 403)
         self.assertEqual(self.verify().status_code, 400)
         self.assertEqual(self.verify("WRONG-CODE-123").status_code, 400)
@@ -71,11 +71,32 @@ class WizardRestoreTests(StateTestCase):
         other.cookies[api.PASS_COOKIE] = token
         self.assertEqual(other.post("/api/setup/restore/verify", {}, content_type="application/json").status_code, 400)
 
+    def test_the_pass_also_starts_a_new_site_once(self):
+        token = "one-time-token"
+        state.write(state.LAST_OPERATION, {"operation": "reset", "status": "done", "finished_at": "x",
+                                           "pass_hash": setup_restore.digest(token),
+                                           "pass_expires": (timezone.now() + timedelta(minutes=5)).isoformat()})
+
+        def begin(client):
+            return client.post("/api/setup/verify", {}, content_type="application/json").status_code
+
+        self.assertEqual(begin(self.client), 400)  # another browser, without the cookie
+        self.client.cookies[api.PASS_COOKIE] = token
+        self.assertFalse(self.status()["code_required"])
+        self.assertEqual(begin(self.client), 200)
+        self.assertTrue(self.status()["permitted"])
+        other = Client()
+        other.cookies[api.PASS_COOKIE] = token
+        self.assertTrue(other.get("/api/setup/").json()["code_required"])
+        self.assertEqual(begin(other), 400)
+        self.assertEqual(self.verify().status_code, 400)  # nor for a restore
+
     def test_an_expired_pass_does_not_count(self):
         state.write(state.LAST_OPERATION, {"operation": "reset", "status": "done",
                                            "pass_hash": setup_restore.digest("t"), "pass_expires": (timezone.now() - timedelta(seconds=1)).isoformat()})
         self.client.cookies[api.PASS_COOKIE] = "t"
         self.assertFalse(self.status()["restore"]["pass"])
+        self.assertTrue(self.status()["code_required"])
 
     def test_restoring_queues_with_a_takeover_cookie(self):
         self.verify(self.code)
