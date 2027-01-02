@@ -1,4 +1,4 @@
-"""P24: first-run setup — opening, the hour, the setup code, finishing, and closing for good."""
+"""P24: first-run setup — opening, the setup code, finishing, and closing for good."""
 import io
 import os
 import stat
@@ -42,12 +42,14 @@ class SetupTestCase(TestCase):
         self.addCleanup(setup.reset_cache)
         cache.clear()
 
-    def open(self, ago=timedelta(0)):
-        """Open setup as prepare_setup would, `ago` in the past; returns the code from the file."""
+    def open(self):
+        """Open setup as prepare_setup would; returns the code from the file."""
         call_command("prepare_setup", stdout=io.StringIO())
-        if ago:
-            SetupState.objects.filter(pk=1).update(opened_at=timezone.now() - ago)
         return setup.code_file().read_text().strip()
+
+    def start(self):
+        """Open setup and give the code: this browser may finish."""
+        self.assertEqual(self.post("/api/setup/verify", {"code": self.open()}).status_code, 200)
 
     def post(self, path, data, client=None):
         return (client or self.client).post(path, data, content_type="application/json")
@@ -70,11 +72,11 @@ class OpeningTests(SetupTestCase):
         state = SetupState.objects.get(pk=1)
         self.assertNotIn(code.replace("-", ""), state.code_hash)
 
-    def test_restarting_opens_a_new_hour_with_a_new_code(self):
-        first = self.open(ago=timedelta(hours=2))
-        second = self.open()
+    def test_restarting_makes_a_new_code(self):
+        first, second = self.open(), self.open()
         self.assertNotEqual(first, second)
-        self.assertGreater(self.client.get("/api/setup/").json()["window_seconds"], 3500)
+        self.assertEqual(self.post("/api/setup/verify", {"code": first}).status_code, 400)
+        self.assertEqual(self.post("/api/setup/verify", {"code": second}).status_code, 200)
 
     def test_with_an_admin_prepare_setup_closes_it(self):
         self.open()
@@ -98,12 +100,12 @@ class PendingTests(SetupTestCase):
             self.assertEqual((response.status_code, response["Location"]), (302, "/setup/"), path)
         self.assertEqual(self.client.get("/api/health").status_code, 200)
 
-    def test_status_within_the_hour(self):
+    def test_status(self):
         self.open()
         found = self.client.get("/api/setup/").json()
         self.assertTrue(found["required"])
-        self.assertFalse(found["code_required"])
-        self.assertGreater(found["window_seconds"], 3500)
+        self.assertTrue(found["code_required"])
+        self.assertFalse(found["permitted"])
         self.assertEqual(found["about"]["developer"]["email"], "ansonku@gmail.com")
         self.assertEqual([part["title"] for part in found["about"]["terms"]][0], "1. 部署與資料")
         self.assertIn("smtp", found["checks"])
@@ -111,9 +113,10 @@ class PendingTests(SetupTestCase):
 
 
 class FinishingTests(SetupTestCase):
-    def test_within_the_hour_no_code_is_needed(self):
-        self.open()
-        self.assertTrue(self.post("/api/setup/verify", {}).json()["permitted"])
+    def test_the_code_makes_the_first_admin(self):
+        self.start()
+        found = self.client.get("/api/setup/").json()
+        self.assertEqual((found["code_required"], found["permitted"]), (False, True))
         response = self.post("/api/setup/complete", {
             **admin_form(), "site": {"name": "台灣知識庫", "tagline": "測試介紹", "storage_limit_gb": 100},
         })
@@ -136,8 +139,7 @@ class FinishingTests(SetupTestCase):
         self.assertEqual(self.client.get("/api/setup/").json(), {"required": False})
 
     def test_site_settings_are_optional(self):
-        self.open()
-        self.post("/api/setup/verify", {})
+        self.start()
         self.assertEqual(self.post("/api/setup/complete", admin_form()).status_code, 201)
 
     def test_completing_needs_a_permit(self):
@@ -148,15 +150,13 @@ class FinishingTests(SetupTestCase):
         self.assertFalse(User.objects.exists())
 
     def test_the_permit_lasts_thirty_minutes(self):
-        self.open()
-        self.post("/api/setup/verify", {})
+        self.start()
         later = timezone.now() + timedelta(minutes=31)
         with patch("users.setup.timezone.now", return_value=later):
             self.assertEqual(self.post("/api/setup/complete", admin_form()).status_code, 403)
 
     def test_password_rules_terms_and_duplicates(self):
-        self.open()
-        self.post("/api/setup/verify", {})
+        self.start()
         for form, field in ((admin_form(password="short"), "password"), (admin_form(password="hub.tw.hub"), "password"),
                             (admin_form(email="not-an-email"), "admin")):
             response = self.post("/api/setup/complete", form)
@@ -167,11 +167,15 @@ class FinishingTests(SetupTestCase):
 
 
 class CodeTests(SetupTestCase):
-    def test_after_the_hour_the_code_is_needed(self):
-        code = self.open(ago=timedelta(hours=1, minutes=1))
-        found = self.client.get("/api/setup/").json()
-        self.assertTrue(found["code_required"])
-        self.assertEqual(found["window_seconds"], 0)
+    def test_a_site_just_opened_is_not_given_to_whoever_comes_first(self):
+        self.open()
+        for data in ({}, {"code": ""}):
+            self.assertEqual(self.post("/api/setup/verify", data).status_code, 400)
+        self.assertEqual(self.post("/api/setup/complete", admin_form()).status_code, 403)
+        self.assertFalse(User.objects.exists())
+
+    def test_wrong_and_right_codes(self):
+        code = self.open()
         wrong = self.post("/api/setup/verify", {"code": "AAAA-AAAA-AAAA"})
         self.assertEqual(wrong.status_code, 400)
         self.assertIn("還可以再試 4 次", str(wrong.json()["code"]))
@@ -181,7 +185,7 @@ class CodeTests(SetupTestCase):
         self.assertEqual(self.post("/api/setup/complete", admin_form()).status_code, 201)
 
     def test_five_wrong_codes_pause_this_client(self):
-        code = self.open(ago=timedelta(hours=2))
+        code = self.open()
         with self.assertLogs("users.setup", "WARNING"):
             for _ in range(5):
                 self.post("/api/setup/verify", {"code": "BBBB-BBBB-BBBB"})
@@ -190,7 +194,7 @@ class CodeTests(SetupTestCase):
         self.assertIn("10 分鐘", response.json()["detail"])
 
     def test_the_code_never_reaches_the_logs(self):
-        code = self.open(ago=timedelta(hours=2))
+        code = self.open()
         with self.assertLogs("users.setup", "DEBUG") as logs:
             self.post("/api/setup/verify", {"code": "CCCC-CCCC-CCCC"})
             self.post("/api/setup/verify", {"code": code})
@@ -212,10 +216,10 @@ class CommandTests(SetupTestCase):
         self.assertEqual(AuditLog.objects.get(action="admin_bootstrapped").metadata, {"via": "command"})
 
     def test_two_finishes_at_once_make_one_admin(self):
-        self.open()
+        code = self.open()
         other = self.client_class()
         for client in (self.client, other):
-            self.post("/api/setup/verify", {}, client)
+            self.post("/api/setup/verify", {"code": code}, client)
         self.assertEqual(self.post("/api/setup/complete", admin_form(), self.client).status_code, 201)
         late = self.post("/api/setup/complete", admin_form(username="second", email="second@example.test"), other)
         self.assertEqual(late.status_code, 410)
@@ -227,8 +231,7 @@ class OnboardingTests(SetupTestCase):
     """P24c: the About page and the getting-started card."""
 
     def test_about_lists_who_accepted_which_terms(self):
-        self.open()
-        self.post("/api/setup/verify", {})
+        self.start()
         self.post("/api/setup/complete", admin_form())
         # P25: the wizard's site requires admin two-factor; this admin has none yet.
         blocked = self.client.get("/api/admin/about/")
@@ -242,8 +245,7 @@ class OnboardingTests(SetupTestCase):
         self.assertEqual((found["accepted"][0]["via"], found["accepted"][0]["terms_version"]), ("setup", about.TERMS_VERSION))
 
     def test_getting_started_follows_the_data(self):
-        self.open()
-        self.post("/api/setup/verify", {})
+        self.start()
         self.post("/api/setup/complete", admin_form())
         allow_without_mfa()
         found = self.client.get("/api/admin/getting-started/").json()

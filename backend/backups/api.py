@@ -286,7 +286,7 @@ def reset(request):
     if room and not room["enough"] and not skip:
         raise BackupConflict("磁碟空間不夠先備份；要不備份直接重設，請勾選確認。")
     confirm_identity(request)
-    # The person resetting may restore a backup in the setup wizard without the setup code (R4): a one-time pass,
+    # The person resetting may go through the setup wizard (a new site or a backup) without the setup code (R4): a one-time pass,
     # kept as a hash in state/last-operation.json since the database is about to be emptied.
     token = secrets.token_urlsafe(32)
     expires = timezone.now() + timedelta(minutes=PASS_MINUTES)

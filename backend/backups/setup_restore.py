@@ -74,6 +74,11 @@ def pass_valid(request):
     return bool(last and last.get("status") == "done")
 
 
+def use_pass(request):
+    """A pass works once, for a new site or for restoring a backup."""
+    use("pass", digest(request.COOKIES.get(PASS_COOKIE)))
+
+
 def permitted(request):
     until = request.session.get(PERMIT_KEY)
     return bool(until) and timezone.now().timestamp() < until
@@ -116,7 +121,7 @@ def restore_verify(request):
     payload.is_valid(raise_exception=True)
     code = payload.validated_data.get("code", "")
     if not code and pass_valid(request):
-        use("pass", digest(request.COOKIES.get(PASS_COOKIE)))
+        use_pass(request)
     else:
         setup.check_setup_code(request, code)
     request.session[PERMIT_KEY] = (timezone.now() + PERMIT).timestamp()

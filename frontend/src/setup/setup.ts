@@ -1,5 +1,5 @@
 // P24: first-run setup — what the server reports, and the client-side checks shown while typing.
-// The server decides everything (the hour, the code, the password rules); these only guide the person.
+// The server decides everything (the code, the password rules); these only guide the person.
 import { ApiError, api, setCsrfToken } from '../api'
 
 export type Terms = { title: string; body: string }[]
@@ -21,7 +21,7 @@ export type Checks = {
 export type RestoreInfo = { backups: number; worker_online: boolean; permitted: boolean; pass: boolean; reset_at: string | null }
 export type SetupStatus =
   | { required: false; takeover?: boolean; about?: About }
-  | { required: true; window_seconds: number; code_required: boolean; permitted: boolean; code_file: string; about: About; checks: Checks; restore: RestoreInfo }
+  | { required: true; code_required: boolean; permitted: boolean; code_file: string; about: About; checks: Checks; restore: RestoreInfo }
 
 export type WizardBackup = {
   name: string; kind: 'full' | 'pre-restore' | 'pre-reset'; source: string; created_at: string; revision: string

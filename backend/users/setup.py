@@ -1,6 +1,7 @@
-"""P24: first-run setup. While no active admin exists, `prepare_setup` (run at container start) opens setup for an
-hour and writes a one-time setup code to a host-readable file. Within the hour the wizard needs no code; after it,
-the code is required. Finishing creates the first admin, signs them in and closes setup for good.
+"""P24: first-run setup. While no active admin exists, `prepare_setup` (run at container start) opens setup and
+writes a one-time setup code to a host-readable file. The wizard always needs it: start.sh prints a link that carries
+it, and the browser of an admin who just reset the site has a pass instead. Finishing creates the first admin, signs
+them in and closes setup for good.
 
 The code is a secret: only its hash is stored and logs name the file, never the code."""
 import logging
@@ -36,7 +37,6 @@ from .models import SetupState, User
 
 logger = logging.getLogger(__name__)
 
-WINDOW = timedelta(hours=1)
 PERMIT = timedelta(minutes=30)
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 CODE_LENGTH = 12
@@ -96,12 +96,6 @@ def pending():
     return True
 
 
-def window_left(state, now=None):
-    if state.opened_at is None:
-        return timedelta(0)
-    return max(timedelta(0), state.opened_at + WINDOW - (now or timezone.now()))
-
-
 # ---- Opening and closing -------------------------------------------------------------------------
 def new_code():
     return "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
@@ -136,7 +130,7 @@ def remove_code_file():
 
 
 def open_setup(now=None):
-    """Open (or reopen) setup for an hour with a new code; returns the code file. Called at start without an admin."""
+    """Open (or reopen) setup with a new code; returns the code file. Called at start without an admin."""
     code = new_code()
     write_code_file(code)
     SetupState.objects.update_or_create(pk=1, defaults={
@@ -218,13 +212,10 @@ def setup_status(request):
         if setup_restore.takeover_valid(request):
             return Response({"required": False, "takeover": True, "about": about.public()})
         return Response({"required": False})
-    state = SetupState.objects.get(pk=1)
-    left = window_left(state)
     return Response({
         "restore": setup_restore.wizard_status(request),
         "required": True,
-        "window_seconds": int(left.total_seconds()),
-        "code_required": not left and not permitted(request),
+        "code_required": not permitted(request) and not setup_restore.pass_valid(request),
         "permitted": permitted(request),
         "code_file": str(code_file()),
         "about": about.public(),
@@ -240,24 +231,27 @@ class VerifyInput(serializers.Serializer):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def setup_verify(request):
-    """Start setting up: free within the hour, otherwise with the setup code. Grants a 30-minute permit."""
+    """Start setting up with the setup code, or (no code given) the pass from an admin's reset in this browser.
+    Whoever opens a new site first must not become its admin, so there is no time without the code.
+    Grants a 30-minute permit."""
+    from backups import setup_restore  # M7c; backups imports users, so not at import time
     if not pending():
         return Response({"detail": "首次設定已經完成。"}, status=status.HTTP_410_GONE)
     payload = VerifyInput(data=request.data)
     payload.is_valid(raise_exception=True)
-    state = SetupState.objects.get(pk=1)
-    if window_left(state):
-        grant(request)
-        return Response({"permitted": True})
-    check_setup_code(request, payload.validated_data.get("code", ""), state)
+    code = payload.validated_data.get("code", "")
+    if not code and setup_restore.pass_valid(request):
+        setup_restore.use_pass(request)
+    else:
+        check_setup_code(request, code)
     grant(request)
     return Response({"permitted": True})
 
 
-def check_setup_code(request, raw, state=None):
+def check_setup_code(request, raw):
     """Raise unless `raw` is the current setup code; wrong attempts are limited per client. Also used by the
-    wizard's restore (M7c), which always needs the code."""
-    state = state or SetupState.objects.get(pk=1)
+    wizard's restore (M7c)."""
+    state = SetupState.objects.get(pk=1)
     key = client_key(request)
     attempts = cache.get(key, 0)
     if attempts >= MAX_ATTEMPTS:

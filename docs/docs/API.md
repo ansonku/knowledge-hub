@@ -150,14 +150,14 @@
 **`GET /api/setup/`**
 不需要設定時回 `{"required": false}`；剛從精靈還原完會多 `takeover: true` 與 `about`。需要設定時回：
 
-- `window_seconds`：免設定碼的剩餘秒數（開放後一小時內）
-- `code_required`、`permitted`、`code_file`
+- `code_required`：還沒有許可時是 `true`；這個瀏覽器剛由管理員執行過重設時是 `false`
+- `permitted`、`code_file`
 - `checks`：`https`、`origin`、`database`、`storage_writable`、`disk`、`smtp`、`google_login`、`mfa_key`
 - `restore`：`backups`（份數）、`worker_online`、`permitted`、`pass`、`reset_at`
 - `about`：版本、開發者與條款
 
 **`POST /api/setup/verify`**
-內容 `{"code"}`。一小時內可以不填。成功回 `{"permitted": true}`；設定已完成回 410。
+內容 `{"code"}`。一定要設定碼，除非這個瀏覽器剛由管理員執行過重設（有一次性通行 cookie）。設定碼不正確回 400。成功回 `{"permitted": true}`；設定已完成回 410。
 
 **`POST /api/setup/complete`**
 
@@ -173,7 +173,7 @@
 
 **從精靈還原**
 
-1. `restore/verify`：內容 `{"code"}`。這裡一定要設定碼，除非這個瀏覽器剛由管理員執行過重設（有一次性通行 cookie）。
+1. `restore/verify`：內容 `{"code"}`。設定碼與通行 cookie 的規則和 `verify` 相同；通行 cookie 只能用一次，兩邊合計。
 2. `restore/backups`：回 `{"backups": […], "worker_online", "revision"}`。
 3. `restore`：內容 `{"name"}`。回 202 `{"queued": true}`，並設定兩小時有效的 `hub_takeover` cookie。
 4. `takeover`：`GET` 回 `{"admins", "backup", "finished_at", "mfa_cleared", "missing"}`；還原失敗則回 `{"failed": true, "error", "undone"}`。`POST` 的內容是 `{"user", "password", "reset_mfa"}`，設定新密碼，成功回 `{"done": true, "next"}`。
