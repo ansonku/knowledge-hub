@@ -209,7 +209,12 @@ jobs:
           mkdir "$dir"
           cp deploy/nas/compose.yaml deploy/nas/start.sh "$dir/"
           cd "$dir"
-          sudo HUB_PUBLIC_ORIGIN=https://hub.example.test HUB_VERSION="sha-${GITHUB_SHA::12}" ./start.sh
+          sudo HUB_PUBLIC_ORIGIN=https://hub.example.test HUB_VERSION="sha-${GITHUB_SHA::12}" ./start.sh | tee install.txt
+          # The link for the first-run setup carries the code; `start.sh code` shows the same one again.
+          link='https://hub\.example\.test/setup/#code=[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$'
+          grep -qE "$link" install.txt
+          sudo ./start.sh code | tee code.txt
+          test "$(grep -oE "$link" code.txt)" = "$(grep -oE "$link" install.txt)"
           curl -fsS -H 'CF-Connecting-IP: 203.0.113.7' http://127.0.0.1:18080/api/health
           sleep 1
           sudo docker logs knowledge-hub-nginx-1 2>&1 | grep -q '^203\.0\.113\.7 '
@@ -261,9 +266,13 @@ jobs:
           echo nope | sudo ./start.sh reset && exit 1 || true
           test "$(has_user)" = True
           echo hub.example.test | sudo ./start.sh reset | tee reset.txt
-          grep -q '設定碼：' reset.txt
+          grep -qE "$link" reset.txt
           test "$(has_user)" = False
           curl -fsS http://127.0.0.1:18080/api/setup/ | grep -q '"required":true'
+          # Nobody gets in without the code, however new the site is.
+          verify() { curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" http://127.0.0.1:18080/api/setup/verify; }
+          test "$(verify '{}')" = 400
+          test "$(verify "{\"code\": \"$(grep -oE "$link" reset.txt | sed 's/.*=//')\"}")" = 200
           pre=$(grep -o '重設前的狀態：pre-reset-[0-9-]*' reset.txt | sed 's/.*：//')
           test -n "$pre"
           echo "$pre" | sudo ./start.sh backup-restore "$pre"
